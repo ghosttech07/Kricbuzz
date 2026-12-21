@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b7d52">
+<meta name="theme-color" content="#0b0e17">
 <title>Krikbuzz Live: live cricket score, commentary and predictions</title>
 <meta name="description" content="Follow live matches ball by ball, read results, predict the next over, chat with fans and ask the match.">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/home.css">
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -25,10 +26,69 @@
   </defs>
 </svg>
 
-<div id="splash" class="splash" role="presentation">
-  <img src="/icon.svg" alt="" width="96" height="96" class="splash-logo">
-  <div class="splash-name">Krikbuzz<b>Live</b></div>
-  <p class="splash-tag">Live cricket, ball by ball</p>
+<div id="splash" class="splash" role="dialog" aria-label="Welcome to Krikbuzz Live">
+  <div class="ob-brand"><img src="/icon.svg" alt="" width="40" height="40"><span>Krikbuzz<b>Live</b></span></div>
+  <button id="obSkip" class="ob-skip" type="button">Skip</button>
+  <div class="ob-slides">
+    <section class="ob-slide" data-i="0">
+      <div class="ob-art"><svg viewBox="0 0 360 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1237"/><stop offset=".6" stop-color="#1a1330"/><stop offset="1" stop-color="#0b0e17"/></linearGradient>
+        <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff4d6" stop-opacity=".55"/><stop offset="1" stop-color="#fff4d6" stop-opacity="0"/></linearGradient>
+        <linearGradient id="turf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17543b"/><stop offset="1" stop-color="#0c2a20"/></linearGradient>
+        <radialGradient id="ballg" cx=".35" cy=".3"><stop offset="0" stop-color="#ff6a78"/><stop offset="1" stop-color="#b3112a"/></radialGradient></defs>
+        <rect width="360" height="400" fill="url(#sky)"/>
+        <path d="M30 0 70 250H10Z" fill="url(#beam)"/><path d="M330 0 350 250H290Z" fill="url(#beam)"/><path d="M95 0 150 270H60Z" fill="url(#beam)" opacity=".6"/><path d="M265 0 300 270H215Z" fill="url(#beam)" opacity=".6"/>
+        <g fill="#e9e6f5"><rect x="26" y="40" width="8" height="230" opacity=".5"/><rect x="326" y="40" width="8" height="230" opacity=".5"/>
+        <g fill="#fff6dc"><circle cx="22" cy="34" r="4"/><circle cx="32" cy="30" r="4"/><circle cx="42" cy="34" r="4"/><circle cx="318" cy="34" r="4"/><circle cx="328" cy="30" r="4"/><circle cx="338" cy="34" r="4"/></g></g>
+        <path d="M0 250C80 225 280 225 360 250V400H0Z" fill="#241a38"/>
+        <ellipse cx="180" cy="330" rx="230" ry="95" fill="url(#turf)"/>
+        <path d="M150 262 210 262 250 400H110Z" fill="#c9b27a" opacity=".55"/>
+        <g stroke="#f3ead2" stroke-width="5" stroke-linecap="round"><path d="M168 290v34M180 290v34M192 290v34"/></g><path d="M166 288h28" stroke="#f3ead2" stroke-width="3" stroke-linecap="round"/>
+        <path d="M60 170C130 120 200 150 262 214" stroke="#ff3b4f" stroke-width="3" fill="none" stroke-dasharray="2 9" stroke-linecap="round" opacity=".75"/>
+        <circle cx="262" cy="214" r="17" fill="url(#ballg)"/><path d="M251 208c7 6 15 6 22 0M251 220c7-6 15-6 22 0" stroke="#fff" stroke-opacity=".85" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+      </svg></div>
+      <h2>Every ball, as it happens</h2>
+      <p>Live scores, a ball-by-ball feed and full scorecards, updated in under a second. Miss a moment and it catches you up in order.</p>
+    </section>
+    <section class="ob-slide" data-i="1" hidden>
+      <div class="ob-art"><svg viewBox="0 0 360 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs><linearGradient id="pc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a1a3a"/><stop offset="1" stop-color="#15121f"/></linearGradient></defs>
+        <rect x="30" y="60" width="300" height="290" rx="24" fill="url(#pc)" stroke="#ffffff" stroke-opacity=".12"/>
+        <text x="56" y="106" fill="#9aa0b4" font-size="15" font-family="sans-serif">Next over</text><text x="56" y="136" fill="#fff" font-size="24" font-weight="700" font-family="sans-serif">Over 7</text>
+        <rect x="244" y="86" width="64" height="28" rx="14" fill="#ee1d3a"/><text x="276" y="105" fill="#fff" font-size="13" font-weight="700" text-anchor="middle" font-family="sans-serif">LIVE</text>
+        <g font-family="sans-serif" font-size="16" font-weight="700" text-anchor="middle">
+          <circle cx="68" cy="190" r="20" fill="none" stroke="#ffffff" stroke-opacity=".25" stroke-width="2"/><text x="68" y="196" fill="#fff">1</text>
+          <circle cx="116" cy="190" r="20" fill="#3b6df0" fill-opacity=".25" stroke="#5b8cff" stroke-width="2"/><text x="116" y="196" fill="#9db8ff">4</text>
+          <circle cx="164" cy="190" r="20" fill="none" stroke="#ffffff" stroke-opacity=".25" stroke-width="2"/><text x="164" y="196" fill="#fff">0</text>
+          <circle cx="212" cy="190" r="20" fill="#ee1d3a" stroke="#ff5568" stroke-width="2"/><text x="212" y="196" fill="#fff">W</text>
+          <circle cx="260" cy="190" r="20" fill="#f4b740" stroke="#ffd27a" stroke-width="2"/><text x="260" y="196" fill="#2a1a00">6</text>
+          <circle cx="308" cy="190" r="0"/></g>
+        <g font-family="sans-serif" font-size="15" font-weight="700" text-anchor="middle">
+          <rect x="52" y="250" width="72" height="60" rx="14" fill="none" stroke="#ffffff" stroke-opacity=".2" stroke-width="1.5"/><text x="88" y="286" fill="#cfd3e4">0-5</text>
+          <rect x="144" y="250" width="72" height="60" rx="14" fill="#ee1d3a" fill-opacity=".2" stroke="#ee1d3a" stroke-width="2"/><text x="180" y="286" fill="#fff">6-10</text>
+          <rect x="236" y="250" width="72" height="60" rx="14" fill="none" stroke="#ffffff" stroke-opacity=".2" stroke-width="1.5"/><text x="272" y="286" fill="#cfd3e4">11+</text></g>
+        <text x="180" y="334" fill="#9aa0b4" font-size="13" text-anchor="middle" font-family="sans-serif">10 points for the right bucket, 3 for the next one</text>
+      </svg></div>
+      <h2>Predict the over, climb the board</h2>
+      <p>Call the runs in the next over before it starts. Score 10 for the right bucket, 3 for the neighbour, and watch the leaderboard move live.</p>
+    </section>
+    <section class="ob-slide" data-i="2" hidden>
+      <div class="ob-art"><svg viewBox="0 0 360 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <g font-family="sans-serif">
+          <rect x="30" y="70" width="210" height="62" rx="20" fill="#241f35"/><text x="52" y="97" fill="#9aa0b4" font-size="12">Aarav</text><text x="52" y="117" fill="#fff" font-size="15">That cover drive was pure class</text>
+          <rect x="110" y="150" width="220" height="62" rx="20" fill="#ee1d3a"/><text x="132" y="177" fill="#ffd9de" font-size="12">You</text><text x="132" y="197" fill="#fff" font-size="15">Six more and it is a game</text>
+          <rect x="30" y="236" width="300" height="96" rx="22" fill="#15121f" stroke="#fff" stroke-opacity=".14"/>
+          <text x="52" y="266" fill="#9aa0b4" font-size="12">Ask the match</text><text x="52" y="296" fill="#fff" font-size="16" font-weight="700">Most boundaries so far?</text>
+          <circle cx="296" cy="284" r="20" fill="#ee1d3a"/><rect x="291" y="272" width="10" height="16" rx="5" fill="#fff"/><path d="M286 284a10 10 0 0 0 20 0M296 294v6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/>
+        </g></svg></div>
+      <h2>Chat with fans, ask the match</h2>
+      <p>Talk through every over with other fans, or just ask. Answers come only from the scorecard, so a number is never made up.</p>
+    </section>
+  </div>
+  <div class="ob-foot">
+    <div class="ob-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    <button id="obNext" class="ob-next" type="button">Continue</button>
+  </div>
 </div>
 
 <a class="skip" href="#main">Skip to content</a>

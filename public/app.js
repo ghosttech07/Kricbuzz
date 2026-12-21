@@ -462,11 +462,15 @@ addEventListener('hashchange', () => route());
 
 /* ---------- splash + boot ---------- */
 const splash = $('#splash');
+const finishIntro = () => { localStorage.setItem('kb_intro', '1'); sessionStorage.setItem('kb_splash', '1'); splash.classList.add('out'); setTimeout(() => splash.remove(), 400); };
 if (sessionStorage.getItem('kb_splash')) splash.remove();
-else {
-  sessionStorage.setItem('kb_splash', '1');
-  const done = () => { splash.classList.add('out'); setTimeout(() => splash.remove(), 400); };
-  splash.addEventListener('click', done); addEventListener('keydown', done, { once: true }); setTimeout(done, 1700);
+else if (localStorage.getItem('kb_intro')) { // returning visitor: just the logo for a moment
+  splash.classList.add('brief'); sessionStorage.setItem('kb_splash', '1'); setTimeout(() => { splash.classList.add('out'); setTimeout(() => splash.remove(), 400); }, 1100);
+} else { // first visit: three short slides
+  let at = 0; const slides = [...splash.querySelectorAll('.ob-slide')], dots = [...splash.querySelectorAll('.ob-dots i')], next = $('#obNext');
+  const show = (i) => { at = i; slides.forEach((s, k) => { s.hidden = k !== i; }); dots.forEach((d, k) => d.classList.toggle('on', k === i)); next.textContent = i === slides.length - 1 ? 'Get started' : 'Continue'; };
+  next.onclick = () => (at < slides.length - 1 ? show(at + 1) : finishIntro());
+  $('#obSkip').onclick = finishIntro; next.focus();
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 $('#main').tabIndex = -1;
