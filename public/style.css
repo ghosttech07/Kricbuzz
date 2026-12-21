@@ -36,7 +36,7 @@ input{caret-color:var(--brand)}
 .match{background:var(--card);border-radius:var(--r);margin:16px 0;padding:16px;border:1px solid var(--line)}
 .match-meta{display:flex;align-items:center;gap:12px;min-height:24px}
 .meta-line{margin:0;font-size:13px;font-weight:400;color:var(--muted)}
-.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:2px 8px;border-radius:4px;letter-spacing:.02em;flex:none}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 8px;border-radius:4px;letter-spacing:.02em;flex:none}
 .badge i{width:8px;height:8px;border-radius:50%;background:currentColor}
 .badge.live{color:var(--live);background:var(--live-bg)}
 .badge.wait{color:var(--muted);background:var(--page)}

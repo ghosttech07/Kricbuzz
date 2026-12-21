@@ -4,12 +4,8 @@
 .splash-logo{border-radius:24px;box-shadow:0 0 0 6px rgba(255,255,255,.18);animation:pop .5s ease-out both}
 .splash-name{font-size:32px;font-weight:700;letter-spacing:-.01em;animation:rise .5s .1s ease-out both}.splash-name b{font-weight:400;margin-left:6px;opacity:.9}
 .splash-tag{margin:0;font-size:15px;opacity:.85;animation:rise .5s .2s ease-out both}
-.splash-dots{display:flex;gap:6px;margin-top:24px}
-.splash-dots i{width:8px;height:8px;border-radius:50%;background:#fff;opacity:.35;animation:dot 1s infinite}
-.splash-dots i:nth-child(2){animation-delay:.15s}.splash-dots i:nth-child(3){animation-delay:.3s}
 @keyframes pop{from{transform:scale(.7);opacity:0}}
 @keyframes rise{from{transform:translateY(8px);opacity:0}}
-@keyframes dot{50%{opacity:1}}
 
 /* header */
 .bar-left{display:flex;align-items:center;gap:4px;min-width:0}
@@ -70,5 +66,5 @@
 .perks i{flex:none;width:24px;height:24px;border-radius:50%;background:var(--brand-bg);color:var(--brand-d);font-style:normal;font-weight:700;font-size:13px;display:grid;place-items:center}
 .pillrole{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:4px;background:var(--brand-bg);color:var(--brand-d);text-transform:capitalize;margin-top:4px}
 .innsw{display:flex;gap:8px;margin-bottom:12px}
-@media (prefers-reduced-motion:reduce){.splash-logo,.splash-name,.splash-tag,.splash-dots i{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.splash-logo,.splash-name,.splash-tag{animation:none!important}}
 [hidden]{display:none!important}
