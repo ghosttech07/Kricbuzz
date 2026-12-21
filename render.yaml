@@ -10,6 +10,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"   # Render puts exactly one proxy in front of the app
       - key: TOKEN_SECRET
         generateValue: true
       - key: ADMIN_PASSWORD

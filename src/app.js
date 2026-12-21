@@ -19,9 +19,14 @@ export async function createApp(o = {}) {
   const oversLimit = o.oversPerInnings ?? Number(process.env.OVERS_PER_INNINGS || 5);
   const store = new Store(o.dbPath ?? ':memory:', { oversLimit });
   store.ensureMatch('demo', 'Krikbuzz Live demo match');
+  const production = o.production ?? process.env.NODE_ENV === 'production';
+  if (production && !o.secret && !process.env.TOKEN_SECRET) throw new Error('Set TOKEN_SECRET (a long random string) before running in production');
   const secret = o.secret ?? process.env.TOKEN_SECRET ?? (store.getMeta('secret') ?? (store.setMeta('secret', randomBytes(32).toString('hex')), store.getMeta('secret')));
+  const adminPass = o.adminPassword ?? process.env.ADMIN_PASSWORD;
+  // A public deploy must not accept the published default: anyone could read it in the README and sign in as admin.
+  if (production && (!adminPass || adminPass.length < 12 || adminPass === 'Admin@12345')) throw new Error('Set ADMIN_PASSWORD to a unique value of at least 12 characters before running in production');
   const adminEmail = (o.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.live').toLowerCase();
-  if (!store.userByEmail(adminEmail)) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(o.adminPassword ?? process.env.ADMIN_PASSWORD ?? 'Admin@12345'), role: 'admin' });
+  if (!store.userByEmail(adminEmail)) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(adminPass ?? 'Admin@12345'), role: 'admin' });
 
   const ai = createAi({ store, llm: o.llm === undefined ? (await import('./llm.js')).makeLlm() : o.llm });
   const server = http.createServer();
@@ -43,7 +48,18 @@ export async function createApp(o = {}) {
   const auth = authMiddleware(store, secret);
   const err = (res, status, code, message) => res.status(status).json({ error: { code, message } });
   const app = express();
-  app.set('trust proxy', true); app.disable('x-powered-by');
+  // Only believe X-Forwarded-For when a proxy we control sits in front: one hop on a host like Render, none on a bare server.
+  // Trusting it blindly lets a client invent an address per request and walk around every per-address limit.
+  const hops = o.trustProxy ?? (process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : production ? 1 : 0);
+  app.set('trust proxy', Number.isInteger(hops) && hops > 0 ? hops : false); app.disable('x-powered-by');
+  // Browser protections on every response, including errors and static files.
+  const CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data:",
+    "connect-src 'self' ws: wss:", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+  app.use((req, res, next) => {
+    res.set({ 'content-security-policy': CSP, 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'geolocation=(), camera=(), payment=(), usb=()', 'cross-origin-opener-policy': 'same-origin' });
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.set('strict-transport-security', 'max-age=15552000; includeSubDomains');
+    next();
+  });
   server.on('request', app);
   app.use('/api', (req, res, next) => {
     res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'x-content-type-options': 'nosniff' });
@@ -65,7 +81,12 @@ export async function createApp(o = {}) {
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const chatHits = new Map(), authHits = new Map(), askHits = new Map();
+  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), failHits = new Map();
+  const LOCK_N = 8, LOCK_MS = 15 * 60000;
+  const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
+  // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
+  const sweep = setInterval(() => { const now = Date.now(); for (const m of [chatHits, authHits, askHits, failHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
+  const DUMMY_HASH = hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
@@ -86,7 +107,11 @@ export async function createApp(o = {}) {
   app.post('/api/auth/login', (req, res) => {
     if (window(authHits, `l:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
     const { email, password } = credentials(req.body), u = store.userByEmail(email);
-    if (!u || !verifyPassword(password, u.pass_hash)) return err(res, 401, 'bad_credentials', 'Wrong email or password');
+    const fails = recentFails(email);
+    if (fails.length >= LOCK_N) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
+    const ok = verifyPassword(password, u ? u.pass_hash : DUMMY_HASH);
+    if (!u || !ok) { failHits.set(email, [...fails, Date.now()]); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
+    failHits.delete(email);
     res.json(session(u));
   });
 
@@ -211,13 +236,13 @@ export async function createApp(o = {}) {
 
   app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));
   app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); } }));
-  app.use((e, _req, res, _next) => (e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
+  app.use((e, _req, res, _next) => (e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : e.type === 'entity.too.large' ? err(res, 413, 'too_large', 'Request body is too large') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
 
   await hub.initRedis();
   return {
     app, server, store, hub, sim, ai,
     listen: (port, host = '0.0.0.0') => new Promise((r) => server.listen(port, host, r)),
     start: () => { if (o.autosim !== false) sim.start(); },
-    close: async () => { sim.stop(); await hub.close(); await new Promise((r) => server.close(r)); store.close(); },
+    close: async () => { clearInterval(sweep); sim.stop(); await hub.close(); await new Promise((r) => server.close(r)); store.close(); },
   };
 }
