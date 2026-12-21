@@ -185,7 +185,7 @@ export function createAi({ store, llm = null, factsFor = (m) => buildFacts(store
       inflight++;
       try {
         const facts = { batter: ball.batter, bowler: ball.bowler, runs: ball.runs, extras: ball.extras, extraType: ball.extraType, wicket: ball.wicket, wicketType: ball.wicketType, dismissed: ball.dismissed };
-        const t = String(await llm({ system: `${SYS_GUARD} Write ONE vivid commentary line (max 22 words) about this single delivery. No other numbers or names.`, user: JSON.stringify(facts), maxTokens: 60, timeoutMs: 4000 })).trim().split('\n')[0];
+        const t = String(await llm({ system: `${SYS_GUARD} Write ONE vivid commentary line (max 22 words) about this single delivery. No other numbers or names.`, user: JSON.stringify(facts), maxTokens: 60, timeoutMs: 4000 })).trim().split('\n')[0].replace(/^[\s"'`]+|[\s"'`}{]+$/g, '');
         return t && t.length <= 200 && numbersGrounded(t, facts) && namesGrounded(t, facts) ? t : null;
       } catch { return null; } finally { inflight--; }
     },
