@@ -300,3 +300,29 @@ export function playerOfMatch(inn1, inn2) {
   const bat = best.balls ? `${best.runs} (${best.balls})` : null, bowl = best.bowled ? `${best.wickets}/${best.conceded}` : null;
   return { ...best, line: [bat, bowl && best.wickets ? `${bowl} with the ball` : null].filter(Boolean).join(' and ') };
 }
+
+/* ---- simulated shot direction and pitch map ----
+ * The engine records no direction, line or length, so these come from a fixed formula over the ball's own fields.
+ * Same ball, same answer, on the server and in the browser. They are simulated and the UI says so. */
+const ZONES = ['Yorker', 'Full', 'Good length', 'Short'];
+/** angle: degrees clockwise from straight down the ground. dist: 0 at the pitch, 1 at the rope, over 1 for a six.
+ * line: -1 outside off to +1 down leg. length: distance from the batter's stumps, 0 a yorker to 1 a bouncer. */
+export function ballTrack(b) {
+  const rng = mulberry32(hash(`${b.innings}|${b.seq}|${b.batter}|${b.bowler}`));
+  const angle = Math.floor(rng() * 360), line = Math.round((rng() * 2 - 1) * 100) / 100, length = Math.round(rng() * 100) / 100;
+  const r = b.extraType === 'wd' ? 0 : b.runs;
+  const u = rng();
+  const dist = r >= 6 ? 1.08 + u * 0.1 : r === 4 ? 0.95 + u * 0.05 : r === 0 ? null : r === 1 ? 0.25 + u * 0.4 : r === 2 ? 0.5 + u * 0.3 : 0.65 + u * 0.25;
+  return { angle, dist: dist == null ? null : Math.round(dist * 1000) / 1000, line, length };
+}
+/** Scoring shots, in order, optionally for one batter. */
+export function wagonShots(balls, batter = null) {
+  return balls.filter((b) => b.extraType !== 'wd' && b.runs > 0 && (!batter || b.batter === batter)).map((b) => ({ ...ballTrack(b), runs: b.runs, batter: b.batter, seq: b.seq }));
+}
+/** Where each legal delivery pitched. zones counts the four length bands. */
+export function pitchMap(balls) {
+  const points = balls.filter((b) => b.legal).map((b) => ({ ...ballTrack(b), wicket: !!b.wicket, runs: b.runs, seq: b.seq }));
+  const zones = Object.fromEntries(ZONES.map((z) => [z, 0]));
+  for (const p of points) zones[p.length <= 0.18 ? 'Yorker' : p.length <= 0.45 ? 'Full' : p.length <= 0.75 ? 'Good length' : 'Short']++;
+  return { points, zones };
+}

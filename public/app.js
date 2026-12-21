@@ -1,4 +1,4 @@
-import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, FIXTURES, winProbability, projectedScore, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
+import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, FIXTURES, winProbability, wagonShots, pitchMap, projectedScore, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
 
 const MATCH = 'demo';
 const TABS = ['live', 'scorecard', 'commentary', 'overview', 'squads', 'predict', 'leaderboard', 'chat', 'ask'];
@@ -387,7 +387,7 @@ function renderPanel() {
     if (!S.past) return p.append(skel());
     if (S.tab === 'scorecard') resultSummary(p); inningsSwitch(p);
     if (S.tab === 'commentary') return commentaryList(p, S.past.balls[S.past.sel]);
-    scorecardCards(p, S.past.cards[S.past.sel], false); return p.append(factsCard(S.past.balls[S.past.sel], S.m?.oversLimit ?? 5));
+    scorecardCards(p, S.past.cards[S.past.sel], false); return p.append(factsCard(S.past.balls[S.past.sel], S.m?.oversLimit ?? 5), ...trackCards(S.past.balls[S.past.sel]));
   }
   if (S.loading) return p.append(h('div', { 'aria-busy': 'true', 'aria-label': 'Loading' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })));
   if (S.loadErr && !S.m) return p.append(errBox(`Couldn't load the match: ${S.loadErr}`, async () => { await load(); }));
@@ -448,6 +448,30 @@ function livePanel(p) {
   p.append(card('Latest commentary', recent.length ? h('div', {}, recent.map(commentaryRow)) : h('div', { class: 'empty' }, 'Commentary appears with the first ball.'), h('button', { class: 'link', onclick: () => go('commentary') }, 'Full commentary')));
 }
 
+/* ---------- wagon wheel and pitch map (simulated direction, line and length) ---------- */
+const svgBox = (cls, label, inner, vb) => { const d = h('div', { class: cls }); d.innerHTML = `<svg viewBox="${vb}" role="img" aria-label="${label}">${inner}</svg>`; return d; };
+function wagonCard(balls) {
+  const names = [...new Set(balls.map((b) => b.batter))]; let who = null;
+  const wrap = h('div'), sel = h('select', { class: 'sel', 'aria-label': 'Batter', onchange: (e) => { who = e.target.value || null; draw(); } }, h('option', { value: '' }, 'All batters'), names.map((n) => h('option', { value: n }, n)));
+  const col = (r) => (r >= 6 ? '#f4b740' : r === 4 ? '#ee1d3a' : r === 3 ? '#9aa3c7' : '#5f78d6');
+  function draw() {
+    const shots = wagonShots(balls, who), runs = shots.reduce((n, x) => n + x.runs, 0);
+    const lines = shots.map((x) => { const a = (x.angle * Math.PI) / 180, d = Math.min(x.dist, 1.15) * 96; return `<line x1="0" y1="0" x2="${(Math.sin(a) * d).toFixed(1)}" y2="${(-Math.cos(a) * d).toFixed(1)}" stroke="${col(x.runs)}" stroke-width="${x.runs >= 4 ? 2 : 1.2}" stroke-linecap="round" opacity=".9"/>`; }).join('');
+    const f = `<circle r="100" class="wf-rope"/><circle r="58" class="wf-ring"/><rect x="-4" y="-14" width="8" height="28" rx="2" class="wf-pitch"/>`;
+    wrap.replaceChildren(svgBox('wagon', `Wagon wheel: ${shots.length} scoring shots for ${runs} runs`, f + lines, '-108 -108 216 216'),
+      h('div', { class: 'legend' }, [['#ee1d3a', 'Four'], ['#f4b740', 'Six'], ['#5f78d6', '1 to 3']].map(([c, t]) => h('span', {}, h('i', { style: `background:${c}` }), t))),
+      h('p', { class: 'fine', style: 'padding:6px 0 0' }, `${plural(shots.length, 'scoring shot')}, ${runs} runs. Simulated: the feed records no shot direction, so each is placed by a fixed formula.`));
+  }
+  draw(); return card('Wagon wheel', h('div', { class: 'card-b' }, sel, wrap));
+}
+function pitchCard(balls) {
+  const m = pitchMap(balls), pts = m.points.map((x) => { const cx = 60 + x.line * 24, cy = 182 - x.length * 164; return x.wicket ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" class="pm-w"/>` : `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${x.runs >= 4 ? 4 : 3}" fill="${x.runs >= 4 ? '#ee1d3a' : x.runs === 0 ? '#9aa3c7' : '#5f78d6'}" opacity=".85"/>`; }).join('');
+  const bands = [[0.18, 'Yorker'], [0.45, 'Full'], [0.75, 'Good length'], [1, 'Short']].map(([t, n], i, a) => { const y0 = 182 - t * 164, y1 = 182 - (i ? a[i - 1][0] : 0) * 164; return `<rect x="30" y="${y0.toFixed(1)}" width="60" height="${(y1 - y0).toFixed(1)}" class="pm-b${i % 2}"/><text x="94" y="${((y0 + y1) / 2 + 3).toFixed(1)}" class="pm-t">${n}</text>`; }).join('');
+  const svg = `<rect x="30" y="10" width="60" height="180" rx="3" class="pm-pitch"/>${bands}<path d="M54 184h12M54 188h12" class="pm-st"/><text x="30" y="204" class="pm-t">Off</text><text x="90" y="204" class="pm-t" text-anchor="end">Leg</text>${pts}`;
+  return card('Pitch map', h('div', { class: 'card-b pitch-row' }, svgBox('pitch', `Pitch map of ${m.points.length} deliveries`, svg, '0 0 150 210'),
+    h('div', { class: 'zones' }, Object.entries(m.zones).map(([z, n]) => h('div', {}, h('b', {}, String(n)), h('span', {}, z))), h('p', { class: 'fine', style: 'padding:6px 0 0' }, 'Red ring marks a wicket. Simulated, like the wagon wheel.'))));
+}
+const trackCards = (balls) => (balls.length ? [wagonCard(balls), pitchCard(balls)] : []);
 const factsCard = (balls, m, title = 'Match facts') => {
   const f = inningsFacts(balls, m);
   return card(title, h('div', { class: 'tiles', style: 'padding:12px 16px 16px' }, tile(`${f.powerplay.runs}/${f.powerplay.wickets}`, `powerplay (${plural(f.powerplay.overs, 'over')})`), tile(`${f.dotPct}%`, 'dot balls'), tile(`${f.boundaryPct}%`, 'balls hit for four or six'), tile(`${f.fours} · ${f.sixes}`, 'fours · sixes'), tile(String(f.extras), 'extras')));
@@ -465,7 +489,7 @@ function resultSummary(p) {
 function scorecardPanel(p) {
   if (S.summary && S.summary.innings === S.m.innings - 1) p.append(card(`Innings ${S.summary.innings} summary`, h('div', { class: 'card-b' }, h('p', { style: 'margin:0 0 8px' }, S.summary.summary), h('ul', { style: 'margin:0;padding-left:20px' }, S.summary.highlights.map((x) => h('li', {}, x))))));
   scorecardCards(p, sc());
-  p.append(factsCard(S.inn, S.m.oversLimit));
+  p.append(factsCard(S.inn, S.m.oversLimit), ...trackCards(S.inn));
 }
 function scorecardCards(p, c, live = true) {
   const t = c.total;
