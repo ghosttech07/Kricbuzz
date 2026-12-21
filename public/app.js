@@ -78,7 +78,7 @@ function liveCard() {
   const m = S.m, c = sc();
   return h('article', { class: 'mcard' },
     h('a', { class: 'mcard-body', href: '#/match/live', 'aria-label': `${matchLabel(liveNo())}, live. Open match` },
-      h('div', { class: 'match-meta' }, badgeEl('live'), h('span', { class: 'meta-line' }, `${matchLabel(liveNo())} · ${m.innings % 2 ? '1st' : '2nd'} innings`)),
+      h('div', { class: 'match-meta' }, badgeEl('live'), h('span', { class: 'meta-line' }, `${matchLabel(liveNo())} · ${m.innings % 2 ? '1st' : '2nd'} inns`)),
       h('div', { class: 'teams' }, liveTeams(m, c)), venueLine(liveNo()), h('p', { class: 'status-line' }, liveStatus(m, c)), m.toss ? h('p', { class: 'toss-line' }, m.toss.text) : null),
     foot([['Live', '#/match/live'], ['Scorecard', '#/match/scorecard'], ['Commentary', '#/match/commentary'], ['Overview', '#/match/overview']]));
 }
@@ -286,11 +286,15 @@ function selectTab(t, { focus = false, push = true } = {}) {
   if (!tabList().includes(t)) t = tabList()[0];
   S.tab = t;
   if (push && S.route.name !== 'event') history.replaceState(null, '', S.route.name === 'result' ? `#/result/${S.route.no}/${t}` : `#/match/${t}`);
-  document.querySelectorAll('[role=tab]').forEach((b) => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if (on) { b.scrollIntoView({ inline: 'center', block: 'nearest' }); if (focus) b.focus(); } });
+  document.querySelectorAll('[role=tab]').forEach((b) => { const on = b.dataset.tab === t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if (on) { b.scrollIntoView({ inline: 'center', block: 'nearest' }); if (focus) b.focus(); } }); setTimeout(tabFade, 350);
   $('#panel')?.setAttribute('aria-labelledby', `t-${t}`);
   if (S.route.name === 'match') { if (t === 'leaderboard') loadBoard(); if (t === 'chat') loadChat(); if (t === 'predict' && S.user) loadPreds(); }
   renderPanel();
 }
+// A soft fade on the right edge tells people the tab strip scrolls; it goes away once the last tab is in view.
+const tabFade = () => { const t = $('#tabs'); if (t) t.classList.toggle('more', t.scrollWidth - t.scrollLeft - t.clientWidth > 4); };
+document.addEventListener('scroll', (e) => { if (e.target?.id === 'tabs') tabFade(); }, true);
+addEventListener('resize', tabFade);
 const go = (t) => { selectTab(t); scrollTo({ top: $('.tabs-wrap').offsetTop - 56 }); };
 
 /* ---------- panels ---------- */
@@ -404,7 +408,7 @@ async function loadChat() { try { const r = await api(`/matches/${MATCH}/chat`);
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 function askPanel(p) {
   const out = h('div', { role: 'status', 'aria-live': 'polite' });
-  const input = h('input', { id: 'askIn', maxlength: '300', placeholder: 'Ask anything about this match', 'aria-label': 'Question about the match' });
+  const input = h('input', { id: 'askIn', maxlength: '300', placeholder: 'Ask about this match', 'aria-label': 'Question about the match' });
   async function ask(q) {
     q = (q ?? input.value).trim(); if (!q) return; input.value = q; out.replaceChildren(h('div', { class: 'skeleton' }));
     try { const r = await api(`/matches/${MATCH}/ask`, { method: 'POST', body: { question: q } });
