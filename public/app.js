@@ -59,7 +59,6 @@ function resultTeams(r) {
 }
 const badgeEl = (kind) => h('span', { class: `badge ${kind === 'live' ? (S.conn === 'live' ? 'live' : 'wait') : kind}` }, h('i', { 'aria-hidden': 'true' }), h('span', {}, kind === 'live' ? (S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Reconnecting') : kind === 'done' ? 'RESULT' : 'UPCOMING'));
 const venueLine = (no) => { const v = fixtureOf(no).venue; return h('p', { class: 'venue-line' }, `${v.name}, ${v.city}`); };
-const foot = (items) => h('div', { class: 'mfoot' }, items.map(([t, href]) => h('a', { href }, t)));
 
 /* ---------- home ---------- */
 const secHead = (t, note) => h('h2', { class: 'sec-h' }, t, note ? h('small', {}, note) : null);
@@ -69,22 +68,19 @@ function liveCard() {
   return h('article', { class: 'mcard' },
     h('a', { class: 'mcard-body', href: '#/match/live', 'aria-label': `${matchLabel(liveNo())}, live. Open match` },
       h('div', { class: 'match-meta' }, badgeEl('live'), h('span', { class: 'meta-line' }, `${matchLabel(liveNo())} · ${m.innings % 2 ? '1st' : '2nd'} inns`)),
-      h('div', { class: 'teams' }, liveTeams(m, c)), venueLine(liveNo()), h('p', { class: 'status-line' }, liveStatus(m, c)), m.toss ? h('p', { class: 'toss-line' }, m.toss.text) : null),
-    foot([['Live', '#/match/live'], ['Scorecard', '#/match/scorecard'], ['Commentary', '#/match/commentary'], ['Overview', '#/match/overview']]));
+      h('div', { class: 'teams' }, liveTeams(m, c)), venueLine(liveNo()), h('p', { class: 'status-line' }, liveStatus(m, c)), m.toss ? h('p', { class: 'toss-line' }, m.toss.text) : null));
 }
 function resultCard(r) {
   return h('article', { class: 'mcard' },
     h('a', { class: 'mcard-body', href: `#/result/${r.matchNo}/scorecard`, 'aria-label': `${matchLabel(r.matchNo)}, ${r.result}. Open scorecard` },
       h('div', { class: 'match-meta' }, badgeEl('done'), h('span', { class: 'meta-line' }, matchLabel(r.matchNo))),
-      h('div', { class: 'teams' }, resultTeams(r)), venueLine(r.matchNo), h('p', { class: 'status-line result' }, r.result)),
-    foot([['Scorecard', `#/result/${r.matchNo}/scorecard`], ['Commentary', `#/result/${r.matchNo}/commentary`], ['Overview', `#/result/${r.matchNo}/overview`]]));
+      h('div', { class: 'teams' }, resultTeams(r)), venueLine(r.matchNo), h('p', { class: 'status-line result' }, r.result)));
 }
 function upcomingCard(no) {
   const [a, b] = fixtureOf(no).teams; // who bats first is decided by the toss, so it is not shown yet
   return h('article', { class: 'mcard' }, h('a', { class: 'mcard-body', href: `#/event/${no}`, 'aria-label': `${matchLabel(no)}, upcoming. Open overview and tickets` },
     h('div', { class: 'match-meta' }, badgeEl('soon'), h('span', { class: 'meta-line' }, matchLabel(no))),
-    h('div', { class: 'teams' }, teamRow(a, []), teamRow(b, [])), venueLine(no)),
-    foot([['Overview & tickets', `#/event/${no}`]]));
+    h('div', { class: 'teams' }, teamRow(a, []), teamRow(b, [])), venueLine(no)));
 }
 const skel = () => h('div', { 'aria-busy': 'true', 'aria-label': 'Loading' }, h('div', { class: 'skeleton', style: 'height:160px' }), h('div', { class: 'skeleton', style: 'height:160px' }));
 const errBox = (msg, retry) => h('div', { class: 'error', role: 'alert' }, msg, ' ', h('button', { class: 'btn', style: 'margin-left:8px', onclick: retry }, 'Try again'));
