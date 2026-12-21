@@ -203,3 +203,6 @@ details.howto>summary::-webkit-details-marker{display:none}
 details.howto>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
 details.howto[open]>summary::after{transform:rotate(-135deg)}
 details.howto[open]>summary{border-bottom:1px solid var(--line)}
+.match .toss-line:empty{display:none}
+#main:focus,#view:focus,[tabindex="-1"]:focus{outline:none}
+#main:focus-visible{outline:none} /* #main is only focused by script after navigation, never a control */
