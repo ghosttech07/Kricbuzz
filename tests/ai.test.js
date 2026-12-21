@@ -89,3 +89,25 @@ test('AI commentary that contradicts the ball is rejected', async () => {
   assert.equal(await mk('Arjun Rao nudges a single off Ken Hill.').upgradeCommentary(ball({ runs: 1 })), 'Arjun Rao nudges a single off Ken Hill.');
   assert.equal(await mk('Arjun Rao drives to the boundary for four off Ken Hill.').upgradeCommentary(ball({ runs: 4 })), 'Arjun Rao drives to the boundary for four off Ken Hill.');
 });
+
+const richer = { ...facts, scope: { innings: 2, battingTeam: 'Coastal Kings', bowlingTeam: 'Harbour Hawks', current: true }, target: 41, need: 18, ballsLeft: 12,
+  lastBall: { over: 3, ball: 3, batter: 'Arjun Rao', bowler: 'Neel Rana', total: 1, wicket: false }, atCrease: { striker: 'Arjun Rao', nonStriker: 'Kabir Singh' }, roster: ['Arjun Rao', 'Neel Rana', 'Kabir Singh'], teams: ['Coastal Kings', 'Harbour Hawks'] };
+
+test('answerFromFacts understands varied phrasings', () => {
+  const cases = [
+    ['Who is the best batsman so far?', /Arjun Rao/], ['highest scorer', /Arjun Rao/], ['who has hit the most runs?', /Arjun Rao/],
+    ['Who is bowling right now?', /Neel Rana/], ['who bowled the last ball', /Neel Rana/],
+    ['Which team is batting?', /Coastal Kings/], ['which team is bowling', /Harbour Hawks/],
+    ['What is the required run rate?', /18.*12|9\.00|required/i], ['how many balls are left', /\b12\b/], ['How many runs are needed to win?', /\b18\b/],
+    ['what is the current run rate', /9\.2/], ['how many boundaries have been hit', /2 fours/], ['Which bowler has taken the most wickets?', /Neel Rana/],
+    ['how many overs have been bowled', /2\.3/], ['Whats the score right now', /23\/1/], ['who is on strike', /Arjun Rao/],
+    ['how many extras', /\b1\b/], ['tell me about the last delivery', /Neel Rana/], ['runs in the current over', /\b4\b/],
+  ];
+  for (const [q, re] of cases) { const a = answerFromFacts(q, richer); assert.ok(a, `no answer: ${q}`); assert.match(a, re, q); }
+});
+
+test('answerFromFacts still refuses unknowable things', () => {
+  for (const q of ['How many dot balls were bowled?', 'Who is the man of the match?', 'What is the pitch like?', 'How many runs did Kohli score?', 'Who will win?']) {
+    assert.equal(answerFromFacts(q, richer), null, q);
+  }
+});
