@@ -5,10 +5,10 @@ Real-time cricket match centre: live scoreboard, ball-by-ball feed, predictions,
 ```
 npm install
 npm start            # http://localhost:3000, demo match id "demo", a ball every 2.5s, loops forever
-npm test             # 31 unit + contract tests
-npm run load -- http://localhost:3000 50 20   # 50 WS clients x 20 balls: gaps + latency
+npm test             # unit + contract + hub tests
+npm run load -- ws://localhost:3000 50 30     # 50 WS clients for 30s: gaps + latency
 ```
-Node >= 22.5 (uses built-in `node:sqlite`). No build step.
+Node >= 24 (uses built-in `node:sqlite`). No build step.
 
 ## Config (env)
 | Var | Default | |
@@ -17,8 +17,8 @@ Node >= 22.5 (uses built-in `node:sqlite`). No build step.
 | `TICK_MS` / `OVERS_PER_INNINGS` | 2500 / 5 | simulator pace, innings length |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.live` / `Admin@12345` | seeded admin — **change in production** |
 | `TOKEN_SECRET` | random, persisted in DB | |
-| `GEMINI_API_KEY` \| `GROQ_API_KEY` \| `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries (`LLM_MODEL` overrides the model) |
-| `REDIS_URL` | none | enables Redis pub/sub fan-out across instances |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
+| `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
 
 Signup always creates a `fan`; the only way to get `admin` is the seeded account.
 
@@ -35,10 +35,14 @@ Errors: `{ "error": { "code", "message" } }`. Prediction: 400 invalid, 409 locke
 **What breaks first at 100,000 fans?** One Node process's WebSocket fan-out (CPU for the send loop, memory per socket, kernel fds) and SQLite's single writer. Mitigations in place: frame serialised once per ball, slow consumers dropped (they replay on reconnect), `REDIS_URL` pub/sub to shard sockets across instances, DB lease so one instance simulates. Next: LB across N WS nodes, Postgres, Redis-backed rate limits, CDN-cached snapshot for cold loads, read replicas for replay, and client reconnect jitter (already in the client).
 
 ## Verified
-- `npm test`: 31/31 passing (game logic, AI guards, contract incl. WS replay, locking, scoring, rate limit, 422).
-- Load: 50 WS clients x 20 balls: 0 gaps, max latency 4 ms (local).
-- UI checked in a browser at 375px: feed, sign-up, prediction, chat moderation, leaderboard, Ask.
-- **Not verified:** Redis multi-instance path (written, needs a Redis to test), live LLM providers, push while the tab is closed (V1 uses in-page notifications + service worker).
+- `npm test`: unit, contract (incl. WS replay, locking, scoring, rate limit, 422), AI guards, hub resilience.
+- Load (local, 2 instances + Redis, 50 WS clients, 30 s): 0 gaps, p95 6 ms. With Redis killed: 0 gaps, p95 ~250 ms; Redis restarted while running: instances re-subscribe on their own.
+- Live LLM calls verified against real Gemini and Groq keys; the LLM output is still gated by the grounding checks.
+- **Not verified:** a public deployment, push while the tab is closed (V1 uses in-page notifications + service worker).
+
+## Deploy (Render)
+1. Push this folder to a GitHub repo. 2. Render, New, Blueprint, pick the repo (it reads `render.yaml`). 3. Fill `ADMIN_PASSWORD` (and the LLM keys, optional). 4. Open `https://<service>.onrender.com/api/health`.
+Free-plan limits: the service sleeps after ~15 min idle (first request wakes it in ~30 s) and the SQLite file is on an ephemeral disk, so users and history reset on each deploy or restart. For anything that must stay up, use a paid plan with a persistent disk mounted at `DB_PATH`.
 
 ## Layout
 `src/game.js` pure logic · `src/store.js` SQLite · `src/hub.js` WS · `src/ai.js` AI + guards · `src/simulator.js` · `src/app.js` routes · `public/` client + PWA.
