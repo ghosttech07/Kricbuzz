@@ -50,6 +50,12 @@ const namesGrounded = (text, facts) => {
 };
 
 /* ---------- commentary ---------- */
+// An LLM line may not claim an event the ball did not have (e.g. a boundary on a single).
+const CLAIMS = [[/\b(boundary|boundaries|four|fours|six|sixes|maximum|rope|ropes)\b/i, (b) => b.runs >= 4 && !b.wicket],
+  [/\b(wicket|bowled|lbw|caught|stumped|run[- ]?out|dismiss\w*|out)\b/i, (b) => b.wicket],
+  [/\b(wide|no[- ]?ball|bye|byes|leg[- ]?bye)\b/i, (b) => b.extras > 0 || b.extraType]];
+export const consistentWithBall = (text, ball) => CLAIMS.every(([re, ok]) => !re.test(text) || ok(ball));
+
 const FOUR = ['drives {b} through the covers', 'times it sweetly past point', 'pulls it hard to the fence', 'finds the gap at midwicket'];
 const SIX = ['launches {b} over long-on', 'smashes it into the stands', 'clears the ropes with ease', 'lofts it straight down the ground'];
 const pickV = (arr, seq) => arr[Math.abs(Number(seq) || 0) % arr.length];
@@ -185,8 +191,8 @@ export function createAi({ store, llm = null, factsFor = (m) => buildFacts(store
       inflight++;
       try {
         const facts = { batter: ball.batter, bowler: ball.bowler, runs: ball.runs, extras: ball.extras, extraType: ball.extraType, wicket: ball.wicket, wicketType: ball.wicketType, dismissed: ball.dismissed };
-        const t = String(await llm({ system: `${SYS_GUARD} Write ONE vivid commentary line (max 22 words) about this single delivery. No other numbers or names.`, user: JSON.stringify(facts), maxTokens: 60, timeoutMs: 4000 })).trim().split('\n')[0].replace(/^[\s"'`]+|[\s"'`}{]+$/g, '');
-        return t && t.length <= 200 && numbersGrounded(t, facts) && namesGrounded(t, facts) ? t : null;
+        const t = String(await llm({ system: `${SYS_GUARD} Write ONE vivid commentary line (max 22 words) about this single delivery. Mention only what the facts show: never a boundary, six or wicket unless runs/wicket say so. No other numbers or names.`, user: JSON.stringify(facts), maxTokens: 60, timeoutMs: 4000 })).trim().split('\n')[0].replace(/^[\s"'`]+|[\s"'`}{]+$/g, '');
+        return t && t.length <= 200 && numbersGrounded(t, facts) && namesGrounded(t, facts) && consistentWithBall(t, ball) ? t : null;
       } catch { return null; } finally { inflight--; }
     },
 

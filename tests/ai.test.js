@@ -79,3 +79,13 @@ test('moderation blocks directed insults and hate, not cricket criticism', () =>
     assert.equal(moderateHeuristic(t).blocked, false, t);
   }
 });
+
+test('AI commentary that contradicts the ball is rejected', async () => {
+  const mk = (line) => createAi({ store: {}, llm: async () => line, factsFor: () => ({}) });
+  const ball = (o) => ({ batter: 'Arjun Rao', bowler: 'Ken Hill', runs: 0, extras: 0, extraType: null, wicket: false, wicketType: null, dismissed: null, ...o });
+  assert.equal(await mk('Arjun Rao nudges a single into the boundary.').upgradeCommentary(ball({ runs: 1 })), null);
+  assert.equal(await mk('Ken Hill gets the wicket of Arjun Rao!').upgradeCommentary(ball({ runs: 0 })), null);
+  assert.equal(await mk('Arjun Rao crunches a six off Ken Hill.').upgradeCommentary(ball({ runs: 4 })), null);
+  assert.equal(await mk('Arjun Rao nudges a single off Ken Hill.').upgradeCommentary(ball({ runs: 1 })), 'Arjun Rao nudges a single off Ken Hill.');
+  assert.equal(await mk('Arjun Rao drives to the boundary for four off Ken Hill.').upgradeCommentary(ball({ runs: 4 })), 'Arjun Rao drives to the boundary for four off Ken Hill.');
+});
