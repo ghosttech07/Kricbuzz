@@ -124,3 +124,16 @@ test('creaseOf replays strike rotation exactly like the simulator, incl. wickets
 test('creaseOf on an empty innings is the opening pair', () => {
   const p = battingTeam(2).players; assert.deepEqual(creaseOf([], 2), { striker: p[0], nonStriker: p[1] });
 });
+
+test('every team has its own logo file served from /public', async () => {
+  const { TEAMS } = await import('../src/game.js');
+  const { readFileSync } = await import('node:fs');
+  const paths = TEAMS.map((t) => t.logo);
+  assert.equal(new Set(paths).size, TEAMS.length, 'logos must differ per team');
+  for (const p of paths) {
+    assert.match(p, /^\/teams\/[a-z-]+\.svg$/);
+    const svg = readFileSync(new URL(`../public${p}`, import.meta.url), 'utf8');
+    assert.match(svg, /^<svg[^>]+viewBox=/);
+  }
+  assert.notEqual(readFileSync(new URL(`../public${paths[0]}`, import.meta.url), 'utf8'), readFileSync(new URL(`../public${paths[1]}`, import.meta.url), 'utf8'));
+});

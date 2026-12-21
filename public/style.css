@@ -43,8 +43,7 @@ input{caret-color:var(--brand)}
 .teams{margin-top:12px}
 .team{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:8px 0}
 .team+.team{border-top:1px solid var(--line)}
-.crest{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--brand-bg);color:var(--brand-d)}
-.team:nth-child(2) .crest{background:var(--blue-bg);color:#1558b0}
+.crest{width:36px;height:36px;object-fit:contain;display:block}.crest.txt{border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--brand-bg);color:var(--brand-d)}
 .tname{font-size:16px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tscore{font-size:20px;font-weight:700;text-align:right;white-space:nowrap}
 .tscore small{font-size:13px;font-weight:400;color:var(--muted);margin-left:4px}

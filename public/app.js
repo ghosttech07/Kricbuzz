@@ -39,7 +39,7 @@ const initial = (s) => (s || '?').trim()[0].toUpperCase();
 const since = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
 /* ---------- shared match-card pieces ---------- */
-const teamRow = (team, right, cls = '') => h('div', { class: `team ${cls}`.trim() }, h('span', { class: 'crest', 'aria-hidden': 'true' }, team.short), h('span', { class: 'tname' }, team.name), h('span', { class: 'tscore' }, right));
+const teamRow = (team, right, cls = '') => h('div', { class: `team ${cls}`.trim() }, (team.logo ? h('img', { class: 'crest', src: team.logo, alt: '', width: '36', height: '36' }) : h('span', { class: 'crest txt', 'aria-hidden': 'true' }, team.short)), h('span', { class: 'tname' }, team.name), h('span', { class: 'tscore' }, right));
 function liveTeams(m, card) {
   const bat = battingTeam(m.innings), t = card.total;
   return TEAMS.map((team) => team.name === bat.name

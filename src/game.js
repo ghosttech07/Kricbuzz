@@ -2,8 +2,8 @@
 export const BUCKETS = ['0-5', '6-10', '11+'];
 
 export const TEAMS = [
-  { name: 'Coastal Kings', short: 'CK', players: ['Arjun Rao', 'Vikram Nair', 'Dev Malhotra', 'Rohan Iyer', 'Sameer Khan', 'Kabir Singh', 'Nikhil Joshi', 'Tarun Bedi', 'Imran Qureshi', 'Harsh Vora', 'Yash Pandey'] },
-  { name: 'Hill Strikers', short: 'HS', players: ['Aman Thakur', 'Rahul Bisht', 'Siddharth Negi', 'Karan Rawat', 'Manoj Chauhan', 'Pranav Dogra', 'Lakshya Sood', 'Ishaan Verma', 'Farhan Mir', 'Gaurav Bhatt', 'Neel Rana'] },
+  { name: 'Coastal Kings', short: 'CK', logo: '/teams/coastal-kings.svg', players: ['Arjun Rao', 'Vikram Nair', 'Dev Malhotra', 'Rohan Iyer', 'Sameer Khan', 'Kabir Singh', 'Nikhil Joshi', 'Tarun Bedi', 'Imran Qureshi', 'Harsh Vora', 'Yash Pandey'] },
+  { name: 'Hill Strikers', short: 'HS', logo: '/teams/hill-strikers.svg', players: ['Aman Thakur', 'Rahul Bisht', 'Siddharth Negi', 'Karan Rawat', 'Manoj Chauhan', 'Pranav Dogra', 'Lakshya Sood', 'Ishaan Verma', 'Farhan Mir', 'Gaurav Bhatt', 'Neel Rana'] },
 ];
 
 export const bucketOf = (runs) => (runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+');
