@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS balls(
   cum_runs INTEGER NOT NULL, cum_wickets INTEGER NOT NULL, cum_legal INTEGER NOT NULL, target INTEGER,
   commentary TEXT, ts INTEGER NOT NULL, PRIMARY KEY(match_id, seq));
 CREATE INDEX IF NOT EXISTS balls_over ON balls(match_id, innings, over);
+CREATE INDEX IF NOT EXISTS balls_innings_seq ON balls(match_id, innings, seq);
 CREATE TABLE IF NOT EXISTS predictions(
   id INTEGER PRIMARY KEY AUTOINCREMENT, match_id TEXT NOT NULL, user_id INTEGER NOT NULL, innings INTEGER NOT NULL, over INTEGER NOT NULL,
   bucket TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0, scored INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
@@ -67,7 +68,7 @@ export class Store {
   }
   /** Final score line of every innings that has balls. */
   inningsTotals(id) {
-    return this.q('SELECT innings, batting_team team, cum_runs runs, cum_wickets wickets, cum_legal legalBalls, (SELECT MIN(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) firstSeq, seq lastSeq FROM balls b WHERE match_id=? AND seq=(SELECT MAX(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) ORDER BY innings').all(id);
+    return this.q('SELECT b.innings innings, b.batting_team team, b.cum_runs runs, b.cum_wickets wickets, b.cum_legal legalBalls, g.firstSeq firstSeq, g.lastSeq lastSeq FROM (SELECT innings, MIN(seq) firstSeq, MAX(seq) lastSeq FROM balls WHERE match_id=? GROUP BY innings) g JOIN balls b ON b.match_id=? AND b.seq=g.lastSeq ORDER BY g.innings').all(id, id);
   }
 
   seatsSold(id, matchNo, stand) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=? AND stand=?').get(id, matchNo, stand).n); }

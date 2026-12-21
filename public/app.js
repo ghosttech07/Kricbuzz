@@ -1,15 +1,15 @@
 import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst } from '/shared/game.js';
 
 const MATCH = 'demo';
-const TABS = ['live', 'overview', 'scorecard', 'commentary', 'predict', 'leaderboard', 'chat', 'ask'];
+const TABS = ['live', 'scorecard', 'commentary', 'overview', 'predict', 'leaderboard', 'chat', 'ask'];
 const PAST_TABS = ['scorecard', 'commentary', 'overview'];
-const EVENT_TABS = ['overview'];
-const TAB_NAME = { overview: 'Overview', live: 'Live', scorecard: 'Scorecard', commentary: 'Commentary', predict: 'Predict', leaderboard: 'Leaderboard', chat: 'Chat', ask: 'Ask' };
+const EVENT_TABS = ['overview', 'tickets'];
+const TAB_NAME = { tickets: 'Tickets', overview: 'Overview', live: 'Live', scorecard: 'Scorecard', commentary: 'Commentary', predict: 'Predict', leaderboard: 'Leaderboard', chat: 'Chat', ask: 'Ask' };
 const $ = (s) => document.querySelector(s);
 const S = { m: null, inn: [], lastSeq: 0, token: localStorage.getItem('kb_token'), user: JSON.parse(localStorage.getItem('kb_user') || 'null'),
   route: { name: 'home' }, tab: 'live', nav: 0, filter: 'all', results: null, resErr: false, past: null, acct: null, editing: false,
   chat: [], board: null, preds: [], summary: null, pick: null,
-  alerts: localStorage.getItem('kb_alerts') === '1', howto: localStorage.getItem('kb_howto') !== '1', loading: true, loadErr: null, fresh: 0, conn: 'wait' };
+  alerts: localStorage.getItem('kb_alerts') === '1', loading: true, loadErr: null, fresh: 0, conn: 'wait' };
 
 /* ---------- helpers ---------- */
 function h(tag, attrs = {}, ...kids) {
@@ -62,16 +62,6 @@ const venueLine = (no) => { const v = fixtureOf(no).venue; return h('p', { class
 const foot = (items) => h('div', { class: 'mfoot' }, items.map(([t, href]) => h('a', { href }, t)));
 
 /* ---------- home ---------- */
-function howtoCard() {
-  if (!S.howto) return null;
-  const step = (n, b, t) => h('div', { class: 'step' }, h('i', {}, n), h('div', {}, h('b', {}, b), h('span', {}, t)));
-  return h('details', { class: 'card howto' }, h('summary', { class: 'card-h' }, 'New here? How Krikbuzz Live works'), h('div', { class: 'card-b' },
-    step('1', 'Pick a match', 'Live matches and results are listed below. Tap one to open it.'),
-    step('2', 'Follow it ball by ball', 'Score, scorecard and commentary update the moment a ball is bowled.'),
-    step('3', 'Predict the next over', 'Pick how many runs it will score. The right bucket earns 10 points.'),
-    step('4', 'Chat and ask', 'Talk with other fans, or ask the match who is top scorer.')),
-  h('div', { class: 'howto-actions' }, h('button', { class: 'btn primary', onclick: () => { S.howto = false; localStorage.setItem('kb_howto', '1'); homeView(); } }, 'Got it, hide this')));
-}
 const secHead = (t, note) => h('h2', { class: 'sec-h' }, t, note ? h('small', {}, note) : null);
 
 function liveCard() {
@@ -103,7 +93,7 @@ function homeView() {
   const v = $('#view'), f = S.filter;
   const chips = h('div', { class: 'chips-row', role: 'group', 'aria-label': 'Filter matches' }, [['all', 'All'], ['live', 'Live'], ['results', 'Results'], ['upcoming', 'Upcoming']].map(([k, t]) =>
     h('button', { class: 'fchip', type: 'button', 'aria-pressed': f === k, onclick: () => { S.filter = k; homeView(); } }, t)));
-  v.replaceChildren(h('div', { class: 'home' }, howtoCard(), chips, h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.'), h('div', { id: 'homeBody' })));
+  v.replaceChildren(h('div', { class: 'home' }, chips, h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.'), h('div', { id: 'homeBody' })));
   renderHomeBody();
 }
 function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard() : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
@@ -141,7 +131,7 @@ function renderTabs(list) {
   };
 }
 function renderMatch() {
-  renderHomeLive();
+  renderHomeLive(); paintMini();
   const wrap = $('#teams'), m = S.m; if (!wrap || S.route.name !== 'match' || !m) return;
   const card = sc(), bat = battingTeam(m.innings), t = card.total;
   $('#matchTitle').textContent = `${matchLabel(liveNo())} · ${m.innings % 2 ? '1st' : '2nd'} innings`;
@@ -150,29 +140,78 @@ function renderMatch() {
 }
 function setBadge() {
   const b = $('#liveBadge'); if (b && S.route.name === 'match') { b.className = `badge ${S.conn === 'live' ? 'live' : 'wait'}`; b.lastElementChild.textContent = S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Reconnecting'; }
-  renderHomeLive();
+  renderHomeLive(); paintMini();
 }
 
 /* ---------- upcoming match page, overview, tickets ---------- */
 function mountEvent(no) {
   $('#view').replaceChildren(document.querySelector('#matchTpl').content.cloneNode(true));
   const [a, b] = fixtureOf(no).teams, badge = $('#liveBadge'); badge.className = 'badge soon'; badge.lastElementChild.textContent = 'UPCOMING';
-  $('#matchTitle').textContent = matchLabel(no); $('#teams').replaceChildren(teamRow(a, []), teamRow(b, [])); $('#status').textContent = ''; $('.tabs-wrap').hidden = true;
-  S.tab = 'overview'; renderPanel();
+  $('#matchTitle').textContent = matchLabel(no); $('#teams').replaceChildren(teamRow(a, []), teamRow(b, [])); $('#status').textContent = '';
+  renderTabs(EVENT_TABS); selectTab(S.route.tab, { push: false });
 }
 const money = (n) => `$${n.toLocaleString('en-US')}`;
+const num = (n) => n.toLocaleString('en-US');
+const st = (v, k) => h('div', { class: 'tile' }, h('b', {}, v), h('span', {}, k));
+const rec = (label, big, sub) => h('div', { class: 'rec' }, h('small', {}, label), h('b', {}, big), h('span', {}, sub));
+const tot = (r) => [String(r.runs), h('i', {}, `/${r.wickets}`)];
+const crest = (name, size = 24) => { const t = teamBy(name); return t ? h('img', { src: t.logo, alt: '', width: size, height: size }) : null; };
+function venueCard(ev, vr) {
+  const v = ev.venue;
+  return h('section', { class: 'card venue-card' }, h('img', { class: 'venue-img', src: '/stadium.svg', alt: '' }), h('div', { class: 'venue-body' },
+    h('h2', { class: 'venue-name' }, v.name), h('p', { class: 'venue-place' }, icon('pin'), `${v.city}, ${v.country}`),
+    h('div', { class: 'tiles' }, st(num(v.capacity), 'Capacity'), st(v.pitch, 'Pitch'), st(String(vr.matches), 'Matches played here'), st(String(vr.records.averageFirstInnings), 'Average first innings'))));
+}
+function recordsCard(vr) {
+  const r = vr.records, line = (x) => `${x.team} v ${x.against}, ${x.season}`;
+  return card('Ground records', h('div', { class: 'recs' },
+    rec('Highest total', tot(r.highestTotal), line(r.highestTotal)),
+    rec('Lowest total', tot(r.lowestTotal), line(r.lowestTotal)),
+    rec('Highest chase', tot(r.highestChase), `${r.highestChase.team} chased ${r.highestChase.target - 1}, ${r.highestChase.season}`),
+    rec('Lowest chase', tot(r.lowestChase), `${r.lowestChase.team} chased ${r.lowestChase.target - 1}, ${r.lowestChase.season}`),
+    rec('Lowest total defended', tot(r.lowestDefended), `${r.lowestDefended.team} won by ${plural(r.lowestDefended.margin, 'run')}, ${r.lowestDefended.season}`)));
+}
+function splitCard(vr) {
+  const n = vr.matches, w = (k) => `${(k / n) * 100}%`;
+  return card('Batting first or chasing', h('div', {}, h('div', { class: 'split', role: 'img', 'aria-label': `Batting first won ${vr.batFirstWins}, chasing won ${vr.chaseWins}, tied ${vr.ties}` },
+    h('i', { class: 'a', style: `width:${w(vr.batFirstWins)}` }), h('i', { class: 'b', style: `width:${w(vr.chaseWins)}` }), vr.ties ? h('i', { class: 'c', style: `width:${w(vr.ties)}` }) : null),
+    h('div', { class: 'split-l' }, h('span', {}, 'Batting first won ', h('b', {}, vr.batFirstWins)), h('span', {}, 'Chasing won ', h('b', {}, vr.chaseWins))), h('p', { class: 'fine' }, `From ${vr.matches} matches at this ground.`)));
+}
+function performersCard(vr) {
+  let i = 0; const body = h('div'), btns = vr.performers.map((t, k) => h('button', { type: 'button', class: 'seg-b', 'aria-pressed': String(k === 0), onclick: () => { i = k; draw(); } }, h('img', { src: t.logo, alt: '', width: 24, height: 24 }), t.short));
+  function draw() {
+    btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
+    const t = vr.performers[i];
+    body.replaceChildren(h('div', { class: 'prow-h' }, 'BEST BATTERS AT THIS GROUND'),
+      ...(t.batters.length ? t.batters.map((b, k) => h('div', { class: 'prow' }, h('i', {}, k + 1), h('div', {}, h('b', {}, b.name), h('small', {}, `Best ${b.best} · strike rate ${b.strikeRate.toFixed(1)} · ${plural(b.innings, 'inning')}`)), h('strong', {}, b.runs, h('small', {}, 'runs')))) : [h('p', { class: 'fine' }, `${t.team} have not batted here yet.`)]),
+      h('div', { class: 'prow-h' }, 'BEST BOWLERS AT THIS GROUND'),
+      ...(t.bowlers.length ? t.bowlers.map((b, k) => h('div', { class: 'prow' }, h('i', {}, k + 1), h('div', {}, h('b', {}, b.name), h('small', {}, `Economy ${b.economy.toFixed(2)} · ${b.runs} runs · ${plural(b.innings, 'inning')}`)), h('strong', {}, b.wickets, h('small', {}, 'wkts')))) : [h('p', { class: 'fine' }, `${t.team} have not bowled here yet.`)]));
+  }
+  draw();
+  return card('Best performers here', h('div', {}, h('div', { class: 'seg', role: 'group', 'aria-label': 'Team' }, btns), body));
+}
+function historyCard(vr) {
+  return card('Previous matches here', h('div', {}, h('div', { class: 'hist' }, vr.recent.map((m) => h('div', { class: 'hist-r' },
+    h('div', { class: 'hist-t' }, h('span', {}, `${vr.overs}-over match`), h('span', {}, `Season ${m.season}`)),
+    ...m.teams.map((t) => h('div', { class: 'hist-s' }, h('span', {}, crest(t.name, 20), t.name), h('span', {}, `${t.runs}/${t.wickets}`))),
+    h('div', { class: 'hist-w' }, m.result)))),
+  h('p', { class: 'fine' }, 'Simulated history: every ground, team and player in this demo is fictional.')));
+}
 async function overviewPanel(p, no) {
   const tok = S.nav, tab = S.tab, still = () => tok === S.nav && S.tab === tab && $('#panel') === p;
   p.append(skel());
-  let ev; try { ev = await api(`/matches/${MATCH}/events/${no}`); } catch (e) { if (still()) p.replaceChildren(errBox(`Couldn't load the overview: ${e.message}`, () => { p.replaceChildren(); overviewPanel(p, no); })); return; }
+  let ev, vr; try { [ev, vr] = await Promise.all([api(`/matches/${MATCH}/events/${no}`), api(`/matches/${MATCH}/events/${no}/venue`)]); } catch (e) { if (still()) p.replaceChildren(errBox(`Couldn't load the overview: ${e.message}`, () => { p.replaceChildren(); overviewPanel(p, no); })); return; }
   if (!still()) return;
-  const v = ev.venue, row = (k, val) => h('div', { class: 'row' }, h('dt', {}, k), h('dd', {}, val));
-  const state = { completed: 'Finished', live: 'Live now', upcoming: 'Upcoming' }[ev.status];
-  p.replaceChildren(
-    card('Venue', h('div', {}, h('div', { class: 'venue-hero' }, h('div', { class: 'venue-name' }, v.name), h('div', { class: 'venue-place' }, `${v.city}, ${v.country}`)),
-      h('dl', { class: 'rows' }, row('Capacity', `${v.capacity.toLocaleString('en-US')} seats`), row('Pitch', v.pitch)))),
-    card('Match info', h('dl', { class: 'rows' }, row('Competition', ev.competition), row('Match', `Match ${ev.matchNo}`), row('Status', state), row('Toss', ev.toss ? ev.toss.text : 'At the start of the match'), row('Format', 'Short demo match, 5 overs a side'))),
-    ev.status === 'completed' ? card('Tickets', h('div', { class: 'empty' }, 'Booking is closed because this match has finished.')) : ticketCard(ev, p, no));
+  const row = (k, val) => h('div', { class: 'row' }, h('dt', {}, k), h('dd', {}, val)), state = { completed: 'Finished', live: 'Live now', upcoming: 'Upcoming' }[ev.status];
+  p.replaceChildren(venueCard(ev, vr), recordsCard(vr), splitCard(vr), performersCard(vr), historyCard(vr),
+    card('Match info', h('dl', { class: 'rows' }, row('Competition', ev.competition), row('Match', `Match ${ev.matchNo}`), row('Status', state), row('Toss', ev.toss ? ev.toss.text : 'At the start of the match'), row('Format', `${vr.overs} overs a side`))));
+}
+async function ticketsPanel(p, no) {
+  const tok = S.nav, tab = S.tab, still = () => tok === S.nav && S.tab === tab && $('#panel') === p;
+  p.append(skel());
+  let ev; try { ev = await api(`/matches/${MATCH}/events/${no}`); } catch (e) { if (still()) p.replaceChildren(errBox(`Couldn't load tickets: ${e.message}`, () => { p.replaceChildren(); ticketsPanel(p, no); })); return; }
+  if (!still()) return;
+  p.replaceChildren(ev.status === 'completed' ? card('Tickets', h('div', { class: 'empty' }, 'Booking is closed because this match has finished.')) : ticketCard(ev, p, no));
 }
 function ticketCard(ev, p, no) {
   let stand = ev.stands.find((s) => s.available > 0)?.id, qty = 2; const msg = h('p', { class: 'msg-line', role: 'status' }), total = h('span', { class: 'tk-total' });
@@ -185,7 +224,7 @@ function ticketCard(ev, p, no) {
     if (!S.user) return openAuth();
     if (!cur()) return; book.disabled = true; msg.textContent = '';
     try { const { ticket } = await api(`/matches/${MATCH}/events/${no}/tickets`, { method: 'POST', body: { stand, qty } }); S.tickets = null; ticketDone(p, ticket); }
-    catch (e) { msg.textContent = e.message; book.disabled = false; if (/seats/i.test(e.message)) overviewPanel(p, no); }
+    catch (e) { msg.textContent = e.message; book.disabled = false; if (/seats/i.test(e.message)) ticketsPanel(p, no); }
   } }, S.user ? 'Book tickets' : 'Sign in to book');
   upd();
   return card('Book tickets', h('div', { class: 'card-b' }, h('p', { class: 'p-lead' }, 'Pick a stand and how many seats. This is a demo booking: no payment is taken and you get a reference.'),
@@ -238,7 +277,7 @@ function onBall(b) {
     m.score = b.score; if (m.nextOver != null && m.nextOver <= b.over) m.nextOver = b.over + 1 < m.oversLimit ? b.over + 1 : null;
     if (b.score.legalBalls >= m.oversLimit * 6 || b.score.wickets >= 10 || (b.target != null && b.score.runs >= b.target)) setTimeout(refreshMatch, 400 + Math.random() * 1200);
   }
-  renderMatch(); if (S.route.name === 'match') renderPanel();
+  renderMatch(); if (S.route.name === 'match') renderPanel(); else if (S.route.name === 'play') playView();
   if (b.wicket) wicketAlert(b);
   if (gap) catchUp();
 }
@@ -255,7 +294,7 @@ async function load() {
   } catch (e) { S.loadErr = e.message; }
   S.loading = false; S.fresh = 0;
   const err = $('#scoreErr'); if (err) { err.textContent = S.loadErr ? `Couldn't load the match: ${S.loadErr}` : ''; err.hidden = !S.loadErr; }
-  renderHomeBody(); renderMatch(); if (S.route.name === 'match') renderPanel();
+  renderHomeBody(); renderMatch(); if (S.route.name === 'match') renderPanel(); else if (['tickets', 'ask', 'play'].includes(S.route.name)) route(true);
 }
 
 /* ---------- websocket with gapless reconnect ---------- */
@@ -271,7 +310,7 @@ function connect() {
     else if (m.type === 'commentary') { const b = S.inn.find((x) => x.seq === m.seq); if (b) { b.commentary = m.text; S.fresh = 0; if (S.route.name === 'match') renderPanel(); } }
     else if (m.type === 'toss') { registerToss(m.matchNo, { winner: m.winner, decision: m.decision }); if (S.m && S.m.matchNo === m.matchNo) { S.m.toss = m; S.m.battingFirst = battingFirst(m.matchNo).name; renderMatch(); } }
     else if (m.type === 'chat') { if (!S.chat.some((c) => c.id === m.id)) { S.chat.push(m); if (S.route.name === 'match' && S.tab === 'chat') appendChat(m); } }
-    else if (m.type === 'leaderboard') { S.board = m.entries; if (S.user) loadPreds(); if (S.route.name === 'match' && S.tab === 'leaderboard') renderPanel(); }
+    else if (m.type === 'leaderboard') { S.board = m.entries; if (S.user) loadPreds(); repaint('leaderboard'); }
     else if (m.type === 'summary') { S.summary = m; toast(`Innings ${m.innings} summary is ready`); if (S.route.name === 'match' && S.tab === 'scorecard') renderPanel(); }
   };
   ws.onclose = () => { S.conn = 'bad'; setBadge(); timer = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++) + Math.random() * 300); };
@@ -298,9 +337,11 @@ addEventListener('resize', tabFade);
 const go = (t) => { selectTab(t); scrollTo({ top: $('.tabs-wrap').offsetTop - 56 }); };
 
 /* ---------- panels ---------- */
+// The predict and leaderboard views live in the match page and, in full, on the Play page.
+function repaint(tab) { if (S.route.name === 'play' && (tab === 'predict' || tab === 'leaderboard')) playView(); else if (S.route.name === 'match' && S.tab === tab) renderPanel(); }
 function renderPanel() {
   const p = $('#panel'); if (!p) return; p.replaceChildren();
-  if (S.route.name === 'event') return overviewPanel(p, S.route.no);
+  if (S.route.name === 'event') return S.tab === 'tickets' ? ticketsPanel(p, S.route.no) : overviewPanel(p, S.route.no);
   if (S.route.name === 'result') {
     if (S.tab === 'overview') return overviewPanel(p, S.route.no);
     if (!S.past) return p.append(skel());
@@ -368,7 +409,7 @@ function predictPanel(p) {
   const mine = S.preds.find((x) => x.innings === m.innings && x.over === m.nextOver);
   const msg = h('p', { class: 'msg-line', role: 'status', 'aria-live': 'polite' }, mine ? `Locked in: ${mine.bucket} runs. Good luck!` : '');
   const opts = h('div', { class: 'opts', role: 'radiogroup', 'aria-label': 'Runs in the next over' });
-  for (const [bk, tag] of [['0-5', 'A quiet over'], ['6-10', 'A decent over'], ['11+', 'A big over']]) opts.append(h('button', { class: 'opt', type: 'button', role: 'radio', 'aria-checked': mine ? mine.bucket === bk : S.pick === bk, disabled: !!mine, onclick: () => { S.pick = bk; renderPanel(); } }, h('div', {}, h('b', {}, `${bk} runs`), h('br'), h('span', {}, tag))));
+  for (const [bk, tag] of [['0-5', 'A quiet over'], ['6-10', 'A decent over'], ['11+', 'A big over']]) opts.append(h('button', { class: 'opt', type: 'button', role: 'radio', 'aria-checked': mine ? mine.bucket === bk : S.pick === bk, disabled: !!mine, onclick: () => { S.pick = bk; repaint('predict'); } }, h('div', {}, h('b', {}, `${bk} runs`), h('br'), h('span', {}, tag))));
   const btn = h('button', { class: 'btn primary block', disabled: S.user ? !S.pick || !!mine : false, onclick: async () => {
     if (!S.user) return openAuth();
     btn.disabled = true;
@@ -378,7 +419,7 @@ function predictPanel(p) {
   p.append(card(`Over ${m.nextOver + 1} · ${c.name} batting`, h('div', { class: 'card-b' }, opts, h('div', { class: 'pts' }, h('span', {}, h('b', {}, '+10'), ' right bucket'), h('span', {}, h('b', {}, '+3'), ' neighbouring bucket')), btn, msg)));
   if (S.user) p.append(card('Your predictions', S.preds.length ? h('table', {}, h('thead', {}, th('Over', 'Pick', 'Result')), h('tbody', {}, S.preds.slice(0, 8).map((x) => h('tr', {}, h('td', {}, `Over ${x.over + 1}`), h('td', {}, x.bucket), h('td', {}, x.scored ? h('span', { class: `pill ${x.points === 10 ? 'win' : x.points ? 'near' : ''}` }, `+${x.points}`) : h('span', { class: 'pill' }, 'Pending')))))) : h('div', { class: 'empty' }, 'No predictions yet. Make your first one above.')));
 }
-async function loadPreds() { if (!S.user) return; try { S.preds = (await api(`/matches/${MATCH}/predictions/me`)).predictions; if (S.route.name === 'match' && S.tab === 'predict') renderPanel(); } catch {} }
+async function loadPreds() { if (!S.user) return; try { S.preds = (await api(`/matches/${MATCH}/predictions/me`)).predictions; repaint('predict'); } catch {} }
 
 function boardPanel(p) {
   p.append(h('p', { class: 'p-lead' }, 'Fans ranked by prediction points in this match.'));
@@ -386,7 +427,7 @@ function boardPanel(p) {
   if (!S.board.length) return p.append(card(null, h('div', { class: 'empty' }, 'No predictions yet. Be the first on the board.')));
   p.append(card('Top fans', h('div', {}, S.board.map((e) => h('div', { class: `lb${S.user && e.userId === S.user.id ? ' me' : ''}` }, h('span', { class: 'rank' }, e.rank), h('span', { class: 'av' }, initial(e.name)), h('div', { class: 'nm' }, e.name + (S.user && e.userId === S.user.id ? ' (you)' : ''), h('small', {}, plural(e.predictions, 'prediction'))), h('span', { class: 'pt' }, e.points))))));
 }
-async function loadBoard() { try { S.board = (await api(`/matches/${MATCH}/leaderboard`)).leaderboard; } catch { S.board = []; } if (S.route.name === 'match' && S.tab === 'leaderboard') renderPanel(); }
+async function loadBoard() { try { S.board = (await api(`/matches/${MATCH}/leaderboard`)).leaderboard; } catch { S.board = []; } repaint('leaderboard'); }
 
 const bubble = (m) => h('div', { class: `bub${S.user && m.userId === S.user.id ? ' mine' : ''}` }, h('p', { class: 'who' }, m.name), h('p', {}, m.text));
 function appendChat(m) { const l = $('#chatList'); if (!l) return; l.querySelector('.empty')?.remove(); const stick = l.scrollTop + l.clientHeight >= l.scrollHeight - 48; l.append(bubble(m)); if (stick) l.scrollTop = l.scrollHeight; }
@@ -407,19 +448,74 @@ async function loadChat() { try { const r = await api(`/matches/${MATCH}/chat`);
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 function askPanel(p) {
-  const out = h('div', { role: 'status', 'aria-live': 'polite' });
+  const out = h('div', { role: 'log', 'aria-live': 'polite', 'aria-label': 'Answers' });
   const input = h('input', { id: 'askIn', maxlength: '300', placeholder: 'Ask about this match', 'aria-label': 'Question about the match' });
   async function ask(q) {
-    q = (q ?? input.value).trim(); if (!q) return; input.value = q; out.replaceChildren(h('div', { class: 'skeleton' }));
+    q = (q ?? input.value).trim(); if (!q) return; input.value = '';
+    const item = h('div', { class: 'qa' }, h('p', { class: 'q' }, q), h('div', { class: 'skeleton' })); out.prepend(item);
+    while (out.children.length > 8) out.lastChild.remove();
     try { const r = await api(`/matches/${MATCH}/ask`, { method: 'POST', body: { question: q } });
-      out.replaceChildren(h('div', { class: `answer${r.grounded ? '' : ' refused'}` }, r.answer, h('small', {}, r.grounded ? `Answered from the recorded match data${r.source === 'llm' ? ' (AI, checked against the data)' : ''}` : 'The match data cannot answer this')));
+      item.lastChild.replaceWith(h('div', { class: `answer${r.grounded ? '' : ' refused'}` }, r.answer, h('small', {}, r.grounded ? `Answered from the recorded match data${r.source === 'llm' ? ' (AI, checked against the data)' : ''}` : 'The match data cannot answer this')));
       if ('speechSynthesis' in window && S.voice) speechSynthesis.speak(new SpeechSynthesisUtterance(r.answer)); }
-    catch (e) { out.replaceChildren(h('div', { class: 'error', role: 'alert' }, e.message)); }
+    catch (e) { item.lastChild.replaceWith(h('div', { class: 'error', role: 'alert' }, e.message)); }
   }
   const mic = Rec ? h('button', { class: 'mic', type: 'button', 'aria-label': 'Ask by voice', onclick: () => { const r = new Rec(); r.lang = 'en-IN'; S.voice = true; r.onresult = (e) => ask(e.results[0][0].transcript); r.onerror = () => toast('Voice input is unavailable'); r.start(); toast('Listening'); } }, icon('mic')) : null;
   p.append(h('p', { class: 'p-lead' }, 'Ask a question and get an answer straight from the recorded balls. If the data can’t answer, it will say so.'),
     card(null, h('div', { class: 'card-b' }, h('form', { class: 'ask-form', onsubmit: (e) => { e.preventDefault(); ask(); } }, input, mic, h('button', { class: 'btn primary', type: 'submit' }, 'Ask')),
-      h('div', { class: 'chips' }, ['Who is the top scorer?', 'What is the score?', 'Who is the best bowler?', 'How many sixes?', 'Who got out last?'].map((q) => h('button', { type: 'button', onclick: () => ask(q) }, q))), out)));
+      h('div', { class: 'chips' }, ['Who is the top scorer?', 'What is the score?', 'What is the required run rate?', 'Who is bowling?', 'How many sixes?'].map((q) => h('button', { type: 'button', onclick: () => ask(q) }, q))), out)));
+}
+
+/* ---------- the four main pages: news, tickets, ask AI, play ---------- */
+const pageHead = (t, sub) => h('div', { class: 'page-h' }, h('h1', {}, t), sub ? h('p', {}, sub) : null);
+function miniScore() {
+  const m = S.m; if (!m) return h('div', { id: 'mini', class: 'skeleton', style: 'height:96px;margin-bottom:14px' });
+  const c = sc(), bat = battingTeam(m.innings), t = c.total, other = fixtureOf(liveNo()).teams.find((x) => x.name !== bat.name);
+  return h('a', { id: 'mini', class: 'mini', href: '#/match/live', 'aria-label': `Live: ${bat.name} ${t.runs} for ${t.wickets}. Open the match` },
+    h('div', { class: 'mini-top' }, badgeEl('live'), h('span', {}, matchLabel(liveNo()))),
+    h('div', { class: 'mini-row' }, h('span', { class: 'mini-t' }, h('img', { src: bat.logo, alt: '' }), bat.name), h('span', { class: 'mini-sc' }, `${t.runs}/${t.wickets}`, h('small', {}, `(${t.overs})`))),
+    h('div', { class: 'mini-row', style: 'margin-top:6px' }, h('span', { class: 'mini-t', style: 'color:var(--muted)' }, h('img', { src: other.logo, alt: '' }), other.name), h('span', { class: 'mini-sc', style: 'color:var(--muted)' }, m.target != null ? String(m.target - 1) : 'Yet to bat')),
+    h('p', {}, liveStatus(m, c)));
+}
+const paintMini = () => { const el = $('#mini'); if (el) el.replaceWith(miniScore()); };
+
+const storyHref = (a) => (a.kind === 'live' ? '#/match/live' : a.kind === 'result' || a.kind === 'feature' ? `#/result/${a.matchNo}/scorecard` : `#/event/${a.matchNo}`);
+function storyCard(a, lead = false) {
+  return h('a', { class: `story${lead ? ' lead' : ''}`, href: storyHref(a) }, h('span', { class: `story-tag k-${a.kind}` }, a.tag), h('h3', {}, a.title), h('p', {}, a.summary),
+    h('div', { class: 'story-foot' }, a.teams.map((n) => crest(n, 22)), h('span', {}, a.competition), h('span', { class: 'go' }, a.kind === 'preview' || a.kind === 'record' ? 'Ground and tickets' : a.kind === 'live' ? 'Watch live' : 'Scorecard')));
+}
+async function newsView() {
+  const v = $('#view'), tok = S.nav, head = pageHead('News', 'Stories written from the simulated matches');
+  v.replaceChildren(head, skel(), skel());
+  let d; try { d = await api('/news'); } catch (e) { if (tok === S.nav) v.replaceChildren(head, errBox(`Couldn't load the news: ${e.message}`, newsView)); return; }
+  if (tok !== S.nav) return;
+  v.replaceChildren(head, storyCard(d.articles[0], true), ...d.articles.slice(1).map((a) => storyCard(a)));
+}
+function ticketRow(no) {
+  const f = fixtureOf(no), [a, b] = f.teams;
+  return h('div', { class: 'tk-card' }, h('div', { class: 'tk-logos' }, h('img', { src: a.logo, alt: '' }), h('img', { src: b.logo, alt: '' })),
+    h('div', { class: 'tk-mid' }, h('b', {}, `${a.short} v ${b.short}`), h('span', {}, `${f.competition} · ${f.venue.name}, ${f.venue.city}`)),
+    h('div', { class: 'tk-from' }, 'from', h('b', {}, money(12))), h('a', { class: 'btn primary', href: `#/event/${no}/tickets`, 'aria-label': `Book ${a.name} v ${b.name}` }, 'Book'));
+}
+async function ticketsView() {
+  const v = $('#view'), tok = S.nav, head = pageHead('Tickets', 'Book demo seats for upcoming matches. No payment is taken.');
+  if (!S.m) return v.replaceChildren(head, skel(), skel());
+  const mine = h('div');
+  v.replaceChildren(head, h('h2', { class: 'sec-h' }, 'Upcoming matches'), ...[1, 2, 3, 4, 5, 6].map((k) => ticketRow(liveNo() + k)), h('h2', { class: 'sec-h' }, 'Your tickets'), mine);
+  if (!S.user) return mine.replaceChildren(h('div', { class: 'prompt-card' }, h('p', {}, 'Sign in to book seats and see your tickets here.'), h('button', { class: 'btn primary', onclick: () => openAuth('login') }, 'Sign in')));
+  if (!S.tickets) { try { S.tickets = (await api('/me/tickets')).tickets; } catch { S.tickets = []; } }
+  if (tok !== S.nav) return;
+  mine.replaceChildren(S.tickets.length ? S.tickets.map((t) => h('div', { class: 'card tk-item' }, h('div', {}, h('b', {}, t.teams.join(' v ')), h('div', { class: 'p-lead', style: 'margin:2px 0 0' }, `${t.venue.name}, ${t.venue.city}`), h('div', { class: 'p-lead', style: 'margin:2px 0 0' }, `${t.qty} × ${t.standName} · ${money(t.total)}`)), h('span', { class: 'tk-code' }, t.ref))) : h('div', { class: 'prompt-card' }, h('p', { style: 'margin:0' }, 'No tickets yet. Pick a match above.')));
+}
+function askView() {
+  const v = $('#view'), box = h('div');
+  v.replaceChildren(pageHead('Ask AI', 'Ask anything about the live match'), miniScore(), box); askPanel(box);
+}
+function playView() {
+  const v = $('#view'), box = h('div');
+  v.replaceChildren(pageHead('Play', 'Predict the next over and climb the leaderboard'), miniScore(), box);
+  if (!S.m) return box.append(skel());
+  predictPanel(box); boardPanel(box);
+  if (S.board === null) loadBoard(); if (S.user && !S.preds.length) loadPreds();
 }
 
 /* ---------- account ---------- */
@@ -452,11 +548,13 @@ async function accountView() {
       h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('span', {}, 'Your details'), S.editing ? null : h('button', { class: 'link', onclick: () => { S.editing = true; draw(); $('#eName')?.focus(); } }, 'Edit')), S.editing ? form() : rows),
       h('section', { class: 'card' }, h('div', { class: 'card-h' }, 'Your prediction record'), st ? h('div', { class: 'stats' }, [['Predictions', st.predictions], ['Points', st.points], ['Exact', st.exact]].map(([k, n]) => h('div', { class: 'stat' }, h('b', {}, n), h('span', {}, k)))) : h('div', { class: 'skeleton', style: 'margin:12px' })),
       h('section', { class: 'card' }, h('div', { class: 'card-h' }, 'Your tickets'), S.tickets.length ? S.tickets.map((t) => h('div', { class: 'tk-item' }, h('div', {}, h('b', {}, t.teams.join(' v ')), h('div', { class: 'p-lead', style: 'margin:2px 0 0' }, `${t.venue.name}, ${t.venue.city}`), h('div', { class: 'p-lead', style: 'margin:2px 0 0' }, `${t.qty} × ${t.standName} · ${money(t.total)}`)), h('span', { class: 'tk-code' }, t.ref))) : h('div', { class: 'empty' }, 'No tickets yet. Open an upcoming match and choose Overview & tickets.')),
-      h('div', { class: 'acc-actions', style: 'padding:0' }, h('button', { class: 'btn', onclick: signOut }, 'Sign out'))));
+      h('div', { class: 'acc-actions', style: 'padding:0' }, h('button', { class: 'btn', onclick: replayWelcome }, 'Show welcome screen'), h('button', { class: 'btn', onclick: signOut }, 'Sign out'))));
   };
   draw();
   try { S.acct = await api('/me'); if (tok === S.nav && !S.editing) draw(); } catch (e) { if (e.status === 401) signOut(); }
 }
+
+const replayWelcome = () => { localStorage.removeItem('kb_welcome'); sessionStorage.removeItem('kb_boot'); location.reload(); };
 
 /* ---------- auth ---------- */
 let mode = 'login';
@@ -503,32 +601,32 @@ function parseRoute() {
   const [a, b, c] = location.hash.replace(/^#\/?/, '').split('/');
   if (a === 'match') return { name: 'match', tab: TABS.includes(b) ? b : 'live' };
   if (a === 'result' && Number(b) > 0) return { name: 'result', no: Number(b), tab: PAST_TABS.includes(c) ? c : 'scorecard' };
-  if (a === 'event' && Number(b) > 0) return { name: 'event', no: Number(b), tab: 'overview' };
-  if (a === 'account') return { name: 'account' };
+  if (a === 'event' && Number(b) > 0) return { name: 'event', no: Number(b), tab: c === 'tickets' ? 'tickets' : 'overview' };
+  if (['news', 'tickets', 'ask', 'play', 'account'].includes(a)) return { name: a };
   return { name: 'home' };
 }
 function route(keepScroll = false) {
   S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account' };
-  document.title = `Krikbuzz Live${titles[r.name]}`;
-  $('#back').hidden = r.name === 'home'; $('#alerts').hidden = r.name !== 'match';
-  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else accountView();
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play' };
+  document.title = `Krikbuzz${titles[r.name]}`;
+  const top = ['home', 'news', 'tickets', 'ask', 'play'].includes(r.name), navOf = { home: 'home', match: 'home', result: 'home', event: 'tickets', news: 'news', tickets: 'tickets', ask: 'ask', play: 'play' }[r.name];
+  document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match';
+  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 }
-$('#back').onclick = () => { location.hash = '#/'; };
+$('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };
 addEventListener('hashchange', () => route());
 
-/* ---------- splash + boot ---------- */
-const splash = $('#splash');
-const finishIntro = () => { localStorage.setItem('kb_intro', '1'); sessionStorage.setItem('kb_splash', '1'); splash.classList.add('out'); setTimeout(() => splash.remove(), 400); };
-if (sessionStorage.getItem('kb_splash')) splash.remove();
-else if (localStorage.getItem('kb_intro')) { // returning visitor: just the logo for a moment
-  splash.classList.add('brief'); sessionStorage.setItem('kb_splash', '1'); setTimeout(() => { splash.classList.add('out'); setTimeout(() => splash.remove(), 400); }, 1100);
-} else { // first visit: three short slides
-  let at = 0; const slides = [...splash.querySelectorAll('.ob-slide')], dots = [...splash.querySelectorAll('.ob-dots i')], next = $('#obNext');
-  const show = (i) => { at = i; slides.forEach((s, k) => { s.hidden = k !== i; }); dots.forEach((d, k) => d.classList.toggle('on', k === i)); next.textContent = i === slides.length - 1 ? 'Get started' : 'Continue'; };
-  next.onclick = () => (at < slides.length - 1 ? show(at + 1) : finishIntro());
-  $('#obSkip').onclick = finishIntro; next.focus();
+/* ---------- splash (name only), then a welcome page on the first visit ---------- */
+const boot = $('#boot'), welcome = $('#welcome');
+function enterApp() { sessionStorage.setItem('kb_boot', '1'); localStorage.setItem('kb_welcome', '1'); boot.classList.add('out'); welcome.classList.add('out'); setTimeout(() => { boot.remove(); welcome.remove(); }, 600); }
+function showWelcome() { welcome.classList.remove('out'); boot.classList.add('out'); $('#wGo').focus({ preventScroll: true }); }
+if (sessionStorage.getItem('kb_boot')) { boot.remove(); welcome.remove(); }
+else {
+  const first = !localStorage.getItem('kb_welcome'); let done = false;
+  const next = () => { if (done) return; done = true; first ? showWelcome() : enterApp(); };
+  setTimeout(next, 1700); boot.addEventListener('click', next); $('#wGo').onclick = enterApp;
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 $('#main').tabIndex = -1;
