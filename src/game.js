@@ -326,3 +326,32 @@ export function pitchMap(balls) {
   for (const p of points) zones[p.length <= 0.18 ? 'Yorker' : p.length <= 0.45 ? 'Full' : p.length <= 0.75 ? 'Good length' : 'Short']++;
   return { points, zones };
 }
+
+/* ---- match story: win probability for the side that batted first, after every ball ---- */
+export function winTimeline(first, second, oversLimit, sims = 120) {
+  const pts = [{ i: 0, innings: 1, p: 50, ball: null }];
+  let runs = 0, wk = 0, legal = 0;
+  first.forEach((b, k) => {
+    runs += b.total; wk += b.wicket ? 1 : 0; legal += b.legal ? 1 : 0;
+    pts.push({ i: k + 1, innings: 1, p: winProbability({ runs, wickets: wk, legal, target: null, oversLimit }, sims), ball: b });
+  });
+  const target = runs + 1, total = runs; runs = 0; wk = 0; legal = 0;
+  second.forEach((b, k) => {
+    runs += b.total; wk += b.wicket ? 1 : 0; legal += b.legal ? 1 : 0;
+    const over = legal >= oversLimit * 6 || wk >= 10;
+    const p = runs === total && over ? 50 : 100 - winProbability({ runs, wickets: wk, legal, target, oversLimit }, sims);
+    pts.push({ i: first.length + k + 1, innings: 2, p, ball: b });
+  });
+  return pts;
+}
+/** The balls that moved the match most. Picks are kept at least 3 balls apart so one over does not fill the list. */
+export function keyMoments(timeline, n = 3) {
+  const moves = timeline.slice(1).map((pt, k) => ({ i: pt.i, ball: pt.ball, innings: pt.innings, delta: pt.p - timeline[k].p, p: pt.p }));
+  const out = [];
+  for (const m of [...moves].sort((a, c) => Math.abs(c.delta) - Math.abs(a.delta))) {
+    if (out.length >= n) break;
+    if (Math.abs(m.delta) < 1) break;
+    if (out.every((o) => Math.abs(o.i - m.i) > 3)) out.push(m);
+  }
+  return out;
+}

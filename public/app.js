@@ -1,4 +1,4 @@
-import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, FIXTURES, winProbability, wagonShots, pitchMap, projectedScore, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
+import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, FIXTURES, winProbability, winTimeline, keyMoments, wagonShots, pitchMap, projectedScore, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
 
 const MATCH = 'demo';
 const TABS = ['live', 'scorecard', 'commentary', 'overview', 'squads', 'predict', 'leaderboard', 'chat', 'ask'];
@@ -421,6 +421,14 @@ function insightCards(p, c) {
     p.append(card('Projected score', h('div', { class: 'tiles', style: 'padding:12px 16px 16px' }, tile(pj.atCurrentRate == null ? '–' : String(pj.atCurrentRate), 'at the current rate'), tile(String(pj.expected), 'expected from here'), tile(Number(t.runRate).toFixed(2), 'current run rate'), tile(String(10 - t.wickets), 'wickets in hand'))));
   }
 }
+async function liveStory(p) {
+  const m = S.m, no = liveNo(), key = `${no}`, slot = h('div'); p.append(slot);
+  if (S.prevInn?.key !== key) {
+    try { const from = Math.max(0, m.inningsStartSeq - 1 - 120); const bl = (await api(`/matches/${MATCH}/balls?since=${from}&limit=240`)).balls; S.prevInn = { key, balls: bl.filter((b) => b.innings === m.innings - 1) }; } catch { return; }
+  }
+  if (!S.prevInn.balls.length || !slot.isConnected) return;
+  slot.replaceWith(matchStory(S.prevInn.balls, S.inn, fixtureOf(no).teams.slice().sort((x) => (x.name === battingFirst(no).name ? -1 : 1)), m.oversLimit, true));
+}
 function chartCards(p) {
   const m = S.m, balls = S.inn; if (!balls.length) return;
   const pt = partnership(balls), ov = overByOver(balls), max = Math.max(8, ...ov.map((o) => o.runs));
@@ -444,6 +452,7 @@ function livePanel(p) {
   p.append(card(lastBall ? `Over ${lastBall.over + 1}` : 'This over', h('div', { class: 'card-b' }, h('div', { class: 'balls' }, over.map(ballEl), slots), lastBall ? h('p', { class: 'over-total' }, `${plural(over.reduce((a, b) => a + b.total, 0), 'run')} in this over`) : null)));
 
   chartCards(p);
+  if (S.m.innings % 2 === 0) liveStory(p);
   const recent = [...S.inn].reverse().slice(0, 5);
   p.append(card('Latest commentary', recent.length ? h('div', {}, recent.map(commentaryRow)) : h('div', { class: 'empty' }, 'Commentary appears with the first ball.'), h('button', { class: 'link', onclick: () => go('commentary') }, 'Full commentary')));
 }
@@ -471,6 +480,25 @@ function pitchCard(balls) {
   return card('Pitch map', h('div', { class: 'card-b pitch-row' }, svgBox('pitch', `Pitch map of ${m.points.length} deliveries`, svg, '0 0 150 210'),
     h('div', { class: 'zones' }, Object.entries(m.zones).map(([z, n]) => h('div', {}, h('b', {}, String(n)), h('span', {}, z))), h('p', { class: 'fine', style: 'padding:6px 0 0' }, 'Red ring marks a wicket. Simulated, like the wagon wheel.'))));
 }
+/* ---------- match story: win probability after every ball ---------- */
+function matchStory(first, second, [a, b], oversLimit, live = false) {
+  const t = winTimeline(first, second, oversLimit), n = Math.max(1, oversLimit * 12), W = 300, H = 130, x = (i) => ((i / Math.max(t.length - 1, n)) * W).toFixed(1), y = (p) => (H - (p / 100) * H).toFixed(1);
+  const path = t.map((pt, k) => `${k ? 'L' : 'M'}${x(pt.i)} ${y(pt.p)}`).join(''), last = t.at(-1), end = x(last.i), mid = y(50);
+  const split = x(first.length), moments = keyMoments(t, 3);
+  const dots = t.filter((pt) => pt.ball?.wicket).map((pt) => `<circle cx="${x(pt.i)}" cy="${y(pt.p)}" r="3.2" class="st-w"/>`).join('');
+  const svg = `<defs><clipPath id="stUp"><rect x="0" y="0" width="${W}" height="${mid}"/></clipPath><clipPath id="stDn"><rect x="0" y="${mid}" width="${W}" height="${H}"/></clipPath></defs>
+    <path d="${path}L${end} ${mid}L0 ${mid}Z" class="st-a" clip-path="url(#stUp)"/><path d="${path}L${end} ${mid}L0 ${mid}Z" class="st-b" clip-path="url(#stDn)"/>
+    <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" class="st-mid"/><line x1="${split}" y1="0" x2="${split}" y2="${H}" class="st-split"/>
+    <path d="${path}" class="st-line"/>${dots}<circle cx="${end}" cy="${y(last.p)}" r="4" class="st-now"/>`;
+  const verb = (m) => { const bl = m.ball; return bl.wicket ? `${bl.dismissed ?? bl.batter} out, bowled by ${bl.bowler}` : bl.runs >= 4 ? `${bl.batter} hits ${bl.runs === 6 ? 'a six' : 'a four'} off ${bl.bowler}` : `${bl.batter} scores ${bl.runs}`; };
+  const who = (m) => (m.delta > 0 ? a : b);
+  return card('Match story', h('div', { class: 'card-b' },
+    h('div', { class: 'win-row' }, h('span', {}, h('i', { class: 'dot a' }), a.short), h('span', {}, b.short, h('i', { class: 'dot b' }))),
+    svgBox('mstory', `Win probability through the match for ${a.name}, now ${last.p} percent`, svg, `0 0 ${W} ${H}`),
+    h('div', { class: 'st-axis' }, h('span', {}, 'Start'), h('span', {}, `${a.short} innings`), h('span', {}, live ? 'Now' : 'End')),
+    moments.length ? h('div', { class: 'moments' }, h('h3', {}, 'Key moments'), moments.map((m) => h('div', { class: 'moment' }, h('b', {}, `${m.delta > 0 ? '+' : '−'}${Math.round(Math.abs(m.delta))}`), h('div', {}, h('span', {}, verb(m)), h('small', {}, `Innings ${m.innings}, over ${m.ball.over + 1} · swung it to ${who(m).short}`))))) : null,
+    h('p', { class: 'fine', style: 'padding:8px 0 0' }, `${a.short}'s chance of winning after each ball. Modelled, not predicted.`)));
+}
 const trackCards = (balls) => (balls.length ? [wagonCard(balls), pitchCard(balls)] : []);
 const factsCard = (balls, m, title = 'Match facts') => {
   const f = inningsFacts(balls, m);
@@ -484,6 +512,7 @@ function resultSummary(p) {
     win ? (chased ? `${b.name} got there with ${plural(10 - b.wickets, 'wicket')} in hand${top2 ? `, ${top2.name} making ${top2.runs} off ${top2.balls}` : ''}.` : `${b.name} finished on ${b.runs}/${b.wickets}, ${a.runs - b.runs} short.`) : `${b.name} matched the total with ${b.runs}/${b.wickets}.`,
     bw && bw.wickets ? `${bw.name} had the best figures, ${bw.wickets}/${bw.runs}.` : null, ov && ov.wickets >= 2 ? `Over ${ov.over + 1} of the chase, which cost ${plural(ov.wickets, 'wicket')}, was the turning point.` : null].filter(Boolean);
   p.append(card('Player of the match', h('div', { class: 'card-b potm' }, h('span', { class: 'potm-av' }, initial(pm.name)), h('div', {}, h('b', {}, plink(pm.name)), h('span', {}, pm.line || 'Best all-round contribution')))));
+  p.append(matchStory(balls[0], balls[1], r.teams.map((t) => TEAMS.find((x) => x.name === t.name) ?? { name: t.name, short: t.name.slice(0, 3).toUpperCase() }), S.m?.oversLimit ?? 5));
   p.append(card('How the match was won', h('div', { class: 'card-b' }, h('p', { class: 'story-p' }, parts.join(' ')))));
 }
 function scorecardPanel(p) {
