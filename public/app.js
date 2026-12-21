@@ -1,4 +1,4 @@
-import { buildScorecard, creaseOf, TEAMS, battingTeam } from '/shared/game.js';
+import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf } from '/shared/game.js';
 
 const MATCH = 'demo';
 const TABS = ['live', 'scorecard', 'commentary', 'predict', 'leaderboard', 'chat', 'ask'];
@@ -32,7 +32,7 @@ const label = (b) => (b.wicket ? ['W', 'w'] : b.extraType === 'wd' ? ['Wd', 'x']
 const ballEl = (b) => { const [t, c] = label(b); return h('span', { class: `ball ${c}`, 'aria-label': b.wicket ? 'Wicket' : b.extraType ? `Extra ${t}` : `${t} runs` }, t); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const sc = () => (S.m ? buildScorecard(S.inn, S.m.innings, creaseOf(S.inn, S.m.innings)) : null);
-const matchLabel = (no) => `Demo T${S.m?.oversLimit ?? 5} · Match ${no}`;
+const matchLabel = (no) => `${fixtureOf(no).competition} · Match ${no}`;
 const liveNo = () => Math.ceil((S.m?.innings ?? 1) / 2);
 const teamBy = (name) => TEAMS.find((t) => t.name === name);
 const initial = (s) => (s || '?').trim()[0].toUpperCase();
@@ -42,7 +42,7 @@ const since = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric
 const teamRow = (team, right, cls = '') => h('div', { class: `team ${cls}`.trim() }, (team.logo ? h('img', { class: 'crest', src: team.logo, alt: '', width: '36', height: '36' }) : h('span', { class: 'crest txt', 'aria-hidden': 'true' }, team.short)), h('span', { class: 'tname' }, team.name), h('span', { class: 'tscore' }, right));
 function liveTeams(m, card) {
   const bat = battingTeam(m.innings), t = card.total;
-  return TEAMS.map((team) => team.name === bat.name
+  return fixtureOf(Math.ceil(m.innings / 2)).teams.map((team) => team.name === bat.name
     ? teamRow(team, [`${t.runs}/${t.wickets}`, h('small', {}, `(${t.overs})`)])
     : teamRow(team, m.target != null ? [String(m.target - 1), h('small', {}, '1st inns')] : [h('small', {}, 'Yet to bat')], 'off'));
 }
@@ -99,7 +99,7 @@ function homeView() {
   const v = $('#view'), f = S.filter;
   const chips = h('div', { class: 'chips-row', role: 'group', 'aria-label': 'Filter matches' }, [['all', 'All'], ['live', 'Live'], ['results', 'Results'], ['upcoming', 'Upcoming']].map(([k, t]) =>
     h('button', { class: 'fchip', type: 'button', 'aria-pressed': f === k, onclick: () => { S.filter = k; homeView(); } }, t)));
-  v.replaceChildren(h('div', { class: 'home' }, howtoCard(), chips, h('div', { id: 'homeBody' })));
+  v.replaceChildren(h('div', { class: 'home' }, howtoCard(), chips, h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.'), h('div', { id: 'homeBody' })));
   renderHomeBody();
 }
 function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard() : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
@@ -114,7 +114,7 @@ function renderHomeBody() {
       : list.length ? list.map(resultCard) : h('div', { class: 'card' }, h('div', { class: 'empty' }, 'No finished matches yet. The first result appears when the live match ends.')),
       f === 'all' && all.length > 5 ? h('button', { class: 'btn more', type: 'button', onclick: () => { S.filter = 'results'; homeView(); } }, `See all ${all.length} results`) : null);
   }
-  if (f === 'all' || f === 'upcoming') parts.push(secHead('Upcoming'), S.m ? [liveNo() + 1, liveNo() + 2].map(upcomingCard) : skel());
+  if (f === 'all' || f === 'upcoming') parts.push(secHead('Upcoming'), S.m ? [1, 2, 3].map((k) => upcomingCard(liveNo() + k)) : skel());
   body.replaceChildren(...parts.flat().filter(Boolean));
   renderHomeLive();
 }

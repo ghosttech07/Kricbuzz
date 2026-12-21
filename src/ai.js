@@ -82,7 +82,7 @@ export function buildFacts(store, matchId) {
     lastWicket: lastWk ? { batter: lastWk.dismissed, bowler: lastWk.bowler, type: lastWk.wicketType, over: lastWk.over + 1 } : null,
     currentOver: last ? { number: last.over + 1, runs: cur.reduce((a, b) => a + b.total, 0), balls: cur.filter((b) => b.legal).length } : null,
     atCrease: live ? { striker: battingTeam(innings).players[st.striker], nonStriker: battingTeam(innings).players[st.nonStriker] } : null,
-    roster: TEAMS.flatMap((t) => t.players), teams: TEAMS.map((t) => t.name),
+    roster: [battingTeam(innings), bowlingTeam(innings)].flatMap((t) => t.players), teams: [battingTeam(innings), bowlingTeam(innings)].map((t) => t.name),
   };
 }
 

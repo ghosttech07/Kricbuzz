@@ -226,3 +226,11 @@ test('results expose the seq range of each match so a client can fetch just its 
   assert.equal(slice[0].seq, from); assert.equal(slice.at(-1).seq, to);
   assert.deepEqual([...new Set(slice.map((b) => b.innings))], [m.matchNo * 2 - 1, m.matchNo * 2]);
 });
+
+test('match view and results name the competition and the two sides', async () => {
+  const m = (await api('/api/matches/demo')).body;
+  assert.equal(typeof m.competition, 'string'); assert.equal(m.teams.length, 2);
+  assert.ok(m.teams.some((t) => t.name === m.battingTeam)); assert.ok(m.teams.every((t) => /^\/teams\/[a-z0-9-]+\.svg$/.test(t.logo)));
+  const r = (await api('/api/matches/demo/results')).body.results[0];
+  assert.equal(typeof r.competition, 'string'); assert.equal(r.teams.length, 2);
+});

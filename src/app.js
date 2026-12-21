@@ -7,7 +7,7 @@ import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
-import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam } from './game.js';
+import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -15,7 +15,7 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 export async function createApp(o = {}) {
   const oversLimit = o.oversPerInnings ?? Number(process.env.OVERS_PER_INNINGS || 5);
   const store = new Store(o.dbPath ?? ':memory:', { oversLimit });
-  store.ensureMatch('demo', 'Coastal Kings vs Hill Strikers');
+  store.ensureMatch('demo', 'Krikbuzz Live demo match');
   const secret = o.secret ?? process.env.TOKEN_SECRET ?? (store.getMeta('secret') ?? (store.setMeta('secret', randomBytes(32).toString('hex')), store.getMeta('secret')));
   const adminEmail = (o.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.live').toLowerCase();
   if (!store.userByEmail(adminEmail)) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(o.adminPassword ?? process.env.ADMIN_PASSWORD ?? 'Admin@12345'), role: 'admin' });
@@ -51,7 +51,8 @@ export async function createApp(o = {}) {
     let no = nextOver(st, oversLimit);
     if (no !== null && store.overStarted(id, st.innings, no)) no = no + 1 < oversLimit ? no + 1 : null;
     const balls = store.ballsOfInnings(id, st.innings);
-    return { ...m, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
+    const fx = fixtureOf(Math.ceil(st.innings / 2));
+    return { ...m, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
       score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
   };
@@ -100,7 +101,7 @@ export async function createApp(o = {}) {
     for (let no = Math.floor((cur - 1) / 2); no >= 1 && results.length < 20; no--) {
       const a = by.get(no * 2 - 1), b = by.get(no * 2); if (!a || !b) continue;
       const result = b.runs > a.runs ? `${b.team} won by ${n(10 - b.wickets, 'wicket')}` : a.runs > b.runs ? `${a.team} won by ${n(a.runs - b.runs, 'run')}` : 'Match tied';
-      results.push({ matchNo: no, teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
+      results.push({ matchNo: no, competition: fixtureOf(no).competition, teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
     }
     res.json({ results });
   });

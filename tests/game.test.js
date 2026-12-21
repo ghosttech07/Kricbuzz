@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bucketOf, pointsFor, scoreboard, oversStr, runRate, newInnings, nextDelivery, nextOver, statsOf, mulberry32, battingTeam } from '../src/game.js';
+import { bucketOf, pointsFor, scoreboard, oversStr, runRate, newInnings, nextDelivery, nextOver, statsOf, mulberry32, battingTeam, bowlingTeam, FIXTURES, fixtureOf } from '../src/game.js';
 
 const b = (o) => ({ runs: 0, extras: 0, total: 0, legal: true, wicket: false, extraType: null, batter: 'A', bowler: 'X', dismissed: null, ...o });
 
@@ -76,9 +76,10 @@ test('statsOf aggregates batters and bowlers; wides are not balls faced', () => 
   assert.equal(s.wides, 1); assert.equal(s.extras, 1);
 });
 
-test('teams alternate batting by innings number', () => {
+test('within a match the two sides swap batting and bowling', () => {
   assert.notEqual(battingTeam(1).name, battingTeam(2).name);
-  assert.equal(battingTeam(1).name, battingTeam(3).name);
+  assert.equal(battingTeam(1).name, bowlingTeam(1).name === battingTeam(2).name ? battingTeam(1).name : null);
+  assert.equal(bowlingTeam(1).name, battingTeam(2).name); assert.equal(bowlingTeam(2).name, battingTeam(1).name);
 });
 
 import { buildScorecard, TEAMS } from '../src/game.js';
@@ -128,12 +129,12 @@ test('creaseOf on an empty innings is the opening pair', () => {
 test('every team has its own logo file served from /public', async () => {
   const { TEAMS } = await import('../src/game.js');
   const { readFileSync } = await import('node:fs');
-  const paths = TEAMS.map((t) => t.logo);
-  assert.equal(new Set(paths).size, TEAMS.length, 'logos must differ per team');
-  for (const p of paths) {
-    assert.match(p, /^\/teams\/[a-z-]+\.svg$/);
-    const svg = readFileSync(new URL(`../public${p}`, import.meta.url), 'utf8');
-    assert.match(svg, /^<svg[^>]+viewBox=/);
-  }
-  assert.notEqual(readFileSync(new URL(`../public${paths[0]}`, import.meta.url), 'utf8'), readFileSync(new URL(`../public${paths[1]}`, import.meta.url), 'utf8'));
+  assert.equal(new Set(TEAMS.map((t) => t.logo)).size, TEAMS.length, 'logo paths differ per team');
+  const svgs = TEAMS.map((t) => {
+    assert.match(t.logo, /^\/teams\/[a-z0-9-]+\.svg$/);
+    const svg = readFileSync(new URL(`../public${t.logo}`, import.meta.url), 'utf8');
+    assert.match(svg, /^<svg[^>]+viewBox=/); assert.ok(svg.includes(t.crest.c1), 'uses the team colour');
+    return svg;
+  });
+  assert.equal(new Set(svgs).size, TEAMS.length, 'every crest is drawn differently');
 });

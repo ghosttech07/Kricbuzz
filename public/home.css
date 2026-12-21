@@ -68,3 +68,4 @@
 .innsw{display:flex;gap:8px;margin-bottom:12px}
 @media (prefers-reduced-motion:reduce){.splash-logo,.splash-name,.splash-tag{animation:none!important}}
 [hidden]{display:none!important}
+.sim-note{margin:-4px 0 16px;font-size:13px;color:var(--muted)}

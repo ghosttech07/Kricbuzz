@@ -36,6 +36,10 @@ export class Store {
     this.db.exec(SCHEMA);
     if (!this.db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'phone')) this.db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
     this.cache = new Map();
+    // Matches used to be one fixed pair of teams. Old balls would not match the fixture schedule, so start match data fresh once. Users are kept.
+    if (this.getMeta('schedule') !== 'v2') {
+      this.tx(() => { for (const t of ['balls', 'predictions', 'chat', 'summaries']) this.db.exec(`DELETE FROM ${t}`); this.db.exec("DELETE FROM meta WHERE key LIKE 'state:%' OR key LIKE 'lease:%'"); this.setMeta('schedule', 'v2'); });
+    }
   }
   q(sql) { let s = this.cache.get(sql); if (!s) this.cache.set(sql, (s = this.db.prepare(sql))); return s; }
   tx(fn) {
