@@ -297,3 +297,9 @@ test('tickets: a finished match cannot be booked, and a stand cannot oversell', 
   const r = await api(`/api/matches/demo/events/${cur + 3}/tickets`, { method: 'POST', token: fanToken, body: { stand: 'family', qty: 2 } });
   assert.equal(r.status, 409); assert.equal(r.body.error, 'not_enough_seats');
 });
+
+test('match title always names the two teams actually playing', async () => {
+  const list = (await api('/api/matches')).body.matches;
+  const one = (await api('/api/matches/demo')).body;
+  for (const m of [list.find((x) => x.id === 'demo'), one]) assert.equal(m.title, `${m.teams[0].name} vs ${m.teams[1].name}`);
+});
