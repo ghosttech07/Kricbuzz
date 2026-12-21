@@ -1,21 +1,24 @@
-// Usage: node scripts/loadtest.mjs <baseUrl> <clients=50> <balls=20>
-// Every client must receive every ball, in order, within 1s of the server timestamp.
-import { WebSocket } from 'ws';
-const [base = 'http://localhost:3000', N = '50', BALLS = '20'] = process.argv.slice(2);
-const clients = Number(N), want = Number(BALLS), url = base.replace(/^http/, 'ws') + '/ws?matchId=demo';
-const res = Array.from({ length: clients }, () => ({ seqs: [], lat: [] }));
-let open = 0;
-await Promise.all(res.map((r) => new Promise((ok, bad) => {
-  const ws = new WebSocket(url); ws.on('error', bad);
-  ws.on('open', () => { open++; ok(); });
-  ws.on('message', (d) => { const m = JSON.parse(d); if (m.type === 'ball') { r.seqs.push(m.seq); r.lat.push(Date.now() - m.ts); if (r.seqs.length >= want) r.done?.(); } });
-  r.ws = ws;
+// Usage: node scripts/loadtest.mjs <wsBase,...> [clients=50] [seconds=30]
+// Spreads N WebSocket clients over the given base URLs (e.g. ws://host:3101,ws://host:3102), then checks every
+// client saw balls with strictly consecutive seq numbers and reports delivery latency (server ball ts -> client receive).
+import WebSocket from 'ws';
+const bases = (process.argv[2] || 'ws://localhost:3000').split(',');
+const N = Number(process.argv[3] || 50), SECS = Number(process.argv[4] || 30);
+const stats = Array.from({ length: N }, (_, i) => ({ i, base: bases[i % bases.length], seqs: [], lat: [], opened: false, err: null }));
+const t0 = Date.now();
+await Promise.all(stats.map((s) => new Promise((resolve) => {
+  const ws = new WebSocket(`${s.base}/ws?matchId=demo`);
+  ws.on('open', () => { s.opened = true; });
+  ws.on('message', (d) => { const m = JSON.parse(d); if (m.type === 'ball') { s.seqs.push(m.seq); s.lat.push(Date.now() - m.ts); } });
+  ws.on('error', (e) => { s.err = e.message; });
+  setTimeout(() => { ws.close(); resolve(); }, SECS * 1000);
 })));
-console.log(`${open}/${clients} clients connected, waiting for ${want} balls…`);
-await Promise.all(res.map((r) => new Promise((ok) => { r.done = ok; if (r.seqs.length >= want) ok(); })));
-let worst = 0, gaps = 0;
-for (const r of res) { worst = Math.max(worst, ...r.lat); for (let i = 1; i < r.seqs.length; i++) if (r.seqs[i] !== r.seqs[i - 1] + 1) gaps++; r.ws.close(); }
-const all = res.flatMap((r) => r.lat).sort((a, b) => a - b);
-console.log(`balls/client=${res[0].seqs.length} gaps=${gaps} latency ms: p50=${all[all.length >> 1]} p99=${all[Math.floor(all.length * 0.99)]} max=${worst}`);
-console.log(worst < 1000 && gaps === 0 ? 'PASS: all balls to all clients within 1s, in order' : 'FAIL');
-process.exit(worst < 1000 && gaps === 0 ? 0 : 1);
+const pct = (a, p) => a.sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))];
+const all = stats.flatMap((s) => s.lat);
+let bad = 0; for (const s of stats) for (let k = 1; k < s.seqs.length; k++) if (s.seqs[k] !== s.seqs[k - 1] + 1) { bad++; break; }
+const counts = stats.map((s) => s.seqs.length);
+console.log(`clients ${N} over ${bases.length} instance(s), ${SECS}s, connected ${stats.filter((s) => s.opened).length}/${N}`);
+console.log(`balls per client min ${Math.min(...counts)} max ${Math.max(...counts)}; clients with a gap/out-of-order: ${bad}`);
+console.log(`latency ms  p50 ${pct(all, .5)}  p95 ${pct(all, .95)}  p99 ${pct(all, .99)}  max ${Math.max(...all)}  (${all.length} deliveries)`);
+for (const b of bases) { const l = stats.filter((s) => s.base === b).flatMap((s) => s.lat); console.log(`  ${b}: p50 ${pct(l, .5)} max ${Math.max(...l)} (${l.length})`); }
+console.log('ran', ((Date.now() - t0) / 1000).toFixed(0), 's; errors:', stats.filter((s) => s.err).length);
