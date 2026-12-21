@@ -83,7 +83,7 @@ export function buildFacts(store, matchId) {
   const cur = last ? balls.filter((b) => b.over === last.over) : [];
   const live = innings === st.innings;
   return {
-    scope: { innings, battingTeam: battingTeam(innings).name, bowlingTeam: bowlingTeam(innings).name, current: live },
+    scope: { innings, inningsNo: ((innings - 1) % 2) + 1, battingTeam: battingTeam(innings).name, bowlingTeam: bowlingTeam(innings).name, current: live },
     score: { runs: sb.runs, wickets: sb.wickets, overs: sb.overs, runRate: sb.runRate },
     target: live ? st.target : null,
     ...(live && st.target != null ? { need: Math.max(0, st.target - sb.runs), ballsLeft: Math.max(0, store.oversLimit * 6 - sb.legalBalls) } : {}),
@@ -106,14 +106,15 @@ export const isForecast = (q) => (/\b(will|would|going to|gonna|chances?|probabi
 /** Deterministic Q&A over facts. Returns a string, or null when the data cannot answer. */
 export function answerFromFacts(question, f) {
   const q = question.toLowerCase();
+  const inn = f.scope.inningsNo ?? f.scope.innings;
   if (isForecast(q)) return null;
 
   // A question about a specific person: answer only if they are in the roster.
   const named = f.roster.find((n) => q.includes(n.toLowerCase())) ?? f.roster.find((n) => n.toLowerCase().split(' ').some((p) => new RegExp(`\\b${p}\\b`).test(q)));
   if (named) {
     const bt = f.topBatters.find((b) => b.name === named), bw = f.topBowlers.find((b) => b.name === named);
-    if (/wicket|bowl|economy|conceded/.test(q)) return bw ? `${named}: ${plural(bw.wickets, 'wicket')} for ${bw.runs} in ${Math.floor(bw.legalBalls / 6)}.${bw.legalBalls % 6} overs (innings ${f.scope.innings}).` : `${named} has not bowled in innings ${f.scope.innings}.`;
-    return bt ? `${named}: ${bt.runs} off ${plural(bt.balls, 'ball')} (${plural(bt.fours, 'four')}, ${plural(bt.sixes, 'six')}${bt.out ? ', out' : ', not out'}) in innings ${f.scope.innings}.` : `${named} has not faced a ball in innings ${f.scope.innings}.`;
+    if (/wicket|bowl|economy|conceded/.test(q)) return bw ? `${named}: ${plural(bw.wickets, 'wicket')} for ${bw.runs} in ${Math.floor(bw.legalBalls / 6)}.${bw.legalBalls % 6} overs (innings ${inn}).` : `${named} has not bowled in innings ${inn}.`;
+    return bt ? `${named}: ${bt.runs} off ${plural(bt.balls, 'ball')} (${plural(bt.fours, 'four')}, ${plural(bt.sixes, 'six')}${bt.out ? ', out' : ', not out'}) in innings ${inn}.` : `${named} has not faced a ball in innings ${inn}.`;
   }
   const who = q.match(/\b(?:did|has|have|does|was|is)\s+(?!the\b|been\b|being\b|this\b|that\b|any\b|there\b|a\b|an\b|it\b|they\b|he\b|she\b|we\b|you\b|anyone\b|everyone\b|team\b|innings\b|match\b|over\b|ball\b)([a-z]+(?:\s+[a-z]+)?)\s+(?:score|bat|bowl|take|hit|make|get|got|concede|play)/);
   if (who && !(f.teams ?? []).some((t) => t.toLowerCase().includes(who[1]) || who[1].includes(t.toLowerCase()))) return null;
@@ -122,23 +123,23 @@ export function answerFromFacts(question, f) {
   // Things the recorded balls cannot tell us: say so instead of guessing.
   if (/dot balls?|man of the match|\bpitch\b|weather|strike rate|partnership|catches|\bcatch(es)?\b|umpire|crowd|stadium|toss/.test(q)) return null;
   if (/who('s| is)?\s+(the\s+)?bowling|who bowled|current bowler|bowler right now/.test(q)) return f.lastBall ? `${f.lastBall.bowler} bowled the last ball (over ${f.lastBall.over}.${f.lastBall.ball}); ${sc.bowlingTeam} are bowling.` : `${sc.bowlingTeam} are bowling; no balls bowled yet.`;
-  if (/which team|what team|who('s| is)? (the )?(batting|fielding) team|team.*(batting|bowling|fielding)/.test(q)) return /bowl|field/.test(q) ? `${sc.bowlingTeam} are bowling in innings ${sc.innings}.` : `${sc.battingTeam} are batting in innings ${sc.innings}.`;
+  if (/which team|what team|who('s| is)? (the )?(batting|fielding) team|team.*(batting|bowling|fielding)/.test(q)) return /bowl|field/.test(q) ? `${sc.bowlingTeam} are bowling in innings ${inn}.` : `${sc.battingTeam} are batting in innings ${inn}.`;
   if (/required (run )?rate|\brrr?\b/.test(q)) return f.target != null && f.ballsLeft > 0 ? `Required rate: ${(f.need * 6 / f.ballsLeft).toFixed(2)} runs per over (${f.need} needed from ${f.ballsLeft} balls).` : (f.target != null ? `${f.need} needed with no balls left.` : 'There is no target yet, so no required rate.');
   if (/(top|highest|leading|most|best|biggest).*(scor|runs|bat)|who (has )?(scored|hit|made) (the )?most/.test(q)) {
     const t = f.topBatters[0]; if (!t) return 'No balls have been bowled in this innings yet.';
-    if (t.runs === 0) return `Nobody has scored off the bat yet in innings ${sc.innings}.`;
-    return `Top scorer in innings ${sc.innings}: ${t.name} with ${t.runs} (${plural(t.balls, 'ball')}, ${plural(t.fours, 'four')}, ${plural(t.sixes, 'six')}).`;
+    if (t.runs === 0) return `Nobody has scored off the bat yet in innings ${inn}.`;
+    return `Top scorer in innings ${inn}: ${t.name} with ${t.runs} (${plural(t.balls, 'ball')}, ${plural(t.fours, 'four')}, ${plural(t.sixes, 'six')}).`;
   }
   if (/(top|best|leading|most).*(wicket|bowl)|best bowler|who.*(took|taken).*most/.test(q)) {
     const t = f.topBowlers[0]; if (!t) return 'No balls have been bowled in this innings yet.';
-    return `Best bowler in innings ${sc.innings}: ${t.name} with ${plural(t.wickets, 'wicket')} for ${t.runs} runs.`;
+    return `Best bowler in innings ${inn}: ${t.name} with ${plural(t.wickets, 'wicket')} for ${t.runs} runs.`;
   }
-  if (/\bsix(es)?\b/.test(q)) return `${plural(f.sixes, 'six')} so far in innings ${sc.innings}.`;
-  if (/\bfours?\b|boundar/.test(q)) return `${plural(f.fours, 'four')} and ${plural(f.sixes, 'six')} in innings ${sc.innings}.`;
-  if (/extras?|\bwides?\b|no[- ]?balls?/.test(q)) return `Extras in innings ${sc.innings}: ${f.extras.total} (${plural(f.extras.wides, 'wide')}, ${plural(f.extras.noBalls, 'no-ball')}).`;
+  if (/\bsix(es)?\b/.test(q)) return `${plural(f.sixes, 'six')} so far in innings ${inn}.`;
+  if (/\bfours?\b|boundar/.test(q)) return `${plural(f.fours, 'four')} and ${plural(f.sixes, 'six')} in innings ${inn}.`;
+  if (/extras?|\bwides?\b|no[- ]?balls?/.test(q)) return `Extras in innings ${inn}: ${f.extras.total} (${plural(f.extras.wides, 'wide')}, ${plural(f.extras.noBalls, 'no-ball')}).`;
   if (/run ?rate|\brpo\b/.test(q)) return `${sc.battingTeam} are scoring at ${s.runRate} runs per over.`;
   if (/last wicket|who (got|was|is) out|fell/.test(q)) return f.lastWicket ? `Last wicket: ${f.lastWicket.batter}, ${f.lastWicket.type} by ${f.lastWicket.bowler} in over ${f.lastWicket.over}.` : 'No wicket has fallen in this innings yet.';
-  if (/wickets?|how many.*\bout\b|fallen/.test(q)) return `${plural(s.wickets, 'wicket')} ${s.wickets === 1 ? 'has' : 'have'} fallen in innings ${sc.innings}.`;
+  if (/wickets?|how many.*\bout\b|fallen/.test(q)) return `${plural(s.wickets, 'wicket')} ${s.wickets === 1 ? 'has' : 'have'} fallen in innings ${inn}.`;
   if (/last (ball|delivery)|previous ball|latest ball/.test(q)) return f.lastBall ? `Last ball (over ${f.lastBall.over}.${f.lastBall.ball}): ${f.lastBall.bowler} to ${f.lastBall.batter}, ${f.lastBall.wicket ? 'WICKET' : plural(f.lastBall.total, 'run')}.` : 'No balls bowled yet.';
   if (/this over|current over/.test(q)) return f.currentOver ? `Over ${f.currentOver.number}: ${f.currentOver.runs} runs from ${plural(f.currentOver.balls, 'legal ball')}.` : 'No balls bowled yet.';
   if (/who('s| is)? (batting|bowling|on strike)|at the crease|\bstriker\b/.test(q)) return f.atCrease ? `${f.atCrease.striker} is on strike, with ${f.atCrease.nonStriker} at the other end.` : 'The innings is complete.';

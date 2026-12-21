@@ -111,3 +111,9 @@ test('answerFromFacts still refuses unknowable things', () => {
     assert.equal(answerFromFacts(q, richer), null, q);
   }
 });
+
+test('answers say innings 1 or 2, not the global innings counter', () => {
+  const f = { ...richer, scope: { ...richer.scope, innings: 154, inningsNo: 2 } };
+  assert.match(answerFromFacts('Who is the top scorer?', f), /innings 2\b/);
+  assert.doesNotMatch(answerFromFacts('how many extras', f), /154/);
+});
