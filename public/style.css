@@ -16,7 +16,7 @@ input{caret-color:var(--brand)}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:4px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .skip{position:absolute;left:-999px;top:8px}.skip:focus{left:8px;background:#fff;color:var(--ink);padding:8px 16px;border-radius:var(--r-sm);z-index:50}
-.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+.wrap{max-width:840px;margin:0 auto;padding:0 16px}
 .ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 
 /* header */
@@ -90,7 +90,7 @@ tr.total td{font-weight:700;background:#fafbfb}
 .ball.b6{border-color:var(--brand);background:var(--brand);color:#fff;font-weight:700}
 .ball.w{border-color:var(--live);background:var(--live);color:#fff;font-weight:700}
 .ball.x{font-size:12px;color:var(--muted);border-style:dashed}
-.ball.slot{border-style:dashed;border-color:var(--line);color:transparent}
+.ball.slot{border-style:dashed;border-color:var(--line2);color:transparent;background:var(--page)}
 .over-total{font-size:13px;color:var(--muted);margin:12px 0 0}
 
 /* commentary */

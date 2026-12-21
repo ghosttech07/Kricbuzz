@@ -39,7 +39,7 @@ function renderMatch() {
   const wrap = $('#teams'); wrap.replaceChildren();
   for (const team of TEAMS) {
     const on = team.name === bat.name;
-    const right = on ? [`${t.runs}/${t.wickets}`, h('small', {}, `(${t.overs})`)] : (m.target != null ? [String(m.target - 1)] : [h('small', {}, 'Yet to bat')]);
+    const right = on ? [`${t.runs}/${t.wickets}`, h('small', {}, `(${t.overs})`)] : (m.target != null ? [String(m.target - 1), h('small', {}, '1st inns')] : [h('small', {}, 'Yet to bat')]);
     wrap.append(h('div', { class: `team${on ? '' : ' off'}` }, h('span', { class: 'crest', 'aria-hidden': 'true' }, team.short), h('span', { class: 'tname' }, team.name), h('span', { class: 'tscore' }, right)));
   }
   const left = Math.max(0, m.oversLimit * 6 - t.legalBalls);
@@ -151,7 +151,7 @@ function livePanel(p) {
   p.append(card(null, h('table', {}, h('thead', {}, th('Bowler', 'O', 'R', 'W', 'Econ')), h('tbody', {}, names.length ? names.map((n) => { const x = c.bowling.find((y) => y.name === n); return h('tr', {}, h('td', { class: 'name' }, n + (n === lastBall.bowler ? ' *' : '')), h('td', {}, x.overs), h('td', {}, x.runs), h('td', { class: 'strong' }, x.wickets), h('td', {}, x.economy.toFixed(2))); }) : h('tr', {}, h('td', { colspan: 5, class: 'empty' }, 'No balls bowled yet'))))));
 
   const over = lastBall ? S.inn.filter((b) => b.over === lastBall.over) : [];
-  const slots = Array.from({ length: Math.max(0, 6 - over.filter((b) => b.legal).length) }, () => h('span', { class: 'ball slot', 'aria-hidden': 'true' }, '·'));
+  const slots = Array.from({ length: lastBall ? Math.max(0, 6 - over.filter((b) => b.legal).length) : 6 }, () => h('span', { class: 'ball slot', 'aria-hidden': 'true' }, '·'));
   p.append(card(lastBall ? `Over ${lastBall.over + 1}` : 'This over', h('div', { class: 'card-b' }, h('div', { class: 'balls' }, over.map(ballEl), slots), lastBall ? h('p', { class: 'over-total' }, `${plural(over.reduce((a, b) => a + b.total, 0), 'run')} in this over`) : null)));
 
   const recent = [...S.inn].reverse().slice(0, 5);
