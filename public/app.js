@@ -91,8 +91,7 @@ function upcomingCard(no) {
   const [a, b] = fixtureOf(no).teams; // who bats first is decided by the toss, so it is not shown yet
   return h('article', { class: 'mcard' }, h('div', { class: 'mcard-body' },
     h('div', { class: 'match-meta' }, badgeEl('soon'), h('span', { class: 'meta-line' }, matchLabel(no))),
-    h('div', { class: 'teams' }, teamRow(a, []), teamRow(b, [])),
-    h('p', { class: 'status-line soon' }, `Starts when Match ${no - 1} ends. The toss comes first.`)));
+    h('div', { class: 'teams' }, teamRow(a, []), teamRow(b, []))));
 }
 const skel = () => h('div', { 'aria-busy': 'true', 'aria-label': 'Loading' }, h('div', { class: 'skeleton', style: 'height:160px' }), h('div', { class: 'skeleton', style: 'height:160px' }));
 const errBox = (msg, retry) => h('div', { class: 'error', role: 'alert' }, msg, ' ', h('button', { class: 'btn', style: 'margin-left:8px', onclick: retry }, 'Try again'));
