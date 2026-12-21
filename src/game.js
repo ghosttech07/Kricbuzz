@@ -68,6 +68,10 @@ export const FIXTURES = [
 /** The schedule loops forever, like the demo match. matchNo is 1-based; match n is innings 2n-1 and 2n. */
 export const fixtureOf = (matchNo) => FIXTURES[(matchNo - 1) % FIXTURES.length];
 
+/** Roles by batting position. Positions 7 to 11 are the bowlers the engine uses, so the labels match what happens in the match. */
+const ROLES = ['Opening batter', 'Opening batter', 'Top-order batter', 'Top-order batter', 'Wicketkeeper batter', 'All-rounder', 'Fast bowler', 'Fast bowler', 'Spinner', 'Spinner', 'Fast bowler'];
+export const lineup = (t) => t.players.map((name, i) => ({ name, role: ROLES[i], captain: i === 0, keeper: i === 4 }));
+
 export const bucketOf = (runs) => (runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+');
 
 /** 10 for the right bucket, 3 for an adjacent one, else 0. */
@@ -226,4 +230,73 @@ export function creaseOf(balls, innings) {
     if (b.legal && legal % 6 === 0) [striker, nonStriker] = [nonStriker, striker];
   }
   return { striker: p[striker], nonStriker: p[nonStriker] };
+}
+
+/* ---- match analysis: pure, shared with the browser ---- */
+const NB_RUNS = [[0, 4], [1, 3], [4, 2], [6, 1]];
+/** Play out the rest of an innings with the same outcome table the live engine uses. */
+function simulateFinal({ runs, wickets, legal }, rng, oversLimit, target = null) {
+  const max = oversLimit * 6;
+  while (legal < max && wickets < 10 && !(target != null && runs >= target)) {
+    const o = pick(rng, OUTCOMES);
+    if (o === 'wide') runs += 1; else if (o === 'noball') runs += 1 + pick(rng, NB_RUNS);
+    else { legal += 1; if (o === 'wicket') wickets += 1; else runs += Number(o.slice(3)); }
+  }
+  return runs;
+}
+const seedOf = (s) => (s.runs * 7919 + s.wickets * 104729 + s.legal * 1299709) >>> 0;
+const PAR = new Map();
+const parTotals = (oversLimit, sims) => { const k = `${oversLimit}|${sims}`; if (!PAR.has(k)) { const rng = mulberry32(0), a = []; for (let i = 0; i < sims; i++) a.push(simulateFinal({ runs: 0, wickets: 0, legal: 0 }, rng, oversLimit)); PAR.set(k, a.sort((x, y) => x - y)); } return PAR.get(k); };
+const clampPct = (p) => Math.min(99, Math.max(1, Math.round(p * 100)));
+
+/** Chance (0 to 100) that the side batting wins, from playing the rest of the match out many times. A model, not a promise. */
+export function winProbability({ runs, wickets, legal, target = null, oversLimit }, sims = 400) {
+  const max = oversLimit * 6;
+  if (target != null) {
+    if (runs >= target) return 100;
+    if (legal >= max || wickets >= 10) return 0;
+    const rng = mulberry32(seedOf({ runs, wickets, legal })); let won = 0;
+    for (let i = 0; i < sims; i++) if (simulateFinal({ runs, wickets, legal }, rng, oversLimit, target) >= target) won++;
+    return clampPct(won / sims);
+  }
+  const rng = mulberry32(seedOf({ runs, wickets, legal })), par = parTotals(oversLimit, sims); let score = 0;
+  for (let i = 0; i < sims; i++) {
+    const f = simulateFinal({ runs, wickets, legal }, rng, oversLimit); let lo = 0, hi = par.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (par[m] < f) lo = m + 1; else hi = m; }
+    let eq = lo; while (eq < par.length && par[eq] === f) eq++;
+    score += lo + (eq - lo) / 2;
+  }
+  return clampPct(score / (sims * par.length));
+}
+/** Final total if the current run rate holds, and the average over many simulated finishes. */
+export function projectedScore({ runs, wickets, legal, oversLimit }, sims = 200) {
+  const rng = mulberry32(seedOf({ runs, wickets, legal })); let sum = 0;
+  for (let i = 0; i < sims; i++) sum += simulateFinal({ runs, wickets, legal }, rng, oversLimit);
+  return { atCurrentRate: legal ? Math.round(runs + (runs / (legal / 6)) * ((oversLimit * 6 - legal) / 6)) : null, expected: Math.round(sum / sims) };
+}
+/** Runs and balls since the last wicket, split by batter. */
+export function partnership(balls) {
+  let from = 0; balls.forEach((b, i) => { if (b.wicket) from = i + 1; });
+  const part = balls.slice(from), by = new Map();
+  for (const b of part) { const x = by.get(b.batter) ?? by.set(b.batter, { name: b.batter, runs: 0, balls: 0 }).get(b.batter); x.runs += b.runs; if (b.extraType !== 'wd') x.balls++; }
+  return { runs: part.reduce((s, b) => s + b.total, 0), balls: part.filter((b) => b.legal).length, batters: [...by.values()] };
+}
+export function overByOver(balls) {
+  const m = new Map();
+  for (const b of balls) { const o = m.get(b.over) ?? m.set(b.over, { over: b.over, runs: 0, wickets: 0, legal: 0 }).get(b.over); o.runs += b.total; o.wickets += b.wicket ? 1 : 0; o.legal += b.legal ? 1 : 0; }
+  return [...m.values()].sort((a, b) => a.over - b.over);
+}
+export function inningsFacts(balls, oversLimit) {
+  const pp = Math.min(2, oversLimit), legal = balls.filter((b) => b.legal), early = balls.filter((b) => b.over < pp);
+  const fours = balls.filter((b) => b.runs === 4 && b.extraType !== 'wd').length, sixes = balls.filter((b) => b.runs === 6 && b.extraType !== 'wd').length;
+  return { powerplay: { runs: early.reduce((s, b) => s + b.total, 0), wickets: early.filter((b) => b.wicket).length, overs: pp },
+    dotPct: legal.length ? Math.round((legal.filter((b) => b.total === 0).length / legal.length) * 100) : 0, boundaryPct: legal.length ? Math.round(((fours + sixes) / legal.length) * 100) : 0, fours, sixes, extras: balls.reduce((s, b) => s + b.extras, 0) };
+}
+/** Rates every player on runs plus 20 for each wicket; the best total wins. */
+export function playerOfMatch(inn1, inn2) {
+  const all = [...inn1, ...inn2], p = new Map(), get = (n) => p.get(n) ?? p.set(n, { name: n, runs: 0, balls: 0, wickets: 0, conceded: 0, bowled: 0 }).get(n);
+  for (const b of all) { const x = get(b.batter); x.runs += b.runs; if (b.extraType !== 'wd') x.balls++; const w = get(b.bowler); if (b.wicket) w.wickets++; w.conceded += b.total; if (b.legal) w.bowled++; }
+  const best = [...p.values()].sort((a, c) => (c.runs + 20 * c.wickets) - (a.runs + 20 * a.wickets))[0];
+  const bat = best.balls ? `${best.runs} (${best.balls})` : null, bowl = best.bowled ? `${best.wickets}/${best.conceded}` : null;
+  return { ...best, line: [bat, bowl && best.wickets ? `${bowl} with the ball` : null].filter(Boolean).join(' and ') };
 }

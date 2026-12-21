@@ -71,6 +71,17 @@ export class Store {
     return this.q('SELECT b.innings innings, b.batting_team team, b.cum_runs runs, b.cum_wickets wickets, b.cum_legal legalBalls, g.firstSeq firstSeq, g.lastSeq lastSeq FROM (SELECT innings, MIN(seq) firstSeq, MAX(seq) lastSeq FROM balls WHERE match_id=? GROUP BY innings) g JOIN balls b ON b.match_id=? AND b.seq=g.lastSeq ORDER BY g.innings').all(id, id);
   }
 
+  /** One row per batter per innings, for leaders and profiles. */
+  battingRows(id) {
+    const outs = new Set(this.q('SELECT innings, dismissed FROM balls WHERE match_id=? AND wicket=1').all(id).map((r) => `${r.innings}|${r.dismissed}`));
+    return this.q("SELECT batter name, innings, SUM(runs) runs, SUM(CASE WHEN extra_type='wd' THEN 0 ELSE 1 END) balls, SUM(runs=4) fours, SUM(runs=6) sixes FROM balls WHERE match_id=? GROUP BY batter, innings").all(id)
+      .map((r) => ({ name: r.name, innings: Number(r.innings), runs: Number(r.runs), balls: Number(r.balls), fours: Number(r.fours), sixes: Number(r.sixes), out: outs.has(`${r.innings}|${r.name}`) }));
+  }
+  bowlingRows(id) {
+    return this.q('SELECT bowler name, innings, SUM(total) runs, SUM(legal) balls, SUM(wicket) wickets FROM balls WHERE match_id=? GROUP BY bowler, innings').all(id)
+      .map((r) => ({ name: r.name, innings: Number(r.innings), runs: Number(r.runs), balls: Number(r.balls), wickets: Number(r.wickets) }));
+  }
+
   seatsSold(id, matchNo, stand) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=? AND stand=?').get(id, matchNo, stand).n); }
   /** Seats are checked and written in one transaction, so two fans cannot both take the last ones. */
   bookTickets({ userId, id, matchNo, stand, qty, price, seats, ref }) {

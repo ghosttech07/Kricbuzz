@@ -26,6 +26,18 @@ function playMatch(a, b, rng, oversLimit, season) {
     line: (i, t) => ({ name: t.name, runs: i.runs, wickets: i.wickets, overs: `${Math.floor(i.legal / 6)}.${i.legal % 6}` }) };
 }
 
+/** All-time record between two sides: ten simulated meetings, seeded by the pair so it never changes. */
+export function headToHead([a, b], oversLimit = 5) {
+  const rng = mulberry32(hash([a.slug, b.slug].sort().join('|') + '|h2h')), wins = new Map([[a.name, 0], [b.name, 0]]);
+  let ties = 0; const last = [];
+  for (let i = 0; i < 10; i++) {
+    const m = playMatch(a, b, rng, oversLimit, SEASONS[Math.floor((i * SEASONS.length) / 10)]);
+    if (m.tied) ties++; else wins.set((m.chased ? m.second : m.first).name, wins.get((m.chased ? m.second : m.first).name) + 1);
+    last.push({ season: m.season, result: m.result });
+  }
+  return { played: 10, wins: [...wins].map(([name, n]) => ({ name, n })), ties, last: last.slice(-5).reverse() };
+}
+
 /** Records, recent results and best performers at a ground, for the two teams about to play there. */
 export function venueRecords(venue, [teamA, teamB], oversLimit = 5) {
   const key = `${venue.name}|${teamA.slug}|${teamB.slug}|${oversLimit}`;
@@ -65,7 +77,7 @@ export function venueRecords(venue, [teamA, teamB], oversLimit = 5) {
 
   const recent = played.slice(-6).reverse().map((m) => ({ season: m.season, result: m.result, teams: [m.line(m.i1, m.first), m.line(m.i2, m.second)] }));
   const out = { venue: { ...venue }, overs: oversLimit, matches: played.length, batFirstWins: defended.length, chaseWins: chases.length, ties: played.length - defended.length - chases.length,
-    records, performers, recent, simulated: true };
+    records, performers, recent, headToHead: headToHead([teamA, teamB], oversLimit), simulated: true };
   CACHE.set(key, out);
   return out;
 }

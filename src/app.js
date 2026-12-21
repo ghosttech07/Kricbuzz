@@ -9,7 +9,8 @@ import { createAi } from './ai.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
 import { venueRecords } from './venue.js';
 import { buildNews } from './news.js';
-import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, STANDS, standSeats } from './game.js';
+import { standings, leaders, playerProfile, teamProfile } from './stats.js';
+import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, STANDS, standSeats, TEAMS } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -59,6 +60,7 @@ export async function createApp(o = {}) {
     const fx = fixtureOf(Math.ceil(st.innings / 2));
     return { ...m, title: `${fx.teams[0].name} vs ${fx.teams[1].name}`, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), venue: fixtureOf(Math.ceil(st.innings / 2)).venue, toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
       score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
+      schedule: { msPerBall: Math.round((o.tickMs ?? Number(process.env.TICK_MS || 2500)) * 1.06), ballsPerMatch: oversLimit * 12, ballsLeft: Math.max(0, oversLimit * 12 - (st.innings % 2 === 0 ? oversLimit * 6 : 0) - st.legal) },
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
@@ -126,6 +128,13 @@ export async function createApp(o = {}) {
   };
   app.get('/api/matches/:id/events/:no', withMatch, withEvent, (req, res) => res.json(event(req.params.id, req.matchNo)));
   app.get('/api/matches/:id/events/:no/venue', withMatch, withEvent, (req, res) => { const f = fixtureOf(req.matchNo); res.json(venueRecords(f.venue, f.teams, oversLimit)); });
+  const memo = (ms, fn) => { let at = 0, v; return () => { if (Date.now() - at > ms) { v = fn(); at = Date.now(); } return v; }; };
+  const allResults = memo(2000, () => resultsOf('demo', 100000));
+  const rows = memo(2000, () => ({ bat: store.battingRows('demo'), bowl: store.bowlingRows('demo') }));
+  app.get('/api/stats/leaders', (_req, res) => { const r = rows(); res.json(leaders(r.bat, r.bowl)); });
+  app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
+  app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
+  app.get('/api/players/:name', (req, res) => { const r = rows(), p = playerProfile(req.params.name, r.bat, r.bowl); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown player'); });
   app.get('/api/news', (_req, res) => {
     const id = 'demo', cur = curNo(id), st = store.getState(id), balls = store.ballsOfInnings(id, st.innings), sb = scoreboard(balls);
     const results = resultsOf(id, 8).map((r) => {
