@@ -7,6 +7,8 @@ import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
+import { venueRecords } from './venue.js';
+import { buildNews } from './news.js';
 import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, STANDS, standSeats } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
@@ -96,18 +98,19 @@ export async function createApp(o = {}) {
   });
 
   app.get('/api/matches', (_req, res) => res.json({ matches: store.matches().map((m) => view(m.id)).map(({ scorecard, ...m }) => m) }));
-  app.get('/api/matches/:id/results', withMatch, (req, res) => {
-    const cur = store.getState(req.params.id).innings, by = new Map(store.inningsTotals(req.params.id).map((t) => [t.innings, t]));
+  const resultsOf = (id, limit = 20) => {
+    const cur = store.getState(id).innings, by = new Map(store.inningsTotals(id).map((t) => [t.innings, t]));
     const line = (t) => ({ name: t.team, runs: t.runs, wickets: t.wickets, overs: `${Math.floor(t.legalBalls / 6)}.${t.legalBalls % 6}` });
     const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
     const results = [];
-    for (let no = Math.floor((cur - 1) / 2); no >= 1 && results.length < 20; no--) {
+    for (let no = Math.floor((cur - 1) / 2); no >= 1 && results.length < limit; no--) {
       const a = by.get(no * 2 - 1), b = by.get(no * 2); if (!a || !b) continue;
       const result = b.runs > a.runs ? `${b.team} won by ${n(10 - b.wickets, 'wicket')}` : a.runs > b.runs ? `${a.team} won by ${n(a.runs - b.runs, 'run')}` : 'Match tied';
-      results.push({ matchNo: no, competition: fixtureOf(no).competition, venue: fixtureOf(no).venue, toss: withText(store.getToss(req.params.id, no)), teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
+      results.push({ matchNo: no, competition: fixtureOf(no).competition, venue: fixtureOf(no).venue, toss: withText(store.getToss(id, no)), teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
     }
-    res.json({ results });
-  });
+    return results;
+  };
+  app.get('/api/matches/:id/results', withMatch, (req, res) => res.json({ results: resultsOf(req.params.id) }));
   /* overview and demo tickets for any match: live, upcoming or finished. No payment is taken; a ticket is a booking reference. */
   const curNo = (id) => Math.ceil(store.getState(id).innings / 2);
   const event = (id, no) => {
@@ -122,6 +125,17 @@ export async function createApp(o = {}) {
     req.matchNo = no; next();
   };
   app.get('/api/matches/:id/events/:no', withMatch, withEvent, (req, res) => res.json(event(req.params.id, req.matchNo)));
+  app.get('/api/matches/:id/events/:no/venue', withMatch, withEvent, (req, res) => { const f = fixtureOf(req.matchNo); res.json(venueRecords(f.venue, f.teams, oversLimit)); });
+  app.get('/api/news', (_req, res) => {
+    const id = 'demo', cur = curNo(id), st = store.getState(id), balls = store.ballsOfInnings(id, st.innings), sb = scoreboard(balls);
+    const results = resultsOf(id, 8).map((r) => {
+      const inn = store.ballsSince(id, r.range[0] - 1, r.range[1] - r.range[0] + 1), all = statsOf(inn), top = all.batters[0], bw = all.bowlers[0];
+      return { ...r, top: { bat: top ? { name: top.name, runs: top.runs, balls: top.balls, fours: top.fours, sixes: top.sixes } : null, bowl: bw ? { name: bw.name, wickets: bw.wickets, runs: bw.runs } : null } };
+    });
+    const f = fixtureOf(cur), mk = (no) => { const x = fixtureOf(no); return { matchNo: no, competition: x.competition, venue: x.venue, overs: oversLimit, rawTeams: x.teams, teams: x.teams.map(({ name, short, logo }) => ({ name, short, logo })) }; };
+    const live = { matchNo: cur, competition: f.competition, venue: f.venue, teams: f.teams.map(({ name }) => ({ name })), status: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` };
+    res.json({ simulated: true, articles: buildNews({ live, results, upcoming: [1, 2, 3].map((k) => mk(cur + k)) }) });
+  });
   app.post('/api/matches/:id/events/:no/tickets', withMatch, withEvent, auth.required, (req, res) => {
     const { stand, qty } = req.body ?? {}, st = STANDS.find((s) => s.id === stand);
     if (!st) return res.status(400).json({ error: 'invalid_stand' });

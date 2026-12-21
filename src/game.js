@@ -127,7 +127,10 @@ const WICKETS = ['bowled', 'caught', 'lbw'];
 
 /** Generate the next delivery from the innings state. Returns {ball, state, overDone, ended}. */
 export function nextDelivery(state, rng, oversLimit) {
-  const bat = battingTeam(state.innings), bowl = bowlingTeam(state.innings);
+  return deliver(state, rng, oversLimit, battingTeam(state.innings), bowlingTeam(state.innings));
+}
+/** The same delivery rules for any two sides, so past matches at a ground are played by the real engine. */
+export function deliver(state, rng, oversLimit, bat, bowl) {
   const over = Math.floor(state.legal / 6);
   const o = pick(rng, OUTCOMES);
   const ball = {
