@@ -1,3 +1,4 @@
+try { process.loadEnvFile(); } catch { /* no .env file: fine */ }
 import { createApp } from './app.js';
 
 const port = Number(process.env.PORT || 3000);

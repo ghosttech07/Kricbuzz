@@ -9,12 +9,17 @@ const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's',
 const squeeze = (w) => w.replace(/(.)\1+/g, '$1');
 const BAD_SET = new Set(BAD.map(squeeze));
 const BAD_LONG = [...BAD_SET].filter((w) => w.length >= 6);
+const INSULT = '(?:idiot|moron|stupid|dumb|dumbass|jackass|imbecile|loser|scum|trash|garbage|pathetic|clown|useless|worthless|ugly|fat|disgusting)';
+const DIRECTED = new RegExp(`\\b(?:you|u|ur|your|youre|you are|you re|shut up|stfu)\\b(?:\\s+\\w+){0,2}?\\s+${INSULT}\\b|\\b(?:shut\\s+up|stfu)\\b|\\b(?:what an?|such an?)\\s+(?:idiot|moron|dumbass|jackass|imbecile|loser)\\b|\\b(?:idiot|moron|dumbass|jackass|imbecile)s?\\b`, 'i');
+const HATE = /\bgo\s+back\s+to\s+(?:your|ur)\s+(?:country|village)\b|\b(?:you|u|these|those)\s+people\s+are\s+(?:scum|trash|animals|vermin|filth)\b/i;
 const THREAT = /\b(kill|murder|rape|stab|shoot)\s+(you|u|him|her|them|ur|your|yourself|urself)\b|\bgo\s+die\b|\bkys\b/i;
 
 export function moderateHeuristic(text) {
   const norm = String(text).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[0134557@$!*]/g, (c) => LEET[c]).replace(/[^a-z]+/g, ' ').trim();
   if (THREAT.test(String(text))) return { blocked: true, reason: 'threat' };
+  if (HATE.test(String(text))) return { blocked: true, reason: 'hate' };
+  if (DIRECTED.test(String(text).normalize('NFKD').replace(/[^a-zA-Z\s]+/g, ' '))) return { blocked: true, reason: 'insult' };
   const toks = norm.split(' ').filter(Boolean);
   const cands = toks.map(squeeze);
   let run = '';

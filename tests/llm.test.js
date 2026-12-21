@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeLlm } from '../src/llm.js';
+
+const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+const gem = (t) => ok({ candidates: [{ content: { parts: [{ text: t }] } }] });
+const oai = (t) => ok({ choices: [{ message: { content: t } }] });
+const bad = (s) => ({ ok: false, status: s, json: async () => ({}) });
+const stub = (map) => { const calls = []; const f = async (url) => { const k = url.includes('googleapis') ? 'gemini' : url.includes('groq') ? 'groq' : 'other'; calls.push(k); const r = map[k]; if (r instanceof Error) throw r; return r; }; f.calls = calls; return f; };
+
+test('no keys configured returns null', () => assert.equal(makeLlm({}), null));
+
+test('gemini answers first when both keys are set', async () => {
+  const f = stub({ gemini: gem('from gemini'), groq: oai('from groq') });
+  const llm = makeLlm({ GEMINI_API_KEY: 'a', GROQ_API_KEY: 'b' }, f);
+  assert.equal(await llm({ system: 's', user: 'u' }), 'from gemini');
+  assert.deepEqual(f.calls, ['gemini']);
+  assert.equal(llm.provider, 'gemini+groq');
+});
+
+test('falls back to groq when gemini errors, times out or is empty', async () => {
+  for (const g of [bad(429), new Error('timeout'), gem(null)]) {
+    const f = stub({ gemini: g, groq: oai('from groq') });
+    const llm = makeLlm({ GEMINI_API_KEY: 'a', GROQ_API_KEY: 'b' }, f);
+    assert.equal(await llm({ system: 's', user: 'u' }), 'from groq');
+    assert.deepEqual(f.calls, ['gemini', 'groq']);
+  }
+});
+
+test('throws when every provider fails so callers use their fallbacks', async () => {
+  const llm = makeLlm({ GEMINI_API_KEY: 'a', GROQ_API_KEY: 'b' }, stub({ gemini: bad(500), groq: bad(500) }));
+  await assert.rejects(() => llm({ system: 's', user: 'u' }));
+});
+
+test('a single key works alone', async () => {
+  const llm = makeLlm({ GROQ_API_KEY: 'b' }, stub({ groq: oai('only groq') }));
+  assert.equal(await llm({ system: 's', user: 'u' }), 'only groq');
+  assert.equal(llm.provider, 'groq');
+});

@@ -70,3 +70,12 @@ test('ask accepts a grounded LLM answer for a question no intent matches', async
   const r = await ai.ask('demo', 'describe the batting display so far');
   assert.match(r.answer, /15/); assert.equal(r.grounded, true);
 });
+
+test('moderation blocks directed insults and hate, not cricket criticism', () => {
+  for (const t of ['you idiot', 'ur such a moron', 'you are stupid', 'shut up loser', 'what a dumbass umpire', 'go back to your country', 'you people are scum']) {
+    assert.equal(moderateHeuristic(t).blocked, true, t);
+  }
+  for (const t of ['that was a stupid shot', 'the umpire made a bad call', 'idiomatic cricket from Arjun', 'you must watch this over', 'loser of the toss bowls first']) {
+    assert.equal(moderateHeuristic(t).blocked, false, t);
+  }
+});
