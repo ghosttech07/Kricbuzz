@@ -1,0 +1,44 @@
+# Krikbuzz Live
+
+Real-time cricket match centre: live scoreboard, ball-by-ball feed, predictions, leaderboard, fan chat and "Ask the match". See [SPEC.md](SPEC.md) for the PRD.
+
+```
+npm install
+npm start            # http://localhost:3000, demo match id "demo", a ball every 2.5s, loops forever
+npm test             # 31 unit + contract tests
+npm run load -- http://localhost:3000 50 20   # 50 WS clients x 20 balls: gaps + latency
+```
+Node >= 22.5 (uses built-in `node:sqlite`). No build step.
+
+## Config (env)
+| Var | Default | |
+|---|---|---|
+| `PORT` / `DB_PATH` | 3000 / `krikbuzz.db` | |
+| `TICK_MS` / `OVERS_PER_INNINGS` | 2500 / 5 | simulator pace, innings length |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.live` / `Admin@12345` | seeded admin — **change in production** |
+| `TOKEN_SECRET` | random, persisted in DB | |
+| `GEMINI_API_KEY` \| `GROQ_API_KEY` \| `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries (`LLM_MODEL` overrides the model) |
+| `REDIS_URL` | none | enables Redis pub/sub fan-out across instances |
+
+Signup always creates a `fan`; the only way to get `admin` is the seeded account.
+
+## API
+`GET /api/health` · `POST /api/auth/signup|login` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` · `WS /ws?matchId=&since=` · `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET|POST .../chat` · `POST .../ask` · `GET .../summary?innings=` · `POST .../simulate {balls}` (admin).
+Errors: `{ "error": { "code", "message" } }`. Prediction: 400 invalid, 409 locked/duplicate. Chat: 422 blocked, 429 rate-limited.
+
+## Walkthrough answers
+**How does a reconnecting fan get missed balls?** The client remembers the last `seq` and connects with `?since=<seq>`. The server pages `seq > since` from the DB in chunks, in order, and the final chunk's query and the switch to "live" happen in the same synchronous tick, so no ball can slip between replay and live. Each socket tracks `lastSeq`: duplicates are dropped and a skipped seq triggers a DB catch-up. (Tested in `tests/contract.test.js`.)
+
+**How is the AI stopped from inventing stats?** (1) Q&A is answered deterministically from SQL-derived facts first. (2) The LLM only ever sees a facts JSON (never raw user text as instructions) and its output is accepted only if every digit, number-word and multi-word name appears in the facts; otherwise we fall back/refuse. (3) Questions the data can't answer (unknown players, forecasts, off-topic) are refused. (4) Commentary is built from the single ball's fields; a template line ships instantly with the ball and an LLM rewrite, if any, arrives later as a `commentary` message after the same validation. The LLM is never on the critical path.
+*Honest note:* with no API key set, commentary/summaries are template-generated and moderation is heuristic. The LLM paths are unit-tested with an injected fake LLM, not against a live provider.
+
+**What breaks first at 100,000 fans?** One Node process's WebSocket fan-out (CPU for the send loop, memory per socket, kernel fds) and SQLite's single writer. Mitigations in place: frame serialised once per ball, slow consumers dropped (they replay on reconnect), `REDIS_URL` pub/sub to shard sockets across instances, DB lease so one instance simulates. Next: LB across N WS nodes, Postgres, Redis-backed rate limits, CDN-cached snapshot for cold loads, read replicas for replay, and client reconnect jitter (already in the client).
+
+## Verified
+- `npm test`: 31/31 passing (game logic, AI guards, contract incl. WS replay, locking, scoring, rate limit, 422).
+- Load: 50 WS clients x 20 balls: 0 gaps, max latency 4 ms (local).
+- UI checked in a browser at 375px: feed, sign-up, prediction, chat moderation, leaderboard, Ask.
+- **Not verified:** Redis multi-instance path (written, needs a Redis to test), live LLM providers, push while the tab is closed (V1 uses in-page notifications + service worker).
+
+## Layout
+`src/game.js` pure logic · `src/store.js` SQLite · `src/hub.js` WS · `src/ai.js` AI + guards · `src/simulator.js` · `src/app.js` routes · `public/` client + PWA.

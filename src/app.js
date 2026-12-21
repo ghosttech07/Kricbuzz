@@ -1,0 +1,145 @@
+import http from 'node:http';
+import { randomUUID, randomBytes } from 'node:crypto';
+import express from 'express';
+import { fileURLToPath } from 'node:url';
+import { Store } from './store.js';
+import { Hub } from './hub.js';
+import { Simulator } from './simulator.js';
+import { createAi } from './ai.js';
+import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
+import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam } from './game.js';
+
+const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+
+export async function createApp(o = {}) {
+  const oversLimit = o.oversPerInnings ?? Number(process.env.OVERS_PER_INNINGS || 5);
+  const store = new Store(o.dbPath ?? ':memory:', { oversLimit });
+  store.ensureMatch('demo', 'Coastal Kings vs Hill Strikers');
+  const secret = o.secret ?? process.env.TOKEN_SECRET ?? (store.getMeta('secret') ?? (store.setMeta('secret', randomBytes(32).toString('hex')), store.getMeta('secret')));
+  const adminEmail = (o.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.live').toLowerCase();
+  if (!store.userByEmail(adminEmail)) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(o.adminPassword ?? process.env.ADMIN_PASSWORD ?? 'Admin@12345'), role: 'admin' });
+
+  const ai = createAi({ store, llm: o.llm === undefined ? (await import('./llm.js')).makeLlm() : o.llm });
+  const server = http.createServer();
+  const hub = new Hub({ store, redisUrl: o.redisUrl ?? process.env.REDIS_URL ?? null });
+  hub.attach(server);
+
+  const afterBall = ({ ball, scored, ended }) => {
+    const id = ball.matchId;
+    hub.publish(id, ball);
+    if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
+    ai.upgradeCommentary(ball).then((t) => { if (t) { store.setCommentary(id, ball.seq, t); hub.publish(id, { type: 'commentary', matchId: id, seq: ball.seq, text: t }); } }).catch(() => {});
+    if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
+  };
+  const sim = new Simulator({ store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+
+  const auth = authMiddleware(store, secret);
+  const err = (res, status, code, message) => res.status(status).json({ error: { code, message } });
+  const app = express();
+  app.set('trust proxy', true); app.disable('x-powered-by');
+  server.on('request', app);
+  app.use('/api', (req, res, next) => {
+    res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'x-content-type-options': 'nosniff' });
+    return req.method === 'OPTIONS' ? res.sendStatus(204) : next();
+  });
+  app.use(express.json({ limit: '10kb' }));
+
+  const view = (id) => {
+    const m = store.match(id), st = store.getState(id);
+    let no = nextOver(st, oversLimit);
+    if (no !== null && store.overStarted(id, st.innings, no)) no = no + 1 < oversLimit ? no + 1 : null;
+    const balls = store.ballsOfInnings(id, st.innings);
+    return { ...m, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
+      score: scoreboard(balls), target: st.target, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
+      atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
+  };
+  const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
+  const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
+  const chatHits = new Map(), authHits = new Map(), askHits = new Map();
+
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+
+  const credentials = (b) => ({ email: String(b?.email ?? '').trim().toLowerCase(), password: String(b?.password ?? ''), name: String(b?.name ?? '').trim() });
+  const session = (user) => ({ token: signToken({ sub: user.id }, secret), user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+  app.post('/api/auth/signup', (req, res) => {
+    if (window(authHits, `s:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
+    const { email, password, name } = credentials(req.body);
+    if (!EMAIL.test(email)) return err(res, 400, 'invalid_email', 'Enter a valid email');
+    if (password.length < 8 || password.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
+    if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
+    if (store.userByEmail(email)) return err(res, 409, 'email_taken', 'Email already registered');
+    res.status(201).json(session(store.createUser({ email, name, passHash: hashPassword(password) }))); // role is always "fan"
+  });
+  app.post('/api/auth/login', (req, res) => {
+    if (window(authHits, `l:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
+    const { email, password } = credentials(req.body), u = store.userByEmail(email);
+    if (!u || !verifyPassword(password, u.pass_hash)) return err(res, 401, 'bad_credentials', 'Wrong email or password');
+    res.json(session(u));
+  });
+
+  app.get('/api/matches', (_req, res) => res.json({ matches: store.matches().map((m) => view(m.id)).map(({ scorecard, ...m }) => m) }));
+  app.get('/api/matches/:id', withMatch, (req, res) => res.json(view(req.params.id)));
+  app.get('/api/matches/:id/balls', withMatch, (req, res) => {
+    const since = Number(req.query.since ?? 0);
+    if (!Number.isInteger(since) || since < 0) return err(res, 400, 'invalid_since', 'since must be a non-negative integer');
+    const limit = req.query.limit ? Math.min(Number(req.query.limit) || 100000, 100000) : 100000;
+    res.json({ balls: store.ballsSince(req.params.id, since, limit), lastSeq: store.lastSeq(req.params.id) });
+  });
+
+  app.post('/api/matches/:id/predictions', withMatch, auth.required, (req, res) => {
+    const { innings, over, bucket } = req.body ?? {};
+    if (!Number.isInteger(innings) || innings < 1 || !Number.isInteger(over) || over < 0 || !BUCKETS.includes(bucket)) return err(res, 400, 'invalid_prediction', `innings and over must be integers; bucket one of ${BUCKETS.join(', ')}`);
+    const r = store.createPrediction(req.params.id, req.user.id, innings, over, bucket);
+    if (r.error === 'locked') return err(res, 409, 'locked', 'That over has already started');
+    if (r.error === 'duplicate') return err(res, 409, 'duplicate', 'You already predicted this over');
+    if (r.error === 'not_open') return err(res, 400, 'not_open', 'Predictions are not open for that over yet');
+    res.status(201).json({ prediction: r.ok });
+  });
+  app.get('/api/matches/:id/predictions/me', withMatch, auth.required, (req, res) => res.json({ predictions: store.myPredictions(req.params.id, req.user.id) }));
+  app.get('/api/matches/:id/leaderboard', withMatch, (req, res) => { const leaderboard = store.leaderboard(req.params.id); res.json({ leaderboard, entries: leaderboard }); });
+
+  app.get('/api/matches/:id/chat', withMatch, (req, res) => res.json({ messages: store.recentChat(req.params.id) }));
+  app.post('/api/matches/:id/chat', withMatch, auth.required, async (req, res) => {
+    const text = String(req.body?.text ?? '').trim();
+    if (!text || text.length > 280) return err(res, 400, 'invalid_text', 'Message must be 1–280 characters');
+    const wait = window(chatHits, req.user.id, 5, 10000);
+    if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', `Slow down — try again in ${wait}s`);
+    const verdict = await ai.moderate(text);
+    if (verdict.blocked) return err(res, 422, 'blocked', 'Message blocked by moderation');
+    const message = store.addChat(req.params.id, req.user, text);
+    hub.publish(req.params.id, message);
+    res.status(201).json({ message });
+  });
+
+  app.post('/api/matches/:id/ask', withMatch, auth.optional, async (req, res) => {
+    const question = String(req.body?.question ?? '').trim();
+    if (!question || question.length > 300) return err(res, 400, 'invalid_question', 'Ask a question of 1–300 characters');
+    if (window(askHits, req.user?.id ?? req.ip, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many questions');
+    const r = await ai.ask(req.params.id, question);
+    res.json({ answer: r.answer, grounded: r.grounded, source: r.source });
+  });
+
+  app.get('/api/matches/:id/summary', withMatch, (req, res) => {
+    const innings = Number(req.query.innings ?? store.getState(req.params.id).innings - 1);
+    const s = store.getSummary(req.params.id, innings);
+    return s ? res.json(s) : err(res, 404, 'no_summary', 'No summary for that innings yet');
+  });
+
+  app.post('/api/matches/:id/simulate', withMatch, auth.admin, (req, res) => {
+    const n = Math.min(Math.max(Number.parseInt(req.body?.balls ?? 1, 10) || 1, 1), 60);
+    res.json({ balls: Array.from({ length: n }, () => sim.bowl().ball) });
+  });
+
+  app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));
+  app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); } }));
+  app.use((e, _req, res, _next) => (e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
+
+  await hub.initRedis();
+  return {
+    app, server, store, hub, sim, ai,
+    listen: (port, host = '0.0.0.0') => new Promise((r) => server.listen(port, host, r)),
+    start: () => { if (o.autosim !== false) sim.start(); },
+    close: async () => { sim.stop(); await hub.close(); await new Promise((r) => server.close(r)); store.close(); },
+  };
+}

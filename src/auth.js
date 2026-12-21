@@ -1,0 +1,34 @@
+import { scryptSync, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
+
+export const hashPassword = (pw) => { const salt = randomBytes(16); return `${salt.toString('hex')}:${scryptSync(pw, salt, 64).toString('hex')}`; };
+export function verifyPassword(pw, stored) {
+  const [salt, hash] = String(stored).split(':'); if (!salt || !hash) return false;
+  const a = scryptSync(pw, Buffer.from(salt, 'hex'), 64), b = Buffer.from(hash, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+const b64 = (b) => Buffer.from(b).toString('base64url');
+export function signToken(payload, secret, ttlSec = 7 * 86400) {
+  const body = b64(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + ttlSec }));
+  return `${body}.${createHmac('sha256', secret).update(body).digest('base64url')}`;
+}
+export function verifyToken(token, secret) {
+  const [body, sig] = String(token).split('.'); if (!body || !sig) return null;
+  const good = createHmac('sha256', secret).update(body).digest('base64url');
+  if (sig.length !== good.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
+  try { const p = JSON.parse(Buffer.from(body, 'base64url').toString()); return p.exp > Date.now() / 1000 ? p : null; } catch { return null; }
+}
+
+/** Express middleware factory. Role is always re-read from the DB, never trusted from the token. */
+export function authMiddleware(store, secret) {
+  const load = (req) => {
+    const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? ''); if (!m) return null;
+    const p = verifyToken(m[1], secret); return p ? store.userById(p.sub) : null;
+  };
+  const fail = (res, status, code, message) => res.status(status).json({ error: { code, message } });
+  return {
+    optional: (req, _res, next) => { req.user = load(req); next(); },
+    required: (req, res, next) => { req.user = load(req); return req.user ? next() : fail(res, 401, 'unauthorized', 'Sign in required'); },
+    admin: (req, res, next) => { req.user = load(req); if (!req.user) return fail(res, 401, 'unauthorized', 'Sign in required'); return req.user.role === 'admin' ? next() : fail(res, 403, 'forbidden', 'Admin only'); },
+  };
+}

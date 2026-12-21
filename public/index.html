@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b3d2e">
+<title>Krikbuzz Live</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#panel">Skip to content</a>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">🏏</span><strong>Krikbuzz</strong> <span class="live-tag">LIVE</span></div>
+  <div class="top-right">
+    <span id="conn" class="pill pill-wait" role="status" aria-live="polite">Connecting…</span>
+    <button id="alerts" class="btn ghost" type="button" aria-pressed="false" title="Notify me on wickets">🔔 <span class="sr-only">Wicket alerts</span></button>
+    <button id="authBtn" class="btn" type="button">Sign in</button>
+  </div>
+</header>
+
+<main>
+  <section class="score" aria-labelledby="matchTitle">
+    <h1 id="matchTitle" class="match-title">Loading match…</h1>
+    <div id="scoreErr" class="error" role="alert" hidden></div>
+    <div class="score-main">
+      <div><div id="team" class="team">—</div><div class="big" id="bigScore" aria-label="Score">–/–</div></div>
+      <dl class="stats">
+        <div><dt>Overs</dt><dd id="overs">0.0</dd></div>
+        <div><dt>Run rate</dt><dd id="rr">0.00</dd></div>
+        <div id="targetBox" hidden><dt>Target</dt><dd id="target">—</dd></div>
+      </dl>
+    </div>
+    <div id="crease" class="crease"></div>
+    <p id="latest" class="latest">Waiting for the next ball…</p>
+    <div id="srLive" class="sr-only" aria-live="polite"></div>
+  </section>
+
+  <div class="tabs" role="tablist" aria-label="Match centre">
+    <button role="tab" id="t-feed" aria-controls="panel" aria-selected="true" data-tab="feed">Feed</button>
+    <button role="tab" id="t-predict" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="predict">Predict</button>
+    <button role="tab" id="t-board" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="board">Board</button>
+    <button role="tab" id="t-chat" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="chat">Chat</button>
+    <button role="tab" id="t-ask" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="ask">Ask</button>
+  </div>
+  <section id="panel" role="tabpanel" tabindex="0" aria-labelledby="t-feed"></section>
+</main>
+
+<dialog id="authDlg" aria-labelledby="authTitle">
+  <form id="authForm" method="dialog" novalidate>
+    <h2 id="authTitle">Sign in</h2>
+    <label id="nameRow" hidden>Name <input id="aName" autocomplete="name" maxlength="50"></label>
+    <label>Email <input id="aEmail" type="email" autocomplete="email" required></label>
+    <label>Password <input id="aPass" type="password" autocomplete="current-password" minlength="8" required></label>
+    <p id="authErr" class="error" role="alert" hidden></p>
+    <div class="row"><button class="btn primary" id="authGo" type="submit">Sign in</button><button class="btn ghost" type="button" id="authSwap">Create account</button><button class="btn ghost" type="button" id="authClose">Cancel</button></div>
+  </form>
+</dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

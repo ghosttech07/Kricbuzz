@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { moderateHeuristic, numbersGrounded, templateCommentary, answerFromFacts, createAi } from '../src/ai.js';
+
+test('moderation blocks abuse including leetspeak, spacing and Hinglish', () => {
+  for (const t of ['you are a f*cking idiot bastard', 'm4darch0d', 'f u c k off', 'bhenchod umpire', 'I will kill you', 'sh1t team']) {
+    assert.equal(moderateHeuristic(t).blocked, true, t);
+  }
+});
+
+test('moderation lets normal cricket banter through', () => {
+  for (const t of ['What a SIX!!', 'class act from Arjun', 'bowler was terrible today', 'Assam tea break?', 'kill the run rate with dot balls']) {
+    assert.equal(moderateHeuristic(t).blocked, false, t);
+  }
+});
+
+test('numbersGrounded rejects numbers or number-words absent from the facts', () => {
+  const facts = { runs: 4, over: 2 };
+  assert.equal(numbersGrounded('Four runs, lovely shot', facts), true);
+  assert.equal(numbersGrounded('That is 4 runs', facts), true);
+  assert.equal(numbersGrounded('That is 6 runs', facts), false);
+  assert.equal(numbersGrounded('He has scored fifty', facts), false);
+  assert.equal(numbersGrounded('No digits here', facts), true);
+});
+
+test('template commentary uses only ball data', () => {
+  const ball = { batter: 'Arjun Rao', bowler: 'Kabir Singh', runs: 4, total: 4, extras: 0, extraType: null, wicket: false, legal: true };
+  const line = templateCommentary(ball);
+  assert.match(line, /Arjun Rao/); assert.match(line, /Kabir Singh/);
+  assert.equal(numbersGrounded(line, ball), true);
+  const w = templateCommentary({ ...ball, runs: 0, total: 0, wicket: true, wicketType: 'bowled', dismissed: 'Arjun Rao' });
+  assert.match(w, /bowled/i);
+});
+
+const facts = {
+  scope: { innings: 1, battingTeam: 'Coastal Kings' }, score: { runs: 23, wickets: 1, overs: '2.3', runRate: 9.2 }, target: null,
+  topBatters: [{ name: 'Arjun Rao', runs: 15, balls: 9, fours: 2, sixes: 1 }], topBowlers: [{ name: 'Neel Rana', wickets: 1, runs: 8, legalBalls: 6 }],
+  fours: 2, sixes: 1, extras: { wides: 1, noBalls: 0, total: 1 }, lastBall: null, lastWicket: null, currentOver: { number: 3, runs: 4, balls: 3 }, roster: ['Arjun Rao', 'Neel Rana'],
+};
+
+test('answerFromFacts: top scorer answered from data', () => {
+  const a = answerFromFacts('Who is the top scorer?', facts);
+  assert.match(a, /Arjun Rao/); assert.match(a, /15/);
+});
+
+test('answerFromFacts: wickets and score and sixes', () => {
+  assert.match(answerFromFacts('how many wickets have fallen', facts), /\b1\b/);
+  assert.match(answerFromFacts('what is the score?', facts), /23\/1/);
+  assert.match(answerFromFacts('how many sixes', facts), /\b1\b/);
+});
+
+test('answerFromFacts refuses what the data cannot answer', () => {
+  assert.equal(answerFromFacts('How many runs did Virat Kohli score?', facts), null);
+  assert.equal(answerFromFacts('Who will win the match?', facts), null);
+  assert.equal(answerFromFacts("What's the weather in Mumbai?", facts), null);
+});
+
+test('ask never returns an LLM answer containing ungrounded numbers', async () => {
+  const store = { getState: () => ({ innings: 1 }), ballsOfInnings: () => [], allBalls: () => [] };
+  const llm = async () => JSON.stringify({ answerable: true, answer: 'Arjun Rao has scored 99 runs' });
+  const ai = createAi({ store, llm, factsFor: () => facts });
+  const r = await ai.ask('demo', 'tell me something unusual about the batting');
+  assert.doesNotMatch(r.answer, /99/);
+  assert.equal(r.grounded, false);
+});
+
+test('ask accepts a grounded LLM answer for a question no intent matches', async () => {
+  const llm = async () => JSON.stringify({ answerable: true, answer: 'Arjun Rao leads with 15 runs including 2 fours.' });
+  const ai = createAi({ store: {}, llm, factsFor: () => facts });
+  const r = await ai.ask('demo', 'describe the batting display so far');
+  assert.match(r.answer, /15/); assert.equal(r.grounded, true);
+});
