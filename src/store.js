@@ -34,6 +34,7 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;');
     this.db.exec(SCHEMA);
+    if (!this.db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'phone')) this.db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
     this.cache = new Map();
   }
   q(sql) { let s = this.cache.get(sql); if (!s) this.cache.set(sql, (s = this.db.prepare(sql))); return s; }
@@ -48,12 +49,21 @@ export class Store {
   setMeta(k, v) { this.q('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v)); }
 
   /* users */
-  createUser({ email, name, passHash, role = 'fan' }) {
-    const r = this.q('INSERT INTO users(email,name,pass_hash,role,created_at) VALUES(?,?,?,?,?)').run(email, name, passHash, role, Date.now());
+  createUser({ email, name, passHash, role = 'fan', phone = null }) {
+    const r = this.q('INSERT INTO users(email,name,pass_hash,role,phone,created_at) VALUES(?,?,?,?,?,?)').run(email, name, passHash, role, phone, Date.now());
     return this.userById(Number(r.lastInsertRowid));
   }
   userByEmail(email) { return this.q('SELECT * FROM users WHERE email=?').get(email) ?? null; }
-  userById(id) { return this.q('SELECT id,email,name,role FROM users WHERE id=?').get(id) ?? null; }
+  userById(id) { return this.q('SELECT id,email,name,role,phone,created_at createdAt FROM users WHERE id=?').get(id) ?? null; }
+  updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone=? WHERE id=?').run(name, phone, id); return this.userById(id); }
+  userStats(id) {
+    const r = this.q('SELECT COUNT(*) predictions, COALESCE(SUM(CASE WHEN scored=1 THEN points END),0) points, COALESCE(SUM(CASE WHEN scored=1 AND points=10 THEN 1 END),0) exact FROM predictions WHERE user_id=?').get(id);
+    return { predictions: Number(r.predictions), points: Number(r.points), exact: Number(r.exact) };
+  }
+  /** Final score line of every innings that has balls. */
+  inningsTotals(id) {
+    return this.q('SELECT innings, batting_team team, cum_runs runs, cum_wickets wickets, cum_legal legalBalls, (SELECT MIN(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) firstSeq, seq lastSeq FROM balls b WHERE match_id=? AND seq=(SELECT MAX(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) ORDER BY innings').all(id);
+  }
 
   /* matches + state */
   ensureMatch(id, title) {

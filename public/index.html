@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b7d52">
 <title>Krikbuzz Live: live cricket score, commentary and predictions</title>
-<meta name="description" content="Follow the live score ball by ball, predict the next over, chat with fans and ask the match.">
+<meta name="description" content="Follow live matches ball by ball, read results, predict the next over, chat with fans and ask the match.">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/home.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -19,25 +20,39 @@
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
-    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
   </defs>
 </svg>
+
+<div id="splash" class="splash" role="presentation">
+  <img src="/icon.svg" alt="" width="96" height="96" class="splash-logo">
+  <div class="splash-name">Krikbuzz<b>Live</b></div>
+  <p class="splash-tag">Live cricket, ball by ball</p>
+  <div class="splash-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+</div>
+
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="appbar">
   <div class="wrap bar">
-    <a class="brand" href="/" aria-label="Krikbuzz Live, home">
-      <img class="logo" src="/icon.svg" alt="" width="32" height="32">
-      <span class="brand-name">Krikbuzz<b>Live</b></span>
-    </a>
+    <div class="bar-left">
+      <button id="back" class="bar-btn" type="button" aria-label="Back" hidden><svg class="ic"><use href="#i-back"/></svg></button>
+      <a class="brand" href="#/" aria-label="Krikbuzz Live, home">
+        <img class="logo" src="/icon.svg" alt="" width="32" height="32">
+        <span class="brand-name">Krikbuzz<b>Live</b></span>
+      </a>
+    </div>
     <div class="bar-actions">
-      <button id="alerts" class="bar-btn" type="button" aria-pressed="false" aria-label="Wicket alerts" title="Wicket alerts"><svg class="ic"><use href="#i-bell"/></svg></button>
-      <button id="authBtn" class="bar-btn bar-text" type="button">Sign in</button>
+      <button id="alerts" class="bar-btn" type="button" aria-pressed="false" aria-label="Wicket alerts" title="Wicket alerts" hidden><svg class="ic"><use href="#i-bell"/></svg></button>
+      <a id="acct" class="acct" href="#/account" aria-label="Account"></a>
     </div>
   </div>
 </header>
 
-<main id="main" class="wrap">
+<main id="main" class="wrap"><div id="view"></div></main>
+
+<template id="matchTpl">
   <section class="match" aria-labelledby="matchTitle">
     <div class="match-meta">
       <span id="liveBadge" class="badge wait"><i aria-hidden="true"></i><span>Connecting</span></span>
@@ -48,20 +63,9 @@
     <p id="status" class="status-line"></p>
     <div id="srLive" class="sr-only" aria-live="polite"></div>
   </section>
-
-  <nav class="tabs-wrap" aria-label="Match sections">
-    <div class="tabs" role="tablist">
-      <button role="tab" id="t-live" aria-controls="panel" aria-selected="true" data-tab="live">Live</button>
-      <button role="tab" id="t-scorecard" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="scorecard">Scorecard</button>
-      <button role="tab" id="t-commentary" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="commentary">Commentary</button>
-      <button role="tab" id="t-predict" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="predict">Predict</button>
-      <button role="tab" id="t-leaderboard" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="leaderboard">Leaderboard</button>
-      <button role="tab" id="t-chat" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="chat">Chat</button>
-      <button role="tab" id="t-ask" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="ask">Ask</button>
-    </div>
-  </nav>
-  <section id="panel" class="panel" role="tabpanel" tabindex="0" aria-labelledby="t-live"></section>
-</main>
+  <nav class="tabs-wrap" aria-label="Match sections"><div class="tabs" id="tabs" role="tablist"></div></nav>
+  <section id="panel" class="panel" role="tabpanel" tabindex="0"></section>
+</template>
 
 <dialog id="authDlg" aria-labelledby="authTitle">
   <form id="authForm" method="dialog" novalidate>
@@ -69,6 +73,7 @@
     <p class="dlg-sub">Sign in to predict overs, chat and climb the leaderboard.</p>
     <label id="nameRow" hidden>Name <input id="aName" autocomplete="name" maxlength="50"></label>
     <label>Email <input id="aEmail" type="email" autocomplete="email" required></label>
+    <label id="phoneRow" hidden>Mobile number (optional) <input id="aPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="+91 98765 43210"></label>
     <label>Password <input id="aPass" type="password" autocomplete="current-password" minlength="8" required></label>
     <p id="authErr" class="error" role="alert" hidden></p>
     <div class="dlg-actions"><button class="btn primary" id="authGo" type="submit">Sign in</button><button class="btn" type="button" id="authSwap">Create account</button><button class="btn quiet" type="button" id="authClose">Cancel</button></div>

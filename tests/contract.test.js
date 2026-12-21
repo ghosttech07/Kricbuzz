@@ -172,3 +172,57 @@ test('game logic is served to the browser as a shared ES module', async () => {
   assert.equal(res.status, 200); assert.match(res.headers.get('content-type'), /javascript/);
   assert.match(await res.text(), /export function buildScorecard/);
 });
+
+/* ---- account + match list (home screen) ---- */
+test('signup stores an optional phone; invalid phone is rejected', async () => {
+  const ok = await api('/api/auth/signup', { method: 'POST', body: { email: 'ph@test.dev', password: 'password123', name: 'Phone Fan', phone: '+91 98765 43210' } });
+  assert.equal(ok.status, 201); assert.equal(ok.body.user.phone, '+919876543210');
+  const none = await api('/api/auth/signup', { method: 'POST', body: { email: 'nophone@test.dev', password: 'password123', name: 'No Phone' } });
+  assert.equal(none.status, 201); assert.equal(none.body.user.phone, null);
+  const bad = await api('/api/auth/signup', { method: 'POST', body: { email: 'badph@test.dev', password: 'password123', name: 'Bad', phone: 'call me' } });
+  assert.equal(bad.status, 400); assert.equal(bad.body.error.code, 'invalid_phone');
+});
+
+test('GET /api/me needs auth and returns profile with prediction stats', async () => {
+  assert.equal((await api('/api/me')).status, 401);
+  const me = await api('/api/me', { token: fanToken });
+  assert.equal(me.status, 200);
+  assert.equal(me.body.user.email, 'fan1@test.dev'); assert.equal(me.body.user.name, 'Fan One'); assert.equal(me.body.user.role, 'fan');
+  assert.equal(typeof me.body.user.createdAt, 'number'); assert.equal(me.body.user.password, undefined); assert.equal(me.body.user.pass_hash, undefined);
+  for (const k of ['predictions', 'points', 'exact']) assert.equal(typeof me.body.stats[k], 'number');
+});
+
+test('PATCH /api/me updates name and phone only; email and role are immutable', async () => {
+  const t = await signup('edit@test.dev', 'Before');
+  const r = await api('/api/me', { method: 'PATCH', token: t, body: { name: 'After', phone: '9876543210', email: 'hacker@test.dev', role: 'admin' } });
+  assert.equal(r.status, 200); assert.equal(r.body.user.name, 'After'); assert.equal(r.body.user.phone, '9876543210');
+  assert.equal(r.body.user.email, 'edit@test.dev'); assert.equal(r.body.user.role, 'fan');
+  assert.equal((await api('/api/me', { method: 'PATCH', token: t, body: { name: '' } })).status, 400);
+  assert.equal((await api('/api/me', { method: 'PATCH', body: { name: 'x' } })).status, 401);
+  assert.equal((await api('/api/me', { method: 'PATCH', token: t, body: { phone: null } })).body.user.phone, null);
+});
+
+test('GET /api/matches/:id/results lists completed matches (two innings each), newest first, with a result line', async () => {
+  for (let i = 0; i < 12 && (await api('/api/matches/demo')).body.innings < 3; i++) await bowl(60);
+  const cur = (await api('/api/matches/demo')).body.innings;
+  const r = await api('/api/matches/demo/results'); assert.equal(r.status, 200);
+  assert.equal(r.body.results.length, Math.floor((cur - 1) / 2));
+  const all = (await api('/api/matches/demo/balls?since=0')).body.balls;
+  const last = (inn) => all.filter((b) => b.innings === inn).at(-1).score;
+  const [m] = r.body.results; // newest first
+  assert.equal(m.matchNo, r.body.results.length);
+  const a = last(m.matchNo * 2 - 1), b = last(m.matchNo * 2);
+  assert.deepEqual(m.teams.map((t) => [t.runs, t.wickets]), [[a.runs, a.wickets], [b.runs, b.wickets]]);
+  assert.match(m.result, /won by \d+ (runs?|wickets?)|tied/);
+  const winnerByRuns = b.runs > a.runs ? m.teams[1].name : a.runs > b.runs ? m.teams[0].name : null;
+  if (winnerByRuns) assert.ok(m.result.startsWith(winnerByRuns)); else assert.match(m.result, /tied/);
+  assert.equal((await api('/api/matches/nope/results')).status, 404);
+});
+
+test('results expose the seq range of each match so a client can fetch just its balls', async () => {
+  const { results } = (await api('/api/matches/demo/results')).body;
+  const m = results[0], [from, to] = m.range;
+  const slice = (await api(`/api/matches/demo/balls?since=${from - 1}&limit=${to - from + 1}`)).body.balls;
+  assert.equal(slice[0].seq, from); assert.equal(slice.at(-1).seq, to);
+  assert.deepEqual([...new Set(slice.map((b) => b.innings))], [m.matchNo * 2 - 1, m.matchNo * 2]);
+});

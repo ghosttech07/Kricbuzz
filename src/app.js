@@ -40,7 +40,7 @@ export async function createApp(o = {}) {
   app.set('trust proxy', true); app.disable('x-powered-by');
   server.on('request', app);
   app.use('/api', (req, res, next) => {
-    res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'x-content-type-options': 'nosniff' });
+    res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'x-content-type-options': 'nosniff' });
     return req.method === 'OPTIONS' ? res.sendStatus(204) : next();
   });
   app.use(express.json({ limit: '10kb' }));
@@ -62,15 +62,18 @@ export async function createApp(o = {}) {
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
   const credentials = (b) => ({ email: String(b?.email ?? '').trim().toLowerCase(), password: String(b?.password ?? ''), name: String(b?.name ?? '').trim() });
-  const session = (user) => ({ token: signToken({ sub: user.id }, secret), user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, phone: u.phone ?? null, createdAt: u.createdAt ?? u.created_at });
+  const session = (user) => ({ token: signToken({ sub: user.id }, secret), user: publicUser(user) });
+  const cleanPhone = (v) => { if (v == null || String(v).trim() === '') return { ok: true, value: null }; const p = String(v).replace(/[\s\-().]/g, ''); return /^\+?\d{7,15}$/.test(p) ? { ok: true, value: p } : { ok: false }; };
   app.post('/api/auth/signup', (req, res) => {
     if (window(authHits, `s:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
     const { email, password, name } = credentials(req.body);
     if (!EMAIL.test(email)) return err(res, 400, 'invalid_email', 'Enter a valid email');
     if (password.length < 8 || password.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
     if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
+    const phone = cleanPhone(req.body?.phone); if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
     if (store.userByEmail(email)) return err(res, 409, 'email_taken', 'Email already registered');
-    res.status(201).json(session(store.createUser({ email, name, passHash: hashPassword(password) }))); // role is always "fan"
+    res.status(201).json(session(store.createUser({ email, name, phone: phone.value, passHash: hashPassword(password) }))); // role is always "fan"
   });
   app.post('/api/auth/login', (req, res) => {
     if (window(authHits, `l:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
@@ -79,7 +82,28 @@ export async function createApp(o = {}) {
     res.json(session(u));
   });
 
+  app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id) }));
+  app.patch('/api/me', auth.required, (req, res) => {
+    const name = req.body?.name === undefined ? req.user.name : String(req.body.name).trim();
+    if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
+    const phone = req.body?.phone === undefined ? { ok: true, value: req.user.phone } : cleanPhone(req.body.phone);
+    if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
+    res.json({ user: publicUser(store.updateUser(req.user.id, { name, phone: phone.value })), stats: store.userStats(req.user.id) });
+  });
+
   app.get('/api/matches', (_req, res) => res.json({ matches: store.matches().map((m) => view(m.id)).map(({ scorecard, ...m }) => m) }));
+  app.get('/api/matches/:id/results', withMatch, (req, res) => {
+    const cur = store.getState(req.params.id).innings, by = new Map(store.inningsTotals(req.params.id).map((t) => [t.innings, t]));
+    const line = (t) => ({ name: t.team, runs: t.runs, wickets: t.wickets, overs: `${Math.floor(t.legalBalls / 6)}.${t.legalBalls % 6}` });
+    const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    const results = [];
+    for (let no = Math.floor((cur - 1) / 2); no >= 1 && results.length < 20; no--) {
+      const a = by.get(no * 2 - 1), b = by.get(no * 2); if (!a || !b) continue;
+      const result = b.runs > a.runs ? `${b.team} won by ${n(10 - b.wickets, 'wicket')}` : a.runs > b.runs ? `${a.team} won by ${n(a.runs - b.runs, 'run')}` : 'Match tied';
+      results.push({ matchNo: no, teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
+    }
+    res.json({ results });
+  });
   app.get('/api/matches/:id', withMatch, (req, res) => res.json(view(req.params.id)));
   app.get('/api/matches/:id/balls', withMatch, (req, res) => {
     const since = Number(req.query.since ?? 0);

@@ -1,5 +1,5 @@
 // Offline shell + last scorecard. Live data is never served stale when online.
-const SHELL = 'kb-shell-v3', DATA = 'kb-data-v1', FILES = ['/', '/style.css', '/app.js', '/shared/game.js', '/icon.svg', '/manifest.webmanifest'];
+const SHELL = 'kb-shell-v4', DATA = 'kb-data-v1', FILES = ['/', '/style.css', '/home.css', '/app.js', '/shared/game.js', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => ![SHELL, DATA].includes(k)).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
