@@ -100,3 +100,43 @@ export function mulberry32(seed) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+
+/** Full scorecard for one innings: batting card, bowling figures, extras, fall of wickets. Pure, so the browser can import it too. */
+export function buildScorecard(balls, innings, crease = {}) {
+  const bat = battingTeam(innings), bowl = bowlingTeam(innings);
+  const s = statsOf(balls), sb = scoreboard(balls);
+  const dismissal = new Map();
+  const fallOfWickets = [];
+  let runs = 0;
+  for (const b of balls) {
+    runs += b.total;
+    if (b.wicket) {
+      const how = b.wicketType === 'caught' ? `c & b ${b.bowler}` : b.wicketType === 'lbw' ? `lbw b ${b.bowler}` : `b ${b.bowler}`;
+      dismissal.set(b.dismissed, how);
+      fallOfWickets.push({ wicket: fallOfWickets.length + 1, runs, batter: b.dismissed, over: `${b.over}.${b.ball}` });
+    }
+  }
+  const stat = new Map(s.batters.map((x) => [x.name, x]));
+  const appeared = new Set([...stat.keys(), crease.striker, crease.nonStriker].filter(Boolean));
+  const batting = bat.players.filter((n) => appeared.has(n)).map((name) => {
+    const x = stat.get(name) ?? { runs: 0, balls: 0, fours: 0, sixes: 0 };
+    return { name, runs: x.runs, balls: x.balls, fours: x.fours, sixes: x.sixes, strikeRate: x.balls ? Math.round((x.runs / x.balls) * 10000) / 100 : 0,
+      out: dismissal.has(name), how: dismissal.get(name) ?? null, onStrike: name === crease.striker, atCrease: name === crease.striker || name === crease.nonStriker };
+  });
+  const bowling = s.bowlers.map((x) => ({ name: x.name, overs: oversStr(x.legalBalls), legalBalls: x.legalBalls, runs: x.runs, wickets: x.wickets, economy: runRate(x.runs, x.legalBalls) }));
+  return { innings, battingTeam: bat.name, bowlingTeam: bowl.name, total: sb, batting, yetToBat: bat.players.filter((n) => !appeared.has(n)), bowling,
+    extras: { wides: s.wides, noBalls: s.noBalls, total: s.extras }, fallOfWickets };
+}
+
+/** Who is on strike after these balls (same rules as nextDelivery), so clients never need a server round trip per ball. */
+export function creaseOf(balls, innings) {
+  const p = battingTeam(innings).players;
+  let striker = 0, nonStriker = 1, next = 2, wickets = 0, legal = 0;
+  for (const b of balls) {
+    if (b.legal) legal += 1;
+    if (b.wicket) { wickets += 1; if (wickets < 10) striker = next++; }
+    else if (b.runs % 2 === 1) [striker, nonStriker] = [nonStriker, striker];
+    if (b.legal && legal % 6 === 0) [striker, nonStriker] = [nonStriker, striker];
+  }
+  return { striker: p[striker], nonStriker: p[nonStriker] };
+}

@@ -80,3 +80,47 @@ test('teams alternate batting by innings number', () => {
   assert.notEqual(battingTeam(1).name, battingTeam(2).name);
   assert.equal(battingTeam(1).name, battingTeam(3).name);
 });
+
+import { buildScorecard, TEAMS } from '../src/game.js';
+
+test('buildScorecard: batting card, bowling figures, extras, fall of wickets, yet to bat', () => {
+  const [A, B, C] = TEAMS[0].players, X = TEAMS[1].players[6];
+  const mk = (o) => ({ innings: 1, over: 0, legal: true, runs: 0, extras: 0, extraType: null, total: 0, wicket: false, wicketType: null, dismissed: null, bowler: X, ...o });
+  const balls = [
+    mk({ ball: 1, batter: A, runs: 4, total: 4 }),
+    mk({ ball: 2, batter: A, legal: false, extras: 1, extraType: 'wd', total: 1 }),
+    mk({ ball: 2, batter: A, wicket: true, wicketType: 'bowled', dismissed: A }),
+    mk({ ball: 3, batter: B, runs: 1, total: 1 }),
+  ];
+  const sc = buildScorecard(balls, 1, { striker: B, nonStriker: C });
+  assert.deepEqual(sc.batting.map((b) => b.name), [A, B, C]);
+  const a = sc.batting[0];
+  assert.equal(a.runs, 4); assert.equal(a.balls, 2); assert.equal(a.fours, 1); assert.equal(a.strikeRate, 200);
+  assert.equal(a.out, true); assert.equal(a.how, `b ${X}`);
+  assert.equal(sc.batting[1].onStrike, true); assert.equal(sc.batting[1].out, false); assert.equal(sc.batting[2].balls, 0);
+  assert.equal(sc.yetToBat.length, 8); assert.ok(!sc.yetToBat.includes(C));
+  assert.deepEqual(sc.bowling[0], { name: X, overs: '0.3', legalBalls: 3, runs: 6, wickets: 1, economy: 12 });
+  assert.deepEqual(sc.extras, { wides: 1, noBalls: 0, total: 1 });
+  assert.deepEqual(sc.fallOfWickets, [{ wicket: 1, runs: 5, batter: A, over: '0.2' }]);
+  assert.equal(sc.total.runs, 6); assert.equal(sc.total.wickets, 1); assert.equal(sc.battingTeam, TEAMS[0].name);
+});
+
+test('buildScorecard on an empty innings lists only the openers at the crease', () => {
+  const sc = buildScorecard([], 1, { striker: TEAMS[0].players[0], nonStriker: TEAMS[0].players[1] });
+  assert.equal(sc.batting.length, 2); assert.equal(sc.bowling.length, 0); assert.equal(sc.yetToBat.length, 9);
+});
+
+import { creaseOf } from '../src/game.js';
+
+test('creaseOf replays strike rotation exactly like the simulator, incl. wickets and over ends', () => {
+  const rng = mulberry32(11); let st = newInnings(1); const balls = []; const p = battingTeam(1).players;
+  for (let i = 0; i < 120; i++) {
+    const r = nextDelivery(st, rng, 20); balls.push(r.ball); st = r.state;
+    const c = creaseOf(balls, 1);
+    assert.equal(c.striker, p[st.striker], `striker after ball ${i + 1}`); assert.equal(c.nonStriker, p[st.nonStriker], `non-striker after ball ${i + 1}`);
+    if (r.ended) break;
+  }
+});
+test('creaseOf on an empty innings is the opening pair', () => {
+  const p = battingTeam(2).players; assert.deepEqual(creaseOf([], 2), { striker: p[0], nonStriker: p[1] });
+});

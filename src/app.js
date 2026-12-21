@@ -44,6 +44,7 @@ export async function createApp(o = {}) {
     return req.method === 'OPTIONS' ? res.sendStatus(204) : next();
   });
   app.use(express.json({ limit: '10kb' }));
+  app.get('/shared/game.js', (_req, res) => res.type('application/javascript').sendFile(fileURLToPath(new URL('./game.js', import.meta.url))));
 
   const view = (id) => {
     const m = store.match(id), st = store.getState(id);
@@ -51,7 +52,7 @@ export async function createApp(o = {}) {
     if (no !== null && store.overStarted(id, st.innings, no)) no = no + 1 < oversLimit ? no + 1 : null;
     const balls = store.ballsOfInnings(id, st.innings);
     return { ...m, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
-      score: scoreboard(balls), target: st.target, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
+      score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));

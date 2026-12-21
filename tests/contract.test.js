@@ -158,3 +158,17 @@ test('every ball carries a commentary line immediately', async () => {
   const balls = (await api('/api/matches/demo/balls?since=0')).body.balls;
   assert.ok(balls.every((b) => typeof b.commentary === 'string' && b.commentary.length > 5));
 });
+
+test('match view exposes inningsStartSeq so clients can load the whole current innings', async () => {
+  const m = (await api('/api/matches/demo')).body;
+  const all = (await api('/api/matches/demo/balls?since=0')).body.balls;
+  const first = all.find((b) => b.innings === m.innings);
+  assert.equal(m.inningsStartSeq, first ? first.seq : m.lastSeq + 1);
+  assert.ok(m.atCrease.striker && m.atCrease.nonStriker);
+});
+
+test('game logic is served to the browser as a shared ES module', async () => {
+  const res = await fetch(`${base}/shared/game.js`);
+  assert.equal(res.status, 200); assert.match(res.headers.get('content-type'), /javascript/);
+  assert.match(await res.text(), /export function buildScorecard/);
+});

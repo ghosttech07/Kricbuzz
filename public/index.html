@@ -3,95 +3,75 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0b0d">
-<title>Krikbuzz Live</title>
+<meta name="theme-color" content="#0b7d52">
+<title>Krikbuzz Live: live cricket score, commentary and predictions</title>
+<meta name="description" content="Follow the live score ball by ball, predict the next over, chat with fans and ask the match.">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
-    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
-    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
-    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
-    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
-    <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
   </defs>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="appbar">
-  <div class="appbar-in">
-    <a class="brand" href="/" aria-label="Krikbuzz Live home">
-      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#34d399"/><path d="M6 11c6 3 14 3 20 0M6 21c6-3 14-3 20 0" stroke="#04140d" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-      <span>Krikbuzz</span>
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Krikbuzz Live, home">
+      <img class="logo" src="/icon.svg" alt="" width="32" height="32">
+      <span class="brand-name">Krikbuzz<b>Live</b></span>
     </a>
-    <div class="appbar-actions">
-      <span id="conn" class="conn" data-state="wait" role="status" aria-live="polite"><i aria-hidden="true"></i><span>Connecting</span></span>
-      <button id="alerts" class="icon-btn" type="button" aria-pressed="false" aria-label="Wicket alerts"><svg class="ic"><use href="#i-bell"/></svg></button>
-      <button id="authBtn" class="btn" type="button"><svg class="ic"><use href="#i-user"/></svg><span>Sign in</span></button>
+    <div class="bar-actions">
+      <button id="alerts" class="bar-btn" type="button" aria-pressed="false" aria-label="Wicket alerts" title="Wicket alerts"><svg class="ic"><use href="#i-bell"/></svg></button>
+      <button id="authBtn" class="bar-btn bar-text" type="button">Sign in</button>
     </div>
   </div>
 </header>
 
-<main id="main" class="shell">
-  <section class="hero" aria-labelledby="matchTitle">
-    <div class="hero-top">
-      <h1 id="matchTitle" class="hero-title">Loading match</h1>
-      <span id="inningsTag" class="tag" hidden></span>
+<main id="main" class="wrap">
+  <section class="match" aria-labelledby="matchTitle">
+    <div class="match-meta">
+      <span id="liveBadge" class="badge wait"><i aria-hidden="true"></i><span>Connecting</span></span>
+      <h1 id="matchTitle" class="meta-line">Loading match</h1>
     </div>
     <div id="scoreErr" class="error" role="alert" hidden></div>
-    <div class="hero-score">
-      <div class="score-block">
-        <div id="team" class="team">&nbsp;</div>
-        <div class="big" id="bigScore" aria-label="Score">0/0</div>
-      </div>
-      <dl class="stats">
-        <div><dt>Overs</dt><dd id="overs">0.0</dd></div>
-        <div><dt>Run rate</dt><dd id="rr">0.00</dd></div>
-        <div id="targetBox" hidden><dt>Target</dt><dd id="target">0</dd></div>
-      </dl>
-    </div>
-    <p id="chase" class="chase" hidden></p>
-    <div class="over" aria-label="This over">
-      <span id="overLabel" class="over-label">This over</span>
-      <ol id="overBalls" class="over-balls"></ol>
-    </div>
-    <p id="latest" class="latest">Waiting for the next ball</p>
-    <div id="crease" class="crease"></div>
+    <div id="teams" class="teams"></div>
+    <p id="status" class="status-line"></p>
     <div id="srLive" class="sr-only" aria-live="polite"></div>
   </section>
 
-  <section id="feedPane" class="feed" aria-label="Ball by ball"></section>
-
-  <aside class="side">
-    <div class="tabbar" role="tablist" aria-label="Match centre">
-      <button role="tab" id="t-feed" class="tab tab-feed" aria-controls="feedPane" aria-selected="true" data-tab="feed"><svg class="ic"><use href="#i-activity"/></svg><span>Feed</span></button>
-      <button role="tab" id="t-predict" class="tab" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="predict"><svg class="ic"><use href="#i-target"/></svg><span>Predict</span></button>
-      <button role="tab" id="t-board" class="tab" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="board"><svg class="ic"><use href="#i-trophy"/></svg><span>Board</span></button>
-      <button role="tab" id="t-chat" class="tab" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="chat"><svg class="ic"><use href="#i-chat"/></svg><span>Chat</span></button>
-      <button role="tab" id="t-ask" class="tab" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="ask"><svg class="ic"><use href="#i-help"/></svg><span>Ask</span></button>
+  <nav class="tabs-wrap" aria-label="Match sections">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="t-live" aria-controls="panel" aria-selected="true" data-tab="live">Live</button>
+      <button role="tab" id="t-scorecard" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="scorecard">Scorecard</button>
+      <button role="tab" id="t-commentary" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="commentary">Commentary</button>
+      <button role="tab" id="t-predict" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="predict">Predict</button>
+      <button role="tab" id="t-leaderboard" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="leaderboard">Leaderboard</button>
+      <button role="tab" id="t-chat" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="chat">Chat</button>
+      <button role="tab" id="t-ask" aria-controls="panel" aria-selected="false" tabindex="-1" data-tab="ask">Ask</button>
     </div>
-    <section id="panel" class="panel" role="tabpanel" tabindex="0" aria-labelledby="t-predict"></section>
-  </aside>
+  </nav>
+  <section id="panel" class="panel" role="tabpanel" tabindex="0" aria-labelledby="t-live"></section>
 </main>
 
 <dialog id="authDlg" aria-labelledby="authTitle">
   <form id="authForm" method="dialog" novalidate>
     <h2 id="authTitle">Sign in</h2>
+    <p class="dlg-sub">Sign in to predict overs, chat and climb the leaderboard.</p>
     <label id="nameRow" hidden>Name <input id="aName" autocomplete="name" maxlength="50"></label>
     <label>Email <input id="aEmail" type="email" autocomplete="email" required></label>
     <label>Password <input id="aPass" type="password" autocomplete="current-password" minlength="8" required></label>
     <p id="authErr" class="error" role="alert" hidden></p>
-    <div class="dlg-actions"><button class="btn primary" id="authGo" type="submit">Sign in</button><button class="btn ghost" type="button" id="authSwap">Create account</button><button class="btn ghost" type="button" id="authClose">Cancel</button></div>
+    <div class="dlg-actions"><button class="btn primary" id="authGo" type="submit">Sign in</button><button class="btn" type="button" id="authSwap">Create account</button><button class="btn quiet" type="button" id="authClose">Cancel</button></div>
   </form>
 </dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
