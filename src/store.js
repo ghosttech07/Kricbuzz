@@ -69,6 +69,9 @@ export class Store {
     return this.q('SELECT innings, batting_team team, cum_runs runs, cum_wickets wickets, cum_legal legalBalls, (SELECT MIN(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) firstSeq, seq lastSeq FROM balls b WHERE match_id=? AND seq=(SELECT MAX(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) ORDER BY innings').all(id);
   }
 
+  getToss(id, matchNo) { const v = this.getMeta(`toss:${id}:${matchNo}`); return v ? JSON.parse(v) : null; }
+  setToss(id, matchNo, toss) { this.setMeta(`toss:${id}:${matchNo}`, JSON.stringify(toss)); }
+
   /* matches + state */
   ensureMatch(id, title) {
     this.q('INSERT OR IGNORE INTO matches(id,title,status) VALUES(?,?,?)').run(id, title, 'live');

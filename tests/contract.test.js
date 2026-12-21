@@ -234,3 +234,25 @@ test('match view and results name the competition and the two sides', async () =
   const r = (await api('/api/matches/demo/results')).body.results[0];
   assert.equal(typeof r.competition, 'string'); assert.equal(r.teams.length, 2);
 });
+
+test('a toss decides who bats first; it is stored, shown on the match view, and consistent with the balls and results', async () => {
+  const m = (await api('/api/matches/demo')).body;
+  assert.ok(m.toss, 'the live match has had its toss');
+  assert.ok(m.teams.some((t) => t.name === m.toss.winner)); assert.ok(['bat', 'bowl'].includes(m.toss.decision));
+  assert.match(m.toss.text, /won the toss and chose to (bat|bowl) first/);
+  assert.deepEqual((await api('/api/matches/demo')).body.toss, m.toss, 'stored, not re-flipped');
+  const first = m.toss.decision === 'bat' ? m.toss.winner : m.teams.find((t) => t.name !== m.toss.winner).name;
+  assert.equal(m.battingFirst, first);
+  const balls = (await api('/api/matches/demo/balls?since=0')).body.balls;
+  const fb = balls.find((b) => b.innings === m.matchNo * 2 - 1); if (fb) assert.equal(fb.battingTeam, first);
+  for (const r of (await api('/api/matches/demo/results')).body.results) {
+    assert.ok(r.toss, 'finished match has a toss'); assert.equal(r.teams[0].name, r.toss.decision === 'bat' ? r.toss.winner : r.teams.find((t) => t.name !== r.toss.winner).name);
+  }
+});
+
+test('each new match gets its own toss when the previous one ends', async () => {
+  const start = (await api('/api/matches/demo')).body.matchNo;
+  for (let i = 0; i < 12 && (await api('/api/matches/demo')).body.matchNo === start; i++) await bowl(60);
+  const next = (await api('/api/matches/demo')).body;
+  assert.ok(next.matchNo > start); assert.ok(next.toss, 'new match has a toss before its first ball');
+});

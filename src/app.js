@@ -7,7 +7,7 @@ import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
-import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf } from './game.js';
+import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -32,7 +32,10 @@ export async function createApp(o = {}) {
     ai.upgradeCommentary(ball).then((t) => { if (t) { store.setCommentary(id, ball.seq, t); hub.publish(id, { type: 'commentary', matchId: id, seq: ball.seq, text: t }); } }).catch(() => {});
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
-  const sim = new Simulator({ store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  setTossLoader((n) => store.getToss('demo', n));
+  const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
+  const sim = new Simulator({ onToss: (n, t) => hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }), store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);
   const err = (res, status, code, message) => res.status(status).json({ error: { code, message } });
@@ -52,7 +55,7 @@ export async function createApp(o = {}) {
     if (no !== null && store.overStarted(id, st.innings, no)) no = no + 1 < oversLimit ? no + 1 : null;
     const balls = store.ballsOfInnings(id, st.innings);
     const fx = fixtureOf(Math.ceil(st.innings / 2));
-    return { ...m, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
+    return { ...m, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
       score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
   };
@@ -101,7 +104,7 @@ export async function createApp(o = {}) {
     for (let no = Math.floor((cur - 1) / 2); no >= 1 && results.length < 20; no--) {
       const a = by.get(no * 2 - 1), b = by.get(no * 2); if (!a || !b) continue;
       const result = b.runs > a.runs ? `${b.team} won by ${n(10 - b.wickets, 'wicket')}` : a.runs > b.runs ? `${a.team} won by ${n(a.runs - b.runs, 'run')}` : 'Match tied';
-      results.push({ matchNo: no, competition: fixtureOf(no).competition, teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
+      results.push({ matchNo: no, competition: fixtureOf(no).competition, toss: withText(store.getToss(req.params.id, no)), teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
     }
     res.json({ results });
   });

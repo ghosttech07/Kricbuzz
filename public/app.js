@@ -1,4 +1,4 @@
-import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf } from '/shared/game.js';
+import { buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst } from '/shared/game.js';
 
 const MATCH = 'demo';
 const TABS = ['live', 'scorecard', 'commentary', 'predict', 'leaderboard', 'chat', 'ask'];
@@ -31,6 +31,7 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = fal
 const label = (b) => (b.wicket ? ['W', 'w'] : b.extraType === 'wd' ? ['Wd', 'x'] : b.extraType === 'nb' ? [`Nb${b.runs ? '+' + b.runs : ''}`, 'x'] : [String(b.runs), b.runs === 6 ? 'b6' : b.runs === 4 ? 'b4' : '']);
 const ballEl = (b) => { const [t, c] = label(b); return h('span', { class: `ball ${c}`, 'aria-label': b.wicket ? 'Wicket' : b.extraType ? `Extra ${t}` : `${t} runs` }, t); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const learnOrder = (no, toss, firstName) => { if (toss) registerToss(no, toss); else if (firstName) registerBattingFirst(no, firstName); };
 const sc = () => (S.m ? buildScorecard(S.inn, S.m.innings, creaseOf(S.inn, S.m.innings)) : null);
 const matchLabel = (no) => `${fixtureOf(no).competition} · Match ${no}`;
 const liveNo = () => Math.ceil((S.m?.innings ?? 1) / 2);
@@ -42,7 +43,8 @@ const since = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric
 const teamRow = (team, right, cls = '') => h('div', { class: `team ${cls}`.trim() }, (team.logo ? h('img', { class: 'crest', src: team.logo, alt: '', width: '36', height: '36' }) : h('span', { class: 'crest txt', 'aria-hidden': 'true' }, team.short)), h('span', { class: 'tname' }, team.name), h('span', { class: 'tscore' }, right));
 function liveTeams(m, card) {
   const bat = battingTeam(m.innings), t = card.total;
-  return fixtureOf(Math.ceil(m.innings / 2)).teams.map((team) => team.name === bat.name
+  const no = Math.ceil(m.innings / 2), first = battingFirst(no), order = [first, fixtureOf(no).teams.find((x) => x !== first)];
+  return order.map((team) => team.name === bat.name
     ? teamRow(team, [`${t.runs}/${t.wickets}`, h('small', {}, `(${t.overs})`)])
     : teamRow(team, m.target != null ? [String(m.target - 1), h('small', {}, '1st inns')] : [h('small', {}, 'Yet to bat')], 'off'));
 }
@@ -75,7 +77,7 @@ function liveCard() {
   return h('article', { class: 'mcard' },
     h('a', { class: 'mcard-body', href: '#/match/live', 'aria-label': `${matchLabel(liveNo())}, live. Open match` },
       h('div', { class: 'match-meta' }, badgeEl('live'), h('span', { class: 'meta-line' }, `${matchLabel(liveNo())} · ${m.innings % 2 ? '1st' : '2nd'} innings`)),
-      h('div', { class: 'teams' }, liveTeams(m, c)), h('p', { class: 'status-line' }, liveStatus(m, c))),
+      h('div', { class: 'teams' }, liveTeams(m, c)), h('p', { class: 'status-line' }, liveStatus(m, c)), m.toss ? h('p', { class: 'toss-line' }, m.toss.text) : null),
     foot([['Live', '#/match/live'], ['Scorecard', '#/match/scorecard'], ['Commentary', '#/match/commentary'], ['Predict', '#/match/predict']]));
 }
 function resultCard(r) {
@@ -86,11 +88,11 @@ function resultCard(r) {
     foot([['Scorecard', `#/result/${r.matchNo}/scorecard`], ['Commentary', `#/result/${r.matchNo}/commentary`]]));
 }
 function upcomingCard(no) {
-  const first = battingTeam(no * 2 - 1), second = battingTeam(no * 2);
+  const [a, b] = fixtureOf(no).teams; // who bats first is decided by the toss, so it is not shown yet
   return h('article', { class: 'mcard' }, h('div', { class: 'mcard-body' },
     h('div', { class: 'match-meta' }, badgeEl('soon'), h('span', { class: 'meta-line' }, matchLabel(no))),
-    h('div', { class: 'teams' }, teamRow(first, [h('small', {}, 'Bats first')]), teamRow(second, [h('small', {}, 'Chases')], 'off')),
-    h('p', { class: 'status-line soon' }, `Starts when Match ${no - 1} ends`)));
+    h('div', { class: 'teams' }, teamRow(a, []), teamRow(b, [])),
+    h('p', { class: 'status-line soon' }, `Starts when Match ${no - 1} ends. The toss comes first.`)));
 }
 const skel = () => h('div', { 'aria-busy': 'true', 'aria-label': 'Loading' }, h('div', { class: 'skeleton', style: 'height:160px' }), h('div', { class: 'skeleton', style: 'height:160px' }));
 const errBox = (msg, retry) => h('div', { class: 'error', role: 'alert' }, msg, ' ', h('button', { class: 'btn', style: 'margin-left:8px', onclick: retry }, 'Try again'));
@@ -119,7 +121,7 @@ function renderHomeBody() {
   renderHomeLive();
 }
 async function fetchResults() {
-  try { S.results = (await api(`/matches/${MATCH}/results`)).results; S.resErr = false; } catch { S.resErr = true; if (!S.results) S.results = []; }
+  try { S.results = (await api(`/matches/${MATCH}/results`)).results; S.results.forEach((r) => learnOrder(r.matchNo, r.toss, r.teams[0].name)); S.resErr = false; } catch { S.resErr = true; if (!S.results) S.results = []; }
   renderHomeBody();
 }
 
@@ -141,7 +143,7 @@ function renderMatch() {
   const wrap = $('#teams'), m = S.m; if (!wrap || S.route.name !== 'match' || !m) return;
   const card = sc(), bat = battingTeam(m.innings), t = card.total;
   $('#matchTitle').textContent = `${matchLabel(liveNo())} · ${m.innings % 2 ? '1st' : '2nd'} innings`;
-  wrap.replaceChildren(...liveTeams(m, card)); $('#status').textContent = liveStatus(m, card);
+  wrap.replaceChildren(...liveTeams(m, card)); $('#status').textContent = liveStatus(m, card); $('#toss').textContent = m.toss?.text ?? '';
   $('#srLive').textContent = `${bat.name} ${t.runs} for ${t.wickets}, ${t.overs} overs`;
 }
 function setBadge() {
@@ -159,7 +161,7 @@ async function mountResult(no, tab) {
   if (tok !== S.nav) return;
   const r = S.results?.find((x) => x.matchNo === no);
   if (!r) { $('#teams').replaceChildren(); $('#status').textContent = ''; $('#panel').replaceChildren(h('div', { class: 'card' }, h('div', { class: 'empty' }, 'This match is no longer available. ', h('a', { href: '#/', class: 'link' }, 'Back to matches')))); return; }
-  $('#teams').replaceChildren(...resultTeams(r)); $('#status').textContent = r.result; $('#status').classList.add('result');
+  $('#teams').replaceChildren(...resultTeams(r)); $('#status').textContent = r.result; $('#status').classList.add('result'); $('#toss').textContent = r.toss?.text ?? '';
   try {
     const [from, to] = r.range, balls = (await api(`/matches/${MATCH}/balls?since=${from - 1}&limit=${to - from + 1}`)).balls;
     if (tok !== S.nav) return;
@@ -176,11 +178,13 @@ function inningsSwitch(p) {
 /* ---------- data flow (live match) ---------- */
 function onBall(b) {
   if (b.seq <= S.lastSeq) return;
+  const no = Math.ceil(b.innings / 2); // a ball always says who batted, which pins down the batting order even if the toss message was missed
+  if (battingTeam(b.innings).name !== b.battingTeam) registerBattingFirst(no, b.innings % 2 ? b.battingTeam : fixtureOf(no).teams.find((t) => t.name !== b.battingTeam).name);
   const gap = b.seq > S.lastSeq + 1 && S.lastSeq > 0;
   S.lastSeq = b.seq; S.fresh = b.seq;
   const m = S.m;
   if (m) {
-    if (b.innings > m.innings) { if (b.innings % 2 === 1) fetchResults(); m.innings = b.innings; m.target = b.target; S.inn = []; S.summary = null; S.pick = null; refreshMatch(); }
+    if (b.innings > m.innings) { if (b.innings % 2 === 1) fetchResults(); m.innings = b.innings; m.matchNo = no; m.toss = null; m.target = b.target; S.inn = []; S.summary = null; S.pick = null; refreshMatch(); }
     if (b.innings === m.innings && !S.inn.some((x) => x.seq === b.seq)) S.inn.push(b);
     S.inn.sort((a, c) => a.seq - c.seq);
     m.score = b.score; if (m.nextOver != null && m.nextOver <= b.over) m.nextOver = b.over + 1 < m.oversLimit ? b.over + 1 : null;
@@ -192,12 +196,12 @@ function onBall(b) {
 }
 async function catchUp() { try { (await api(`/matches/${MATCH}/balls?since=${S.lastSeq}`)).balls.forEach(onBall); } catch {} }
 async function refreshMatch() {
-  try { const keep = S.m?.innings; S.m = await api(`/matches/${MATCH}`); if (keep && keep !== S.m.innings) S.inn = S.inn.filter((b) => b.innings === S.m.innings); renderMatch(); if (S.route.name === 'match') renderPanel(); } catch (e) { if (!S.m) S.loadErr = e.message; }
+  try { const keep = S.m?.innings; S.m = await api(`/matches/${MATCH}`); learnOrder(S.m.matchNo, S.m.toss, S.m.battingFirst); if (keep && keep !== S.m.innings) S.inn = S.inn.filter((b) => b.innings === S.m.innings); renderMatch(); if (S.route.name === 'match') renderPanel(); } catch (e) { if (!S.m) S.loadErr = e.message; }
 }
 async function load() {
   S.loading = true; S.loadErr = null;
   try {
-    S.m = await api(`/matches/${MATCH}`);
+    S.m = await api(`/matches/${MATCH}`); learnOrder(S.m.matchNo, S.m.toss, S.m.battingFirst);
     const r = await api(`/matches/${MATCH}/balls?since=${S.m.inningsStartSeq - 1}`);
     S.inn = r.balls.filter((b) => b.innings === S.m.innings); S.lastSeq = r.lastSeq;
   } catch (e) { S.loadErr = e.message; }
@@ -217,6 +221,7 @@ function connect() {
     const m = JSON.parse(ev.data);
     if (m.type === 'ball') onBall(m);
     else if (m.type === 'commentary') { const b = S.inn.find((x) => x.seq === m.seq); if (b) { b.commentary = m.text; S.fresh = 0; if (S.route.name === 'match') renderPanel(); } }
+    else if (m.type === 'toss') { registerToss(m.matchNo, { winner: m.winner, decision: m.decision }); if (S.m && S.m.matchNo === m.matchNo) { S.m.toss = m; S.m.battingFirst = battingFirst(m.matchNo).name; renderMatch(); } }
     else if (m.type === 'chat') { if (!S.chat.some((c) => c.id === m.id)) { S.chat.push(m); if (S.route.name === 'match' && S.tab === 'chat') appendChat(m); } }
     else if (m.type === 'leaderboard') { S.board = m.entries; if (S.user) loadPreds(); if (S.route.name === 'match' && S.tab === 'leaderboard') renderPanel(); }
     else if (m.type === 'summary') { S.summary = m; toast(`Innings ${m.innings} summary is ready`); if (S.route.name === 'match' && S.tab === 'scorecard') renderPanel(); }

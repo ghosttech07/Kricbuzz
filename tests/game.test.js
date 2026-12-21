@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bucketOf, pointsFor, scoreboard, oversStr, runRate, newInnings, nextDelivery, nextOver, statsOf, mulberry32, battingTeam, bowlingTeam, FIXTURES, fixtureOf } from '../src/game.js';
+import { bucketOf, pointsFor, scoreboard, oversStr, runRate, newInnings, nextDelivery, nextOver, statsOf, mulberry32, battingTeam, bowlingTeam, FIXTURES, fixtureOf, coinToss, tossText, registerToss, registerBattingFirst, resetTosses } from '../src/game.js';
 
 const b = (o) => ({ runs: 0, extras: 0, total: 0, legal: true, wicket: false, extraType: null, batter: 'A', bowler: 'X', dismissed: null, ...o });
 
@@ -137,4 +137,31 @@ test('every team has its own logo file served from /public', async () => {
     return svg;
   });
   assert.equal(new Set(svgs).size, TEAMS.length, 'every crest is drawn differently');
+});
+
+test('coinToss picks a winner from the two sides and a decision, using only the rng', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= 40; seed++) {
+    const t = coinToss(mulberry32(seed), 1);
+    assert.ok(fixtureOf(1).teams.some((x) => x.name === t.winner)); assert.ok(['bat', 'bowl'].includes(t.decision)); seen.add(`${t.winner}/${t.decision}`);
+  }
+  assert.equal(seen.size, 4, 'both teams can win and both decisions occur');
+  assert.deepEqual(coinToss(mulberry32(5), 1), coinToss(mulberry32(5), 1));
+  assert.equal(tossText({ winner: 'India', decision: 'bowl' }), 'India won the toss and chose to bowl first');
+});
+
+test('the toss decides who bats first; with no toss the schedule order is the fallback', () => {
+  resetTosses();
+  const [a, b] = fixtureOf(500).teams, n = 500 * 2 - 1;
+  assert.equal(battingTeam(n).name, a.name); // fallback
+  registerToss(500, { winner: a.name, decision: 'bowl' });
+  assert.equal(battingTeam(n).name, b.name); assert.equal(bowlingTeam(n).name, a.name);
+  assert.equal(battingTeam(n + 1).name, a.name, 'second innings is the other side');
+  registerToss(500, { winner: b.name, decision: 'bat' });
+  assert.equal(battingTeam(n).name, b.name);
+  registerToss(500, { winner: b.name, decision: 'bowl' });
+  assert.equal(battingTeam(n).name, a.name);
+  resetTosses(); registerBattingFirst(501, fixtureOf(501).teams[1].name); // learned from a ball
+  assert.equal(battingTeam(501 * 2 - 1).name, fixtureOf(501).teams[1].name);
+  resetTosses();
 });

@@ -72,8 +72,30 @@ export function scoreboard(balls) {
   return { runs, wickets, legalBalls: legal, overs: oversStr(legal), runRate: runRate(runs, legal) };
 }
 
-export const battingTeam = (innings) => fixtureOf(Math.ceil(innings / 2)).teams[(innings - 1) % 2];
-export const bowlingTeam = (innings) => fixtureOf(Math.ceil(innings / 2)).teams[innings % 2];
+/* ---- the toss: who bats first is only known once the toss has happened ---- */
+const TOSSES = new Map(), ORDER = new Map();
+let tossLoader = null;
+/** Server: where to look a toss up when this process has not seen it (e.g. another instance flipped it). */
+export const setTossLoader = (fn) => { tossLoader = fn; };
+export const resetTosses = () => { TOSSES.clear(); ORDER.clear(); tossLoader = null; };
+export const registerToss = (matchNo, toss) => { TOSSES.set(matchNo, toss); ORDER.delete(matchNo); };
+/** Client: a ball always says who batted, so the order can be learned from it even if the toss message was missed. */
+export const registerBattingFirst = (matchNo, teamName) => { ORDER.set(matchNo, teamName); };
+export const tossOf = (matchNo) => { let t = TOSSES.get(matchNo); if (!t && tossLoader) { t = tossLoader(matchNo); if (t) TOSSES.set(matchNo, t); } return t ?? null; };
+/** A fair coin, then the winner chooses. Uses only the rng it is given. */
+export function coinToss(rng, matchNo) {
+  const [a, b] = fixtureOf(matchNo).teams;
+  return { winner: (rng() < 0.5 ? a : b).name, decision: rng() < 0.5 ? 'bat' : 'bowl' };
+}
+export const tossText = (t) => `${t.winner} won the toss and chose to ${t.decision === 'bat' ? 'bat' : 'bowl'} first`;
+export function battingFirst(matchNo) {
+  const [a, b] = fixtureOf(matchNo).teams, t = tossOf(matchNo);
+  if (t) { const winner = t.winner === b.name ? b : a, other = winner === a ? b : a; return t.decision === 'bat' ? winner : other; }
+  return ORDER.get(matchNo) === b.name ? b : a; // no toss recorded (older matches): schedule order
+}
+const sides = (innings) => { const n = Math.ceil(innings / 2), first = battingFirst(n), [a, b] = fixtureOf(n).teams; return [first, first === a ? b : a]; };
+export const battingTeam = (innings) => sides(innings)[(innings - 1) % 2];
+export const bowlingTeam = (innings) => sides(innings)[innings % 2];
 
 export function newInnings(innings, target = null) {
   return { innings, legal: 0, runs: 0, wickets: 0, striker: 0, nonStriker: 1, nextBatter: 2, target };

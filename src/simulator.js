@@ -1,20 +1,30 @@
-import { nextDelivery, newInnings } from './game.js';
+import { nextDelivery, newInnings, coinToss, registerToss } from './game.js';
 import { templateCommentary } from './ai.js';
 
 /** Drives the always-live demo match. Only the lease holder bowls, so seq stays gap-free across instances. */
 export class Simulator {
-  constructor({ store, rng, tickMs = 2500, oversLimit = 5, matchId = 'demo', owner, onBall }) {
-    Object.assign(this, { store, rng, tickMs, oversLimit, matchId, owner, onBall }); this.timer = null; this.running = false;
+  constructor({ store, rng, tickMs = 2500, oversLimit = 5, matchId = 'demo', owner, onBall, onToss }) {
+    Object.assign(this, { store, rng, tickMs, oversLimit, matchId, owner, onBall, onToss }); this.timer = null; this.running = false;
+  }
+
+  /** The toss happens when a match starts, never before. A match already underway without one (older data) keeps its order. */
+  ensureToss(matchNo) {
+    const { store, matchId: id } = this;
+    if (store.getToss(id, matchNo) || store.ballsOfInnings(id, matchNo * 2 - 1).length) return;
+    const toss = coinToss(this.rng, matchNo);
+    store.setToss(id, matchNo, toss); registerToss(matchNo, toss); this.onToss?.(matchNo, toss);
   }
 
   bowl() {
     const { store, matchId: id } = this;
-    const st = store.getState(id), r = nextDelivery(st, this.rng, this.oversLimit);
+    const st = store.getState(id); this.ensureToss(Math.ceil(st.innings / 2));
+    const r = nextDelivery(st, this.rng, this.oversLimit);
     const seq = store.lastSeq(id) + 1;
     const nextState = r.ended ? newInnings(st.innings + 1, st.innings % 2 === 1 ? r.state.runs + 1 : null) : r.state;
     const out = store.appendBall(id, r.ball, r.state, { overDone: r.overDone, nextState, commentary: templateCommentary({ ...r.ball, seq }) });
     const result = { ...out, ended: r.ended };
     this.onBall?.(result);
+    if (r.ended && st.innings % 2 === 0) this.ensureToss(Math.ceil((st.innings + 1) / 2)); // the next match starts: toss now
     return result;
   }
 
