@@ -242,3 +242,29 @@ html[data-text=large]{zoom:1.12}
 .moment b{flex:none;min-width:44px;padding:4px 0;border-radius:10px;text-align:center;background:var(--brand-bg);color:var(--brand-d);font-size:14px;font-variant-numeric:tabular-nums}
 .moment span{display:block;font-size:14.5px;font-weight:600}.moment small{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
 :root[data-theme=light] .st-line{stroke:#12142a}:root[data-theme=light] .st-w{fill:#fff}:root[data-theme=light] .st-now{fill:#12142a}:root[data-theme=light] .st-mid,:root[data-theme=light] .st-split{stroke:rgba(20,24,50,.25)}
+
+/* sign-in page */
+.signin{max-width:440px;margin:8px auto 0}
+.signin-card{padding:24px 20px 20px}
+.signin-card h1{margin:0 0 6px;font-size:26px;font-weight:800;letter-spacing:-.03em}
+.signin-card .p-lead{margin:0 0 18px;color:var(--muted);font-size:14.5px}
+.signin-opt{display:flex;align-items:center;gap:14px;width:100%;min-height:64px;margin:0 0 10px;padding:10px 14px;border-radius:16px;border:1px solid var(--edge);background:rgba(30,38,72,.5);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background-color .15s,border-color .15s}
+.signin-opt:hover:not(:disabled){background:rgba(60,72,120,.5);border-color:rgba(255,255,255,.28)}
+.signin-opt:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.signin-opt:disabled{opacity:.55;cursor:not-allowed}
+.signin-opt b{display:block;font-size:15.5px;font-weight:700}.signin-opt small{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
+.signin-ico{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.08)}
+.signin-ico .ic{width:22px;height:22px}.g-mark{font-size:18px;font-weight:800;color:#fff}
+.signin-opt .chev{margin-left:auto;font-size:22px;color:var(--muted)}
+.gslot{display:flex;justify-content:center;min-height:44px;margin:0 0 10px}
+.signin-form label{display:block;margin:0 0 6px;font-size:13px;font-weight:700;color:var(--muted)}
+.signin-form input{width:100%;min-height:52px;margin-bottom:12px;padding:0 14px;border-radius:14px;border:1px solid var(--edge);background:rgba(10,14,30,.6);color:var(--ink);font:inherit;font-size:16px}
+.signin-form input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.signin-form .code-in{text-align:center;font-size:28px;font-weight:700;letter-spacing:.5em;padding-left:.5em;font-variant-numeric:tabular-nums}
+.signin-form .btn.block,.signin-card .btn.block{width:100%;min-height:52px;font-size:16px}
+.signin-card .btn.quiet{display:block;margin:10px auto 0;min-height:44px}
+.signin-card .error{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(240,36,63,.14);color:#ff9aa8;font-size:14px}
+.signin-note{margin:16px 0 0;text-align:center}
+:root[data-theme=light] .signin-opt,:root[data-theme=light] .signin-form input{background:#fff;color:var(--ink)}
+:root[data-theme=light] .signin-ico{background:rgba(20,24,50,.06)}:root[data-theme=light] .g-mark{color:var(--ink)}
+:root[data-theme=light] .signin-card .error{color:#b3112a}

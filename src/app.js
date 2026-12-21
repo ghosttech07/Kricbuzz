@@ -6,6 +6,9 @@ import { Store } from './store.js';
 import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
+import { randomInt, timingSafeEqual } from 'node:crypto';
+import { makePrivacy } from './privacy.js';
+import { sendersFromEnv, googleVerifier } from './senders.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
 import { venueRecords } from './venue.js';
 import { buildNews } from './news.js';
@@ -25,6 +28,12 @@ export async function createApp(o = {}) {
   const adminPass = o.adminPassword ?? process.env.ADMIN_PASSWORD;
   // A public deploy must not accept the published default: anyone could read it in the README and sign in as admin.
   if (production && (!adminPass || adminPass.length < 12 || adminPass === 'Admin@12345')) throw new Error('Set ADMIN_PASSWORD to a unique value of at least 12 characters before running in production');
+  if (production && !o.dataKey && !process.env.DATA_KEY) throw new Error('Set DATA_KEY (a long random string) before running in production: it protects customers\' email and phone numbers');
+  const privacy = makePrivacy(o.dataKey ?? process.env.DATA_KEY ?? secret);
+  store.usePrivacy(privacy);
+  const envSenders = sendersFromEnv(), mailer = o.mailer ?? envSenders.email, smsSender = o.sms ?? envSenders.sms;
+  const googleClientId = o.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? null;
+  const verifyGoogle = o.googleVerify ?? (googleClientId ? googleVerifier(googleClientId) : null);
   const adminEmail = (o.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.live').toLowerCase();
   if (!store.userByEmail(adminEmail)) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(adminPass ?? 'Admin@12345'), role: 'admin' });
 
@@ -53,8 +62,9 @@ export async function createApp(o = {}) {
   const hops = o.trustProxy ?? (process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : production ? 1 : 0);
   app.set('trust proxy', Number.isInteger(hops) && hops > 0 ? hops : false); app.disable('x-powered-by');
   // Browser protections on every response, including errors and static files.
-  const CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data:",
-    "connect-src 'self' ws: wss:", "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+  const G = 'https://accounts.google.com/gsi/'; // Google's sign-in script, frame and styles: allowed only when a client ID is configured
+  const CSP = ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${googleClientId ? ` ${G}style` : ''}`, "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data:",
+    `connect-src 'self' ws: wss:${googleClientId ? ` ${G}` : ''}`, ...(googleClientId ? [`frame-src ${G}`] : []), "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
   app.use((req, res, next) => {
     res.set({ 'content-security-policy': CSP, 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'geolocation=(), camera=(), payment=(), usb=()', 'cross-origin-opener-policy': 'same-origin' });
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.set('strict-transport-security', 'max-age=15552000; includeSubDomains');
@@ -63,6 +73,7 @@ export async function createApp(o = {}) {
   server.on('request', app);
   app.use('/api', (req, res, next) => {
     res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'x-content-type-options': 'nosniff' });
+    if (/^\/(auth|me)(\/|$)/.test(req.path)) res.set('cache-control', 'no-store');
     return req.method === 'OPTIONS' ? res.sendStatus(204) : next();
   });
   app.use(express.json({ limit: '10kb' }));
@@ -81,11 +92,11 @@ export async function createApp(o = {}) {
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), failHits = new Map();
+  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000;
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); for (const m of [chatHits, authHits, askHits, failHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
+  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
   const DUMMY_HASH = hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
@@ -102,6 +113,7 @@ export async function createApp(o = {}) {
     if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
     const phone = cleanPhone(req.body?.phone); if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
     if (store.userByEmail(email)) return err(res, 409, 'email_taken', 'Email already registered');
+    if (phone.value && store.userByPhone(phone.value)) return err(res, 409, 'phone_taken', 'That phone number is already in use');
     res.status(201).json(session(store.createUser({ email, name, phone: phone.value, passHash: hashPassword(password) }))); // role is always "fan"
   });
   app.post('/api/auth/login', (req, res) => {
@@ -115,12 +127,70 @@ export async function createApp(o = {}) {
     res.json(session(u));
   });
 
+
+  /* ---- sign in with a one-time code (email or phone) or with Google ---- */
+  const OTP_TTL = 5 * 60000, OTP_COOLDOWN = 30000, OTP_TRIES = 5;
+  const senderFor = (ch) => (ch === 'email' ? mailer : ch === 'phone' ? smsSender : null);
+  const otpAvailable = (ch) => !!senderFor(ch) || !production; // outside production a missing sender prints the code to the server console
+  const otpTarget = (ch, raw) => {
+    if (ch === 'email') { const e = String(raw ?? '').trim().toLowerCase(); return e.length <= 254 && EMAIL.test(e) ? e : null; }
+    if (ch === 'phone') { const t = String(raw ?? '').replace(/[\s\-().]/g, ''); return /^\+[1-9]\d{7,14}$/.test(t) ? t : null; }
+    return null;
+  };
+  const maskOf = (ch, t) => (ch === 'email' ? privacy.maskEmail(t) : privacy.maskPhone(t));
+  const otpKey = (ch, t) => privacy.blind(`otp|${ch}|${t}`);
+  const codeHash = (key, code) => privacy.blind(`code|${key}|${code}`);
+  const newName = (ch, t) => (ch === 'email' ? (t.split('@')[0].replace(/[^\w .-]/g, '').slice(0, 30) || 'Fan') : `Fan ${t.slice(-4)}`);
+  const NO_PASSWORD = '!'; // an account made by code or Google has no password, and this value can never verify as one
+
+  app.get('/api/auth/config', (_req, res) => res.json({ google: googleClientId, email: otpAvailable('email'), phone: otpAvailable('phone') }));
+  app.post('/api/auth/otp/request', async (req, res) => {
+    const ch = req.body?.channel, t = otpTarget(ch, req.body?.target);
+    if (!t) return err(res, 400, 'invalid_target', ch === 'phone' ? 'Enter your number with the country code, like +91 98765 43210' : 'Enter a valid email address');
+    if (!otpAvailable(ch)) return err(res, 503, 'otp_unavailable', 'This sign-in option is not available yet');
+    const key = otpKey(ch, t), now = Date.now(), prev = store.otpGet(key);
+    if (prev && now - prev.sent_at < OTP_COOLDOWN) { const w = Math.ceil((prev.sent_at + OTP_COOLDOWN - now) / 1000); return res.set('retry-after', String(w)) && err(res, 429, 'rate_limited', `Wait ${w}s before asking for another code`); }
+    const wait = window(otpIpHits, `i:${req.ip}`, 20, 600000) || window(otpTargetHits, key, 3, 600000);
+    if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', 'Too many codes requested. Try again later');
+    const code = String(randomInt(0, 1000000)).padStart(6, '0');
+    store.otpSave(key, codeHash(key, code), now + OTP_TTL, now);
+    try {
+      const send = senderFor(ch);
+      if (send) await send({ to: t, code }); else console.log(`[dev only] ${ch} code for ${maskOf(ch, t)}: ${code}`);
+    } catch (e) { store.otpDelete(key); console.error('could not send a sign-in code:', e.message); return err(res, 502, 'send_failed', 'Could not send the code. Try again in a moment'); }
+    res.status(202).json({ sent: true, to: maskOf(ch, t), expiresIn: OTP_TTL / 1000, resendIn: OTP_COOLDOWN / 1000 }); // the same answer whether or not the address has an account
+  });
+  app.post('/api/auth/otp/verify', (req, res) => {
+    const ch = req.body?.channel, t = otpTarget(ch, req.body?.target), code = String(req.body?.code ?? '').trim();
+    if (!t || !/^\d{6}$/.test(code)) return err(res, 400, 'invalid_code', 'Enter the 6-digit code');
+    if (window(otpVerifyHits, `v:${req.ip}`, 40, 600000)) return err(res, 429, 'rate_limited', 'Too many attempts. Try again later');
+    const key = otpKey(ch, t), row = store.otpGet(key), wrong = () => err(res, 401, 'invalid_code', 'That code is wrong or has expired');
+    if (!row) return wrong();
+    if (row.expires < Date.now()) { store.otpDelete(key); return wrong(); }
+    const want = Buffer.from(row.code_hash), got = Buffer.from(codeHash(key, code));
+    if (want.length !== got.length || !timingSafeEqual(want, got)) { if (store.otpBump(key) >= OTP_TRIES) store.otpDelete(key); return wrong(); }
+    store.otpDelete(key); // a code works once
+    const user = (ch === 'email' ? store.userByEmail(t) : store.userByPhone(t)) ?? store.createUser({ email: ch === 'email' ? t : null, phone: ch === 'phone' ? t : null, name: newName(ch, t), passHash: NO_PASSWORD });
+    res.json(session(user));
+  });
+  app.post('/api/auth/google', async (req, res) => {
+    if (!verifyGoogle) return err(res, 503, 'google_unavailable', 'Google sign-in is not available yet');
+    const cred = String(req.body?.credential ?? ''); if (!cred || cred.length > 4096) return err(res, 400, 'invalid_credential', 'Missing Google credential');
+    if (window(authHits, `g:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
+    let info; try { info = await verifyGoogle(cred); } catch { return err(res, 401, 'google_rejected', 'Google sign-in could not be verified'); }
+    const email = String(info?.email ?? '').trim().toLowerCase();
+    if (!EMAIL.test(email) || !info.emailVerified) return err(res, 401, 'google_rejected', 'Google sign-in could not be verified');
+    const name = String(info.name ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 50) || newName('email', email);
+    res.json(session(store.userByEmail(email) ?? store.createUser({ email, name, passHash: NO_PASSWORD })));
+  });
+
   app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id) }));
   app.patch('/api/me', auth.required, (req, res) => {
     const name = req.body?.name === undefined ? req.user.name : String(req.body.name).trim();
     if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
     const phone = req.body?.phone === undefined ? { ok: true, value: req.user.phone } : cleanPhone(req.body.phone);
     if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
+    const owner = phone.value && store.userByPhone(phone.value); if (owner && owner.id !== req.user.id) return err(res, 409, 'phone_taken', 'That phone number is already in use');
     res.json({ user: publicUser(store.updateUser(req.user.id, { name, phone: phone.value })), stats: store.userStats(req.user.id) });
   });
 

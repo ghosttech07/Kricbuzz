@@ -6,7 +6,10 @@ const PAST_TABS = ['scorecard', 'commentary', 'overview', 'squads'];
 const EVENT_TABS = ['overview', 'squads', 'tickets'];
 const TAB_NAME = { squads: 'Squads', tickets: 'Tickets', overview: 'Overview', live: 'Live', scorecard: 'Scorecard', commentary: 'Commentary', predict: 'Predict', leaderboard: 'Leaderboard', chat: 'Chat', ask: 'Ask' };
 const $ = (s) => document.querySelector(s);
-const S = { m: null, inn: [], lastSeq: 0, token: localStorage.getItem('kb_token'), user: JSON.parse(localStorage.getItem('kb_user') || 'null'),
+/* The browser keeps only what it needs to show who is signed in. Email and phone stay in memory, fetched when the account page opens. */
+function slimUser(u) { return u ? { id: u.id, name: u.name, role: u.role, createdAt: u.createdAt } : null; }
+{ const old = localStorage.getItem('kb_user'); if (old && old.includes('"email"')) localStorage.setItem('kb_user', JSON.stringify(slimUser(JSON.parse(old)))); }
+const S = { m: null, inn: [], lastSeq: 0, token: localStorage.getItem('kb_token'), user: slimUser(JSON.parse(localStorage.getItem('kb_user') || 'null')),
   route: { name: 'home' }, tab: 'live', nav: 0, filter: 'all', results: null, resErr: false, past: null, acct: null, editing: false,
   chat: [], board: null, preds: [], summary: null, pick: null,
   alerts: localStorage.getItem('kb_alerts') === '1', loading: true, loadErr: null, fresh: 0, conn: 'wait' };
@@ -714,27 +717,27 @@ async function accountView() {
   if (!S.user) {
     const perk = (t) => h('li', {}, h('i', {}, '✓'), h('span', {}, t));
     return v.replaceChildren(h('div', { class: 'acc' }, h('section', { class: 'card' }, h('div', { class: 'card-b' },
-      h('h1', { style: 'margin:0;font-size:20px' }, 'Your Krikbuzz account'), h('p', { class: 'p-lead', style: 'margin:4px 0 0' }, 'Create a free account or sign in to:'),
+      h('h1', { style: 'margin:0;font-size:20px' }, 'Your Krikbuzz account'), h('p', { class: 'p-lead', style: 'margin:4px 0 0' }, 'Sign in with Google, your email or your phone, to:'),
       h('ul', { class: 'perks' }, perk('Predict the next over and earn points'), perk('Climb the match leaderboard'), perk('Chat with other fans live')),
-      h('div', { class: 'acc-actions', style: 'padding:0' }, h('button', { class: 'btn primary', onclick: () => openAuth('login') }, 'Sign in'), h('button', { class: 'btn', onclick: () => openAuth('signup') }, 'Create account')))), settingsCard()));
+      h('div', { class: 'acc-actions', style: 'padding:0' }, h('button', { class: 'btn primary', onclick: () => openAuth() }, 'Sign in')))), settingsCard()));
   }
   if (!S.tickets) { try { S.tickets = (await api('/me/tickets')).tickets; } catch { S.tickets = []; } }
   const draw = () => {
     const u = S.acct?.user ?? S.user, st = S.acct?.stats;
-    const rows = h('dl', { class: 'rows' }, [['Name', u.name], ['Email', u.email], ['Mobile', u.phone || 'Not added'], ['Member since', u.createdAt ? since(u.createdAt) : '—']].map(([k, val]) => h('div', { class: 'row' }, h('dt', {}, k), h('dd', {}, val))));
+    const rows = h('dl', { class: 'rows' }, [['Name', u.name], ['Email', u.email ? maskEmail(u.email) : S.acct ? 'Not added' : '…'], ['Mobile', u.phone ? maskPhone(u.phone) : S.acct ? 'Not added' : '…'], ['Member since', u.createdAt ? since(u.createdAt) : '—']].map(([k, val]) => h('div', { class: 'row' }, h('dt', {}, k), h('dd', {}, val))));
     const form = () => {
       const name = h('input', { id: 'eName', value: u.name, maxlength: '50', autocomplete: 'name' }), phone = h('input', { id: 'ePhone', value: u.phone || '', type: 'tel', inputmode: 'tel', maxlength: '20', autocomplete: 'tel', placeholder: '+91 98765 43210' });
       const err = h('p', { class: 'error', role: 'alert', hidden: true });
       return h('form', { class: 'acc-form', onsubmit: async (e) => {
         e.preventDefault(); err.hidden = true;
-        try { const r = await api('/me', { method: 'PATCH', body: { name: name.value, phone: phone.value } }); S.acct = r; S.user = r.user; localStorage.setItem('kb_user', JSON.stringify(r.user)); S.editing = false; paintAuth(); toast('Profile updated'); draw(); }
+        try { const r = await api('/me', { method: 'PATCH', body: { name: name.value, phone: phone.value } }); S.acct = r; S.user = slimUser(r.user); localStorage.setItem('kb_user', JSON.stringify(S.user)); S.editing = false; paintAuth(); toast('Profile updated'); draw(); }
         catch (x) { err.textContent = x.message; err.hidden = false; }
       } }, h('label', {}, 'Name', name), h('label', {}, 'Mobile number (optional)', phone), err,
         h('div', { class: 'dlg-actions' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'), h('button', { class: 'btn quiet', type: 'button', onclick: () => { S.editing = false; draw(); } }, 'Cancel')));
     };
     if (tok !== S.nav) return;
     v.replaceChildren(h('div', { class: 'acc' },
-      h('section', { class: 'card' }, h('div', { class: 'acc-head' }, h('span', { class: 'acc-av', 'aria-hidden': 'true' }, initial(u.name)), h('div', { style: 'min-width:0' }, h('h1', { class: 'acc-name', style: 'margin:0' }, u.name), h('div', { class: 'acc-mail' }, u.email), h('span', { class: 'pillrole' }, u.role === 'admin' ? 'Admin' : 'Fan')))),
+      h('section', { class: 'card' }, h('div', { class: 'acc-head' }, h('span', { class: 'acc-av', 'aria-hidden': 'true' }, initial(u.name)), h('div', { style: 'min-width:0' }, h('h1', { class: 'acc-name', style: 'margin:0' }, u.name), h('div', { class: 'acc-mail' }, u.email ? maskEmail(u.email) : u.phone ? maskPhone(u.phone) : ''), h('span', { class: 'pillrole' }, u.role === 'admin' ? 'Admin' : 'Fan')))),
       h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('span', {}, 'Your details'), S.editing ? null : h('button', { class: 'link', onclick: () => { S.editing = true; draw(); $('#eName')?.focus(); } }, 'Edit')), S.editing ? form() : rows),
       h('section', { class: 'card' }, h('div', { class: 'card-h' }, 'Your prediction record'), st ? h('div', { class: 'stats' }, [['Predictions', st.predictions], ['Points', st.points], ['Exact', st.exact]].map(([k, n]) => h('div', { class: 'stat' }, h('b', {}, n), h('span', {}, k)))) : h('div', { class: 'skeleton', style: 'margin:12px' })),
       h('section', { class: 'card' }, h('div', { class: 'card-h' }, 'Your tickets'), S.tickets.length ? S.tickets.map((t) => h('div', { class: 'tk-item' }, h('div', {}, h('b', {}, t.teams.join(' v ')), h('div', { class: 'p-lead', style: 'margin:2px 0 0' }, `${t.venue.name}, ${t.venue.city}`), h('div', { class: 'p-lead', style: 'margin:2px 0 0' }, `${t.qty} × ${t.standName} · ${money(t.total)}`)), h('span', { class: 'tk-code' }, t.ref))) : h('div', { class: 'empty' }, 'No tickets yet. Open an upcoming match and choose Overview & tickets.')),
@@ -747,30 +750,75 @@ async function accountView() {
 
 const replayWelcome = () => { localStorage.removeItem('kb_welcome'); sessionStorage.removeItem('kb_boot'); location.reload(); };
 
-/* ---------- auth ---------- */
-let mode = 'login';
-function openAuth(m = 'login') { setMode(m === 'signup' ? 'signup' : 'login'); $('#authErr').hidden = true; $('#authDlg').showModal(); $('#aEmail').focus(); }
-function setMode(m) {
-  mode = m; $('#authTitle').textContent = m === 'login' ? 'Sign in' : 'Create account'; $('#authGo').textContent = m === 'login' ? 'Sign in' : 'Sign up';
-  $('#authSwap').textContent = m === 'login' ? 'Create account' : 'I have an account'; $('#nameRow').hidden = m === 'login'; $('#phoneRow').hidden = m === 'login';
-  $('#aPass').autocomplete = m === 'login' ? 'current-password' : 'new-password';
+/* ---------- sign in: Google, a code by email, or a code by phone ---------- */
+const maskEmail = (e) => (e ? `${e.split('@')[0].slice(0, 1)}***@${e.split('@')[1]}` : '');
+const maskPhone = (p) => (p ? (p.length <= 6 ? '••••' : `${p.slice(0, 3)}${'•'.repeat(p.length - 5)}${p.slice(-2)}`) : '');
+function openAuth() { const here = location.hash || '#/'; if (!here.startsWith('#/signin')) sessionStorage.setItem('kb_next', here); location.hash = '#/signin'; }
+function finishSignIn(r) {
+  S.token = r.token; S.user = slimUser(r.user); S.acct = null; localStorage.setItem('kb_token', r.token); localStorage.setItem('kb_user', JSON.stringify(S.user));
+  paintAuth(); toast(`Welcome, ${r.user.name}`); loadPreds();
+  const next = sessionStorage.getItem('kb_next') || '#/'; sessionStorage.removeItem('kb_next'); location.hash = next.startsWith('#/signin') ? '#/' : next; route(true);
 }
-$('#authSwap').onclick = () => setMode(mode === 'login' ? 'signup' : 'login');
-$('#authClose').onclick = () => $('#authDlg').close();
-$('#authForm').addEventListener('submit', async (e) => {
-  e.preventDefault(); const err = $('#authErr'); err.hidden = true;
-  try {
-    const body = { email: $('#aEmail').value, password: $('#aPass').value };
-    if (mode === 'signup') { body.name = $('#aName').value; if ($('#aPhone').value.trim()) body.phone = $('#aPhone').value; }
-    const r = await api(`/auth/${mode}`, { method: 'POST', body });
-    S.token = r.token; S.user = r.user; S.acct = null; localStorage.setItem('kb_token', r.token); localStorage.setItem('kb_user', JSON.stringify(r.user));
-    $('#authDlg').close(); $('#authForm').reset(); paintAuth(); toast(`Welcome, ${r.user.name}`); loadPreds(); route(true);
-  } catch (x) { err.textContent = x.message; err.hidden = false; }
-});
+let gsiLoad;
+const loadGoogle = () => (gsiLoad ??= new Promise((ok, no) => { const sc = h('script', { src: 'https://accounts.google.com/gsi/client', async: true, onload: ok, onerror: () => { gsiLoad = null; no(new Error('Google did not load')); } }); document.head.append(sc); }));
+async function signInView() {
+  if (S.user) { location.hash = '#/account'; return; }
+  const v = $('#view'), tok = S.nav; let cfg = { google: null, email: false, phone: false };
+  try { cfg = await api('/auth/config'); } catch {}
+  if (tok !== S.nav) return;
+  let step = 'choose', ch = null, to = '', timer = 0;
+  const box = h('section', { class: 'card signin-card' });
+  const say = h('p', { class: 'error', role: 'alert', hidden: true });
+  const fail = (m) => { say.textContent = m; say.hidden = false; };
+  const draw = () => { clearInterval(timer); say.hidden = true; box.replaceChildren(...({ choose, target: targetStep, code: codeStep })[step]()); const f = box.querySelector('input'); if (f) f.focus(); };
+  const choice = (label, sub, ico, on, ok) => h('button', { class: 'signin-opt', type: 'button', disabled: !ok, onclick: on }, h('span', { class: 'signin-ico' }, ico), h('span', {}, h('b', {}, label), h('small', {}, ok ? sub : 'Not available yet')), ok ? h('span', { class: 'chev', 'aria-hidden': 'true' }, '›') : null);
+  const svgIcon = (id) => { const e = h('span'); e.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`; return e.firstChild; };
+  function choose() {
+    const g = h('div', { class: 'gslot' });
+    const googleBtn = cfg.google ? g : choice('Continue with Google', 'Use your Google account', h('b', { class: 'g-mark' }, 'G'), () => {}, false);
+    if (cfg.google) loadGoogle().then(() => {
+      window.google.accounts.id.initialize({ client_id: cfg.google, callback: async ({ credential }) => { try { finishSignIn(await api('/auth/google', { method: 'POST', body: { credential } })); } catch (e) { fail(e.message); } } });
+      window.google.accounts.id.renderButton(g, { theme: 'filled_black', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(340, box.clientWidth - 40 || 320) });
+    }).catch(() => { g.replaceChildren(h('p', { class: 'fine' }, 'Google sign-in could not load. Check your connection.')); });
+    return [h('h1', {}, 'Sign in'), h('p', { class: 'p-lead' }, 'Pick whichever is easiest. There is no password to remember.'), googleBtn,
+      choice('Continue with email', 'We email you a 6-digit code', svgIcon('i-mail'), () => { ch = 'email'; step = 'target'; draw(); }, cfg.email),
+      choice('Continue with phone', 'We text you a 6-digit code', svgIcon('i-phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone), say, privacyNote()];
+  }
+  const privacyNote = () => h('p', { class: 'fine signin-note' }, 'Your email and number are used only to sign you in. They are stored encrypted and are never shown to other fans.');
+  const back = (txt, on) => h('button', { class: 'btn quiet', type: 'button', onclick: on }, txt);
+  function targetStep() {
+    const email = ch === 'email', input = h('input', { id: 'sTarget', name: email ? 'email' : 'tel', type: email ? 'email' : 'tel', inputmode: email ? 'email' : 'tel', autocomplete: email ? 'email' : 'tel', maxlength: '60', required: true, placeholder: email ? 'you@gmail.com' : '+91 98765 43210', value: email ? '' : '+91 ' });
+    const go = h('button', { class: 'btn primary block', type: 'submit' }, 'Send code');
+    return [h('h1', {}, email ? 'Your email' : 'Your phone number'), h('p', { class: 'p-lead' }, email ? 'We will send a 6-digit code to this address.' : 'Include the country code. We will text you a 6-digit code.'),
+      h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => {
+        e.preventDefault(); say.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+        try { const r = await api('/auth/otp/request', { method: 'POST', body: { channel: ch, target: input.value } }); to = { masked: r.to, target: input.value, resendIn: r.resendIn }; step = 'code'; draw(); }
+        catch (x) { fail(x.message); go.disabled = false; go.textContent = 'Send code'; }
+      } }, h('label', { for: 'sTarget' }, email ? 'Email address' : 'Mobile number'), input, say, go), back('‹ Other ways to sign in', () => { step = 'choose'; draw(); }), privacyNote()];
+  }
+  function codeStep() {
+    const input = h('input', { id: 'sCode', class: 'code-in', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: '6', 'aria-label': '6-digit code', placeholder: '••••••' });
+    const go = h('button', { class: 'btn primary block', type: 'submit' }, 'Verify and sign in'), again = h('button', { class: 'btn quiet', type: 'button', disabled: true }, '');
+    let left = to.resendIn; const tick = () => { again.disabled = left > 0; again.textContent = left > 0 ? `Send a new code in ${left}s` : 'Send a new code'; left = Math.max(0, left - 1); };
+    tick(); timer = setInterval(tick, 1000);
+    const verify = async () => {
+      if (!/^\d{6}$/.test(input.value)) return fail('Enter the 6-digit code');
+      say.hidden = true; go.disabled = true; go.textContent = 'Checking…';
+      try { finishSignIn(await api('/auth/otp/verify', { method: 'POST', body: { channel: ch, target: to.target, code: input.value } })); }
+      catch (x) { fail(x.message); go.disabled = false; go.textContent = 'Verify and sign in'; input.select(); }
+    };
+    input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); if (input.value.length === 6) verify(); });
+    again.onclick = async () => { again.disabled = true; try { const r = await api('/auth/otp/request', { method: 'POST', body: { channel: ch, target: to.target } }); left = r.resendIn; toast('A new code is on its way'); } catch (x) { fail(x.message); } };
+    return [h('h1', {}, 'Enter your code'), h('p', { class: 'p-lead' }, `We sent a 6-digit code to ${to.masked}. It works for 5 minutes.`),
+      h('form', { class: 'signin-form', novalidate: true, onsubmit: (e) => { e.preventDefault(); verify(); } }, input, say, go), again,
+      back(`‹ Use a different ${ch === 'email' ? 'email' : 'number'}`, () => { step = 'target'; draw(); })];
+  }
+  v.replaceChildren(h('div', { class: 'signin' }, box)); draw();
+}
 function paintAuth() {
   const a = $('#acct'); a.replaceChildren(); a.className = 'acct'; a.onclick = null;
   if (S.user) { a.setAttribute('aria-label', `Account: ${S.user.name}`); a.href = '#/account'; a.append(h('span', { class: 'av-sm' }, initial(S.user.name))); }
-  else { a.setAttribute('aria-label', 'Sign in'); a.href = '#/account'; a.classList.add('signin'); a.append('Sign in'); a.onclick = (e) => { e.preventDefault(); openAuth('login'); }; }
+  else { a.setAttribute('aria-label', 'Sign in'); a.href = '#/account'; a.classList.add('signin'); a.append('Sign in'); a.onclick = (e) => { e.preventDefault(); openAuth(); }; }
 }
 function signOut() { S.token = S.user = S.acct = S.tickets = null; S.preds = []; S.editing = false; localStorage.removeItem('kb_token'); localStorage.removeItem('kb_user'); paintAuth(); toast('Signed out'); if (S.route.name === 'account') accountView(); else route(true); }
 
@@ -782,7 +830,7 @@ $('#alerts').onclick = async () => {
 };
 const recent = (b) => !b.ts || Date.now() - b.ts < 60000; // balls replayed after a reconnect are not news
 async function alertUser(title, body, tag) {
-  toast(body ? `${title} ${body}` : title);
+  // no on-screen pop-up: match events show in the feed. Only a system notification, if the bell is on
   if (!S.alerts || !('Notification' in window) || Notification.permission !== 'granted') return;
   const o = { body, tag };
   try { (await navigator.serviceWorker?.ready)?.showNotification(title, o); } catch { new Notification(title, o); }
@@ -833,17 +881,18 @@ function parseRoute() {
   if (a === 'stats') return { name: 'stats', sub: ['table', 'players', 'teams'].includes(b) ? b : 'table' };
   if (a === 'team' && b) return { name: 'team', slug: b };
   if (a === 'player' && b) { let n = b; try { n = decodeURIComponent(b); } catch {} return { name: 'player', who: n }; }
+  if (a === 'signin') return { name: 'signin' };
   if (['news', 'tickets', 'ask', 'play', 'account'].includes(a)) return { name: a };
   return { name: 'home' };
 }
 function route(keepScroll = false) {
   S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', stats: ' · Stats', team: ' · Team', player: ' · Player' };
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', stats: ' · Stats', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
-  const top = ['home', 'news', 'tickets', 'ask', 'play'].includes(r.name), navOf = { home: 'home', stats: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'tickets', news: 'news', tickets: 'tickets', ask: 'ask', play: 'play' }[r.name];
+  const top = ['home', 'news', 'tickets', 'ask', 'play'].includes(r.name), navOf = { signin: '', home: 'home', stats: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'tickets', news: 'news', tickets: 'tickets', ask: 'ask', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player'].includes(r.name);
-  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'stats') statsView(r.sub); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else accountView();
+  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'stats') statsView(r.sub); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 }
 $('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };

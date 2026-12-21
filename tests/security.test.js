@@ -34,7 +34,7 @@ test('HSTS is sent only when the request came in over https', async () => {
 test('production refuses to start with the published default admin password', async () => {
   await assert.rejects(createApp({ dbPath: ':memory:', autosim: false, production: true, secret: 's' }), /ADMIN_PASSWORD/);
   await assert.rejects(createApp({ dbPath: ':memory:', autosim: false, production: true, secret: 's', adminPassword: 'short' }), /ADMIN_PASSWORD/);
-  const ok = await createApp({ dbPath: ':memory:', autosim: false, production: true, secret: 's', adminPassword: 'Str0ng-Enough-Passphrase' });
+  const ok = await createApp({ dbPath: ':memory:', autosim: false, production: true, secret: 's', dataKey: 'k'.repeat(32), adminPassword: 'Str0ng-Enough-Passphrase' });
   await ok.close();
 });
 test('a malformed or oversized JSON body is a clean 4xx, not a crash', async () => {
@@ -68,8 +68,22 @@ test('unknown and known emails are answered with the same message', async () => 
   const b = await (await post('/api/auth/login', { email: 'other@example.com', password: 'not-the-password' }, { 'x-forwarded-for': '198.51.100.2' })).json();
   assert.deepEqual(a, b);
 });
+test('production needs a data key so customers\' details can be protected', async () => {
+  const keep = process.env.DATA_KEY; delete process.env.DATA_KEY;
+  try { await assert.rejects(createApp({ dbPath: ':memory:', autosim: false, production: true, secret: 's', adminPassword: 'Str0ng-Enough-Passphrase' }), /DATA_KEY/); }
+  finally { if (keep !== undefined) process.env.DATA_KEY = keep; }
+});
 test('production needs a token secret from the environment', async () => {
   const keep = process.env.TOKEN_SECRET; delete process.env.TOKEN_SECRET;
   try { await assert.rejects(createApp({ dbPath: ':memory:', autosim: false, production: true, adminPassword: 'Str0ng-Enough-Passphrase' }), /TOKEN_SECRET/); }
   finally { if (keep !== undefined) process.env.TOKEN_SECRET = keep; }
+});
+
+test('google\'s sign-in script is allowed only when a client ID is configured, and nothing else is loosened', async () => {
+  const plain = (await fetch(base + '/')).headers.get('content-security-policy');
+  assert.ok(!plain.includes('accounts.google.com'));
+  const g = await createApp({ dbPath: ':memory:', autosim: false, secret: 's', googleClientId: 'cid' }); await g.listen(0);
+  const csp = (await fetch(`http://127.0.0.1:${g.server.address().port}/`)).headers.get('content-security-policy'); await g.close();
+  assert.match(csp, /script-src 'self' https:\/\/accounts\.google\.com\/gsi\/client(;|$)/); assert.match(csp, /frame-src https:\/\/accounts\.google\.com\/gsi\//);
+  assert.ok(!/script-src[^;]*unsafe/.test(csp)); assert.match(csp, /frame-ancestors 'none'/);
 });

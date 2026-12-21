@@ -1,8 +1,10 @@
+import { makePrivacy } from './privacy.js';
 import { DatabaseSync } from 'node:sqlite';
 import { bucketOf, pointsFor, newInnings } from './game.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pass_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'fan', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS otps(key TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS balls(
   match_id TEXT NOT NULL, seq INTEGER NOT NULL, innings INTEGER NOT NULL, over INTEGER NOT NULL, ball INTEGER NOT NULL,
@@ -36,7 +38,10 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;');
     this.db.exec(SCHEMA);
-    if (!this.db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'phone')) this.db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
+    const have = new Set(this.db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+    for (const c of ['phone', 'email_enc', 'phone_enc', 'phone_hash']) if (!have.has(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} TEXT`);
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash)');
+    this.privacy = makePrivacy('krikbuzz-unconfigured-store'); // only until the app calls usePrivacy() with the real key
     this.cache = new Map();
     // Matches used to be one fixed pair of teams. Old balls would not match the fixture schedule, so start match data fresh once. Users are kept.
     if (this.getMeta('schedule') !== 'v2') {
@@ -55,13 +60,44 @@ export class Store {
   setMeta(k, v) { this.q('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v)); }
 
   /* users */
-  createUser({ email, name, passHash, role = 'fan', phone = null }) {
-    const r = this.q('INSERT INTO users(email,name,pass_hash,role,phone,created_at) VALUES(?,?,?,?,?,?)').run(email, name, passHash, role, phone, Date.now());
+  /** Switches on protection of personal data with the real key, checks it matches this database, and seals any old plaintext rows. */
+  usePrivacy(p) {
+    const check = this.getMeta('privacy_check');
+    if (check) { let ok = false; try { ok = p.open(check) === 'ok'; } catch {} if (!ok) throw new Error('DATA_KEY does not match this database, so the stored personal data cannot be read'); }
+    this.privacy = p;
+    if (!check) this.setMeta('privacy_check', p.seal('ok'));
+    this.tx(() => {
+      const taken = new Set(this.q('SELECT phone_hash FROM users WHERE phone_hash IS NOT NULL').all().map((r) => r.phone_hash));
+      for (const r of this.q('SELECT id,email,phone FROM users WHERE email_enc IS NULL ORDER BY id').all()) {
+        const e = String(r.email).toLowerCase(), ph = r.phone ? String(r.phone).replace(/[\s\-().]/g, '') : null, hash = ph ? p.blind(ph) : null;
+        const keep = hash && !taken.has(hash); if (keep) taken.add(hash); // one number belongs to one account: later duplicates lose it rather than blocking startup
+        this.q('UPDATE users SET email=?, email_enc=?, phone=NULL, phone_enc=?, phone_hash=? WHERE id=?').run(p.blind(e), p.seal(e), keep ? p.seal(ph) : null, keep ? hash : null, r.id);
+      }
+    });
+  }
+  /* users: the email and phone columns hold only sealed or blinded values, never the readable ones */
+  _user(r, withHash = false) {
+    if (!r) return null;
+    const un = (v) => { if (!v) return null; const t = this.privacy.open(v); return t === '' ? null : t; };
+    return { id: r.id, email: un(r.email_enc), name: r.name, role: r.role, phone: un(r.phone_enc), createdAt: r.created_at, created_at: r.created_at, ...(withHash ? { pass_hash: r.pass_hash } : {}) };
+  }
+  createUser({ email = null, name, passHash, role = 'fan', phone = null }) {
+    const e = email ? String(email).toLowerCase() : null, p = this.privacy;
+    if (!e && !phone) throw new Error('An email or a phone number is required');
+    const r = this.q('INSERT INTO users(email,name,pass_hash,role,phone,email_enc,phone_enc,phone_hash,created_at) VALUES(?,?,?,?,NULL,?,?,?,?)')
+      .run(p.blind(e ?? `tel:${phone}`), name, passHash, role, p.seal(e ?? ''), phone ? p.seal(phone) : null, phone ? p.blind(phone) : null, Date.now());
     return this.userById(Number(r.lastInsertRowid));
   }
-  userByEmail(email) { return this.q('SELECT * FROM users WHERE email=?').get(email) ?? null; }
-  userById(id) { return this.q('SELECT id,email,name,role,phone,created_at createdAt FROM users WHERE id=?').get(id) ?? null; }
-  updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone=? WHERE id=?').run(name, phone, id); return this.userById(id); }
+  userByEmail(email) { return this._user(this.q('SELECT * FROM users WHERE email=?').get(this.privacy.blind(String(email).toLowerCase())), true); }
+  userByPhone(phone) { return this._user(this.q('SELECT * FROM users WHERE phone_hash=?').get(this.privacy.blind(phone))); }
+  userById(id) { return this._user(this.q('SELECT * FROM users WHERE id=?').get(id)); }
+  updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone_enc=?, phone_hash=? WHERE id=?').run(name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); return this.userById(id); }
+  /* one-time codes: only a keyed hash of the code is kept, and rows are removed once used or expired */
+  otpGet(key) { return this.q('SELECT * FROM otps WHERE key=?').get(key) ?? null; }
+  otpSave(key, codeHash, expires, now) { this.q('INSERT INTO otps(key,code_hash,expires,attempts,sent_at) VALUES(?,?,?,0,?) ON CONFLICT(key) DO UPDATE SET code_hash=excluded.code_hash, expires=excluded.expires, attempts=0, sent_at=excluded.sent_at').run(key, codeHash, expires, now); }
+  otpBump(key) { return this.q('UPDATE otps SET attempts=attempts+1 WHERE key=? RETURNING attempts').get(key)?.attempts ?? 0; }
+  otpDelete(key) { this.q('DELETE FROM otps WHERE key=?').run(key); }
+  otpPurge(now) { this.q('DELETE FROM otps WHERE expires<?').run(now); }
   userStats(id) {
     const r = this.q('SELECT COUNT(*) predictions, COALESCE(SUM(CASE WHEN scored=1 THEN points END),0) points, COALESCE(SUM(CASE WHEN scored=1 AND points=10 THEN 1 END),0) exact FROM predictions WHERE user_id=?').get(id);
     return { predictions: Number(r.predictions), points: Number(r.points), exact: Number(r.exact) };

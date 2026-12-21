@@ -17,6 +17,10 @@ Node >= 24 (uses built-in `node:sqlite`). No build step.
 | `TICK_MS` / `OVERS_PER_INNINGS` | 2500 / 5 | simulator pace, innings length |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.live` / `Admin@12345` | seeded admin. With `NODE_ENV=production` the app refuses to start unless `ADMIN_PASSWORD` is set to something unique of 12+ characters |
 | `TOKEN_SECRET` | random, persisted in DB | required when `NODE_ENV=production` |
+| `DATA_KEY` | derived from the token secret | encrypts customers' email and phone in the database. **Required in production, and never change it once people have signed up**, or their details can no longer be read |
+| `GOOGLE_CLIENT_ID` | off | turns on "Continue with Google" (Google Cloud Console, OAuth client, Web, add your site as an authorised origin) |
+| `RESEND_API_KEY` + `MAIL_FROM` | off | sends email sign-in codes. Without them the email option is hidden in production (locally the code prints to the server console) |
+| `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM` | off | sends phone sign-in codes by SMS, same rule |
 | `TRUST_PROXY` | `0` (`1` in production) | how many reverse proxies sit in front; client IPs for rate limits come from `X-Forwarded-For` only if this is above 0 |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
