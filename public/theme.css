@@ -195,3 +195,11 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .match .status-line{margin:12px 0 0;padding:12px 0 0;font-size:15px;line-height:1.35;letter-spacing:0}
 .match .toss-line{display:flex;align-items:center;gap:8px;margin:6px 0 0;padding:0;border:0;border-radius:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;font-size:13px;line-height:1.4;font-weight:500;color:var(--muted)}
 .match .toss-line::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--gold);opacity:.8}
+
+/* how-it-works: one slim row, closed by default, so the live match leads */
+details.howto{margin-bottom:12px}
+details.howto>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:0 16px;font-size:14px;font-weight:600;cursor:pointer;border:0}
+details.howto>summary::-webkit-details-marker{display:none}
+details.howto>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .15s}
+details.howto[open]>summary::after{transform:rotate(-135deg)}
+details.howto[open]>summary{border-bottom:1px solid var(--line)}

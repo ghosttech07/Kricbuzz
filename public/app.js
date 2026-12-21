@@ -65,12 +65,12 @@ const foot = (items) => h('div', { class: 'mfoot' }, items.map(([t, href]) => h(
 function howtoCard() {
   if (!S.howto) return null;
   const step = (n, b, t) => h('div', { class: 'step' }, h('i', {}, n), h('div', {}, h('b', {}, b), h('span', {}, t)));
-  return h('section', { class: 'card howto' }, h('div', { class: 'card-h' }, 'How Krikbuzz Live works'), h('div', { class: 'card-b' },
+  return h('details', { class: 'card howto' }, h('summary', { class: 'card-h' }, 'New here? How Krikbuzz Live works'), h('div', { class: 'card-b' },
     step('1', 'Pick a match', 'Live matches and results are listed below. Tap one to open it.'),
     step('2', 'Follow it ball by ball', 'Score, scorecard and commentary update the moment a ball is bowled.'),
     step('3', 'Predict the next over', 'Pick how many runs it will score. The right bucket earns 10 points.'),
     step('4', 'Chat and ask', 'Talk with other fans, or ask the match who is top scorer.')),
-  h('div', { class: 'howto-actions' }, h('button', { class: 'btn primary', onclick: () => { S.howto = false; localStorage.setItem('kb_howto', '1'); renderHomeBody(); } }, 'Got it')));
+  h('div', { class: 'howto-actions' }, h('button', { class: 'btn primary', onclick: () => { S.howto = false; localStorage.setItem('kb_howto', '1'); homeView(); } }, 'Got it, hide this')));
 }
 const secHead = (t, note) => h('h2', { class: 'sec-h' }, t, note ? h('small', {}, note) : null);
 
