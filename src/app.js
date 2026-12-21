@@ -7,7 +7,7 @@ import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
-import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText } from './game.js';
+import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, STANDS, standSeats } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -55,7 +55,7 @@ export async function createApp(o = {}) {
     if (no !== null && store.overStarted(id, st.innings, no)) no = no + 1 < oversLimit ? no + 1 : null;
     const balls = store.ballsOfInnings(id, st.innings);
     const fx = fixtureOf(Math.ceil(st.innings / 2));
-    return { ...m, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
+    return { ...m, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), venue: fixtureOf(Math.ceil(st.innings / 2)).venue, toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
       score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
   };
@@ -104,10 +104,36 @@ export async function createApp(o = {}) {
     for (let no = Math.floor((cur - 1) / 2); no >= 1 && results.length < 20; no--) {
       const a = by.get(no * 2 - 1), b = by.get(no * 2); if (!a || !b) continue;
       const result = b.runs > a.runs ? `${b.team} won by ${n(10 - b.wickets, 'wicket')}` : a.runs > b.runs ? `${a.team} won by ${n(a.runs - b.runs, 'run')}` : 'Match tied';
-      results.push({ matchNo: no, competition: fixtureOf(no).competition, toss: withText(store.getToss(req.params.id, no)), teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
+      results.push({ matchNo: no, competition: fixtureOf(no).competition, venue: fixtureOf(no).venue, toss: withText(store.getToss(req.params.id, no)), teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
     }
     res.json({ results });
   });
+  /* overview and demo tickets for any match: live, upcoming or finished. No payment is taken; a ticket is a booking reference. */
+  const curNo = (id) => Math.ceil(store.getState(id).innings / 2);
+  const event = (id, no) => {
+    const cur = curNo(id), f = fixtureOf(no);
+    return { matchNo: no, competition: f.competition, status: no < cur ? 'completed' : no === cur ? 'live' : 'upcoming', venue: f.venue,
+      teams: f.teams.map((t) => ({ name: t.name, short: t.short, logo: t.logo })), toss: withText(store.getToss(id, no)), currency: '$',
+      stands: STANDS.map((s) => ({ id: s.id, name: s.name, price: s.price, available: Math.max(0, standSeats(f.venue, s) - store.seatsSold(id, no, s.id)) })) };
+  };
+  const withEvent = (req, res, next) => {
+    const no = Number(req.params.no);
+    if (!Number.isInteger(no) || no < 1 || no > curNo(req.params.id) + 20) return res.status(404).json({ error: 'not_found' });
+    req.matchNo = no; next();
+  };
+  app.get('/api/matches/:id/events/:no', withMatch, withEvent, (req, res) => res.json(event(req.params.id, req.matchNo)));
+  app.post('/api/matches/:id/events/:no/tickets', withMatch, withEvent, auth.required, (req, res) => {
+    const { stand, qty } = req.body ?? {}, st = STANDS.find((s) => s.id === stand);
+    if (!st) return res.status(400).json({ error: 'invalid_stand' });
+    if (!Number.isInteger(qty) || qty < 1 || qty > 6) return res.status(400).json({ error: 'invalid_quantity', message: 'Choose 1 to 6 tickets' });
+    const ev = event(req.params.id, req.matchNo);
+    if (ev.status === 'completed') return res.status(409).json({ error: 'match_finished', message: 'This match has finished' });
+    const ref = 'KB-' + [...randomBytes(8)].map((b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+    const t = store.bookTickets({ userId: req.user.id, id: req.params.id, matchNo: req.matchNo, stand: st.id, qty, price: st.price, seats: standSeats(ev.venue, st), ref });
+    if (!t) return res.status(409).json({ error: 'not_enough_seats', message: 'Not enough seats left in that stand' });
+    res.status(201).json({ ticket: { ...t, standName: st.name, venue: ev.venue, teams: ev.teams.map((x) => x.name), competition: ev.competition } });
+  });
+  app.get('/api/me/tickets', auth.required, (req, res) => res.json({ tickets: store.myTickets(req.user.id).map((t) => { const f = fixtureOf(t.matchNo); return { ...t, standName: STANDS.find((s) => s.id === t.stand)?.name ?? t.stand, venue: f.venue, teams: f.teams.map((x) => x.name), competition: f.competition }; }) }));
   app.get('/api/matches/:id', withMatch, (req, res) => res.json(view(req.params.id)));
   app.get('/api/matches/:id/balls', withMatch, (req, res) => {
     const since = Number(req.query.since ?? 0);

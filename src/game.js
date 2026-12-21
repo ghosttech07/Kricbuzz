@@ -45,12 +45,26 @@ export const TEAMS = DEFS.map(([name, short, slug, region, emblem, c1, c2]) => {
   return { name, short, slug, logo: `/teams/${slug}.svg`, crest: { emblem, c1, c2 }, players };
 });
 const team = (slug) => TEAMS.find((t) => t.slug === slug);
+/** Fictional grounds, like the squads: nothing here is a real venue, so nothing implies real seats. */
+const VENUES = [
+  ['Marine Drive Stadium', 'Mumbai', 'India', 52000, 'Balanced, true bounce'], ['Gateway Oval', 'Mumbai', 'India', 33000, 'Slow and low, helps spin'],
+  ['Ravi Riverside Ground', 'Lahore', 'Pakistan', 27000, 'Dry, helps spin'], ['Harbourview Cricket Ground', 'Sydney', 'Australia', 48000, 'Even, pace and bounce'],
+  ['Deccan Academy Ground', 'Hyderabad', 'India', 14000, 'Flat, good for batting'], ['Thames Meadow Park', 'London', 'England', 25000, 'Green, helps seam'],
+  ['Lakeside Garden Stadium', 'Bengaluru', 'India', 38000, 'Flat, small boundaries'], ['Kiwi Bay Oval', 'Wellington', 'New Zealand', 31000, 'Windy, helps pace'],
+  ['Maidan Club Ground', 'Mumbai', 'India', 20000, 'Balanced'], ['Swan Valley Arena', 'Perth', 'Australia', 60000, 'Fast and bouncy'],
+].map(([name, city, country, capacity, pitch]) => ({ name, city, country, capacity, pitch }));
+/** Demo ticket stands: price per seat (demo currency) and the share of the ground each one holds. */
+export const STANDS = [
+  { id: 'pavilion', name: 'Pavilion Club', price: 90, share: 0.1 }, { id: 'premium', name: 'Premium Stand', price: 45, share: 0.25 },
+  { id: 'general', name: 'General Stand', price: 18, share: 0.5 }, { id: 'family', name: 'Family Enclosure', price: 12, share: 0.15 },
+];
+export const standSeats = (venue, stand) => Math.floor(venue.capacity * stand.share);
 export const FIXTURES = [
   ['india', 'australia', 'International T20'], ['mumbai-indians', 'chennai-super-kings', 'IPL'], ['lahore-qalandars', 'karachi-kings', 'PSL'],
   ['sydney-sixers', 'melbourne-stars', 'Big Bash'], ['india-u19', 'australia-u19', 'U19 World Cup'], ['england', 'south-africa', 'International T20'],
   ['royal-challengers', 'kolkata-knight-riders', 'IPL'], ['pakistan', 'new-zealand', 'International T20'], ['mumbai', 'delhi', 'Domestic T20'],
   ['perth-scorchers', 'brisbane-heat', 'Big Bash'],
-].map(([a, b, competition]) => ({ competition, teams: [team(a), team(b)] }));
+].map(([a, b, competition], i) => ({ competition, teams: [team(a), team(b)], venue: VENUES[i] }));
 /** The schedule loops forever, like the demo match. matchNo is 1-based; match n is innings 2n-1 and 2n. */
 export const fixtureOf = (matchNo) => FIXTURES[(matchNo - 1) % FIXTURES.length];
 

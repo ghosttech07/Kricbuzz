@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS predictions(
   UNIQUE(match_id, user_id, innings, over));
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, match_id TEXT NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS summaries(match_id TEXT NOT NULL, innings INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(match_id, innings));
+CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL, match_id TEXT NOT NULL, match_no INTEGER NOT NULL, stand TEXT NOT NULL, qty INTEGER NOT NULL, total INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -68,6 +69,18 @@ export class Store {
   inningsTotals(id) {
     return this.q('SELECT innings, batting_team team, cum_runs runs, cum_wickets wickets, cum_legal legalBalls, (SELECT MIN(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) firstSeq, seq lastSeq FROM balls b WHERE match_id=? AND seq=(SELECT MAX(seq) FROM balls WHERE match_id=b.match_id AND innings=b.innings) ORDER BY innings').all(id);
   }
+
+  seatsSold(id, matchNo, stand) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=? AND stand=?').get(id, matchNo, stand).n); }
+  /** Seats are checked and written in one transaction, so two fans cannot both take the last ones. */
+  bookTickets({ userId, id, matchNo, stand, qty, price, seats, ref }) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (this.seatsSold(id, matchNo, stand) + qty > seats) { this.db.exec('ROLLBACK'); return null; }
+      this.q('INSERT INTO tickets(ref,user_id,match_id,match_no,stand,qty,total,created_at) VALUES(?,?,?,?,?,?,?,?)').run(ref, userId, id, matchNo, stand, qty, price * qty, Date.now());
+      this.db.exec('COMMIT'); return this.q('SELECT ref,match_no matchNo,stand,qty,total,created_at createdAt FROM tickets WHERE ref=?').get(ref);
+    } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
+  }
+  myTickets(userId) { return this.q('SELECT ref,match_id matchId,match_no matchNo,stand,qty,total,created_at createdAt FROM tickets WHERE user_id=? ORDER BY id DESC').all(userId); }
 
   getToss(id, matchNo) { const v = this.getMeta(`toss:${id}:${matchNo}`); return v ? JSON.parse(v) : null; }
   setToss(id, matchNo, toss) { this.setMeta(`toss:${id}:${matchNo}`, JSON.stringify(toss)); }

@@ -256,3 +256,44 @@ test('each new match gets its own toss when the previous one ends', async () => 
   const next = (await api('/api/matches/demo')).body;
   assert.ok(next.matchNo > start); assert.ok(next.toss, 'new match has a toss before its first ball');
 });
+
+test('the match view and results carry the venue', async () => {
+  const m = (await api('/api/matches/demo')).body;
+  assert.ok(m.venue.name && m.venue.city && m.venue.capacity > 0);
+  for (const r of (await api('/api/matches/demo/results')).body.results) assert.ok(r.venue.name);
+});
+
+test('event overview: venue, status and stands with seats left', async () => {
+  const cur = (await api('/api/matches/demo')).body.matchNo;
+  const live = (await api(`/api/matches/demo/events/${cur}`)).body;
+  assert.equal(live.status, 'live'); assert.equal(live.matchNo, cur); assert.ok(live.venue.name); assert.equal(live.teams.length, 2);
+  assert.ok(live.stands.length >= 3 && live.stands.every((s) => s.price > 0 && s.available > 0));
+  assert.equal((await api(`/api/matches/demo/events/${cur + 2}`)).body.status, 'upcoming');
+  assert.equal((await api('/api/matches/demo/events/0')).status, 404);
+  assert.equal((await api('/api/matches/demo/events/abc')).status, 404);
+});
+
+test('tickets: sign-in required, validated, priced, reduces seats left, listed under my tickets', async () => {
+  const cur = (await api('/api/matches/demo')).body.matchNo, path = `/api/matches/demo/events/${cur + 1}/tickets`;
+  assert.equal((await api(path, { method: 'POST', body: { stand: 'general', qty: 2 } })).status, 401);
+  assert.equal((await api(path, { method: 'POST', token: fanToken, body: { stand: 'nope', qty: 2 } })).status, 400);
+  for (const qty of [0, 7, 1.5, '2']) assert.equal((await api(path, { method: 'POST', token: fanToken, body: { stand: 'general', qty } })).status, 400, String(qty));
+  const before = (await api(`/api/matches/demo/events/${cur + 1}`)).body.stands.find((s) => s.id === 'general');
+  const ok = await api(path, { method: 'POST', token: fanToken, body: { stand: 'general', qty: 3 } });
+  assert.equal(ok.status, 201); const t = ok.body.ticket;
+  assert.match(t.ref, /^KB-[A-Z0-9]{8}$/); assert.equal(t.qty, 3); assert.equal(t.total, before.price * 3); assert.equal(t.matchNo, cur + 1); assert.ok(t.venue.name);
+  const after = (await api(`/api/matches/demo/events/${cur + 1}`)).body.stands.find((s) => s.id === 'general');
+  assert.equal(after.available, before.available - 3);
+  const mine = (await api('/api/me/tickets', { token: fanToken })).body.tickets;
+  assert.ok(mine.some((x) => x.ref === t.ref)); assert.equal((await api('/api/me/tickets', { token: fan2Token })).body.tickets.some((x) => x.ref === t.ref), false);
+  assert.equal((await api('/api/me/tickets')).status, 401);
+});
+
+test('tickets: a finished match cannot be booked, and a stand cannot oversell', async () => {
+  const cur = (await api('/api/matches/demo')).body.matchNo;
+  if (cur > 1) assert.equal((await api(`/api/matches/demo/events/${cur - 1}/tickets`, { method: 'POST', token: fanToken, body: { stand: 'general', qty: 1 } })).status, 409);
+  const ev = (await api(`/api/matches/demo/events/${cur + 3}`)).body, fam = ev.stands.find((s) => s.id === 'family');
+  ctx.store.q('INSERT INTO tickets(ref,user_id,match_id,match_no,stand,qty,total,created_at) VALUES(?,?,?,?,?,?,?,?)').run('KB-SEEDSEED', 1, 'demo', cur + 3, 'family', fam.available - 1, 0, Date.now());
+  const r = await api(`/api/matches/demo/events/${cur + 3}/tickets`, { method: 'POST', token: fanToken, body: { stand: 'family', qty: 2 } });
+  assert.equal(r.status, 409); assert.equal(r.body.error, 'not_enough_seats');
+});

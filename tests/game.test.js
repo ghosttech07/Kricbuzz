@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bucketOf, pointsFor, scoreboard, oversStr, runRate, newInnings, nextDelivery, nextOver, statsOf, mulberry32, battingTeam, bowlingTeam, FIXTURES, fixtureOf, coinToss, tossText, registerToss, registerBattingFirst, resetTosses } from '../src/game.js';
+import { bucketOf, pointsFor, scoreboard, oversStr, runRate, newInnings, nextDelivery, nextOver, statsOf, mulberry32, battingTeam, bowlingTeam, FIXTURES, fixtureOf, coinToss, tossText, registerToss, registerBattingFirst, resetTosses, STANDS } from '../src/game.js';
 
 const b = (o) => ({ runs: 0, extras: 0, total: 0, legal: true, wicket: false, extraType: null, batter: 'A', bowler: 'X', dismissed: null, ...o });
 
@@ -164,4 +164,21 @@ test('the toss decides who bats first; with no toss the schedule order is the fa
   resetTosses(); registerBattingFirst(501, fixtureOf(501).teams[1].name); // learned from a ball
   assert.equal(battingTeam(501 * 2 - 1).name, fixtureOf(501).teams[1].name);
   resetTosses();
+});
+
+test('every fixture has its own venue with a stadium, city, country and capacity', () => {
+  const names = new Set();
+  for (const f of FIXTURES) {
+    const v = f.venue; assert.ok(v, f.competition);
+    for (const k of ['name', 'city', 'country', 'pitch']) assert.ok(typeof v[k] === 'string' && v[k].length > 2, k);
+    assert.ok(Number.isInteger(v.capacity) && v.capacity >= 5000); names.add(v.name);
+  }
+  assert.equal(names.size, FIXTURES.length, 'no two fixtures share a stadium');
+  assert.equal(fixtureOf(11).venue.name, fixtureOf(1).venue.name, 'the schedule loops, so do the venues');
+});
+
+test('stands: ids unique, prices positive, shares of the ground add up to at most 1', () => {
+  assert.equal(new Set(STANDS.map((s) => s.id)).size, STANDS.length);
+  assert.ok(STANDS.every((s) => s.price > 0 && s.share > 0));
+  assert.ok(STANDS.reduce((a, s) => a + s.share, 0) <= 1);
 });
