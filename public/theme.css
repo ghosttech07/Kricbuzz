@@ -190,3 +190,8 @@ body::before{background:radial-gradient(55% 30% at 12% 28%,rgba(110,90,255,.55),
 .tk-code{flex:none;font-size:12px;font-weight:700;letter-spacing:.06em;padding:4px 8px;border-radius:8px;background:var(--glass-2);border:1px solid var(--edge)}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .opt span b{color:var(--ink);font-size:17px}
+
+/* result strip: chase line + toss, one aligned block */
+.match .status-line{margin:12px 0 0;padding:12px 0 0;font-size:15px;line-height:1.35;letter-spacing:0}
+.match .toss-line{display:flex;align-items:center;gap:8px;margin:6px 0 0;padding:0;border:0;border-radius:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;font-size:13px;line-height:1.4;font-weight:500;color:var(--muted)}
+.match .toss-line::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--gold);opacity:.8}
