@@ -14,3 +14,12 @@ test('the live tab leads with the over and the players, with analysis below them
 test('the home live card shows the current over without opening the match', () => {
   assert.match(body('liveCard'), /overStrip\(\)/);
 });
+
+test('the welcome screen shows the live score and one line about the app, with no feature list', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const welcome = html.slice(html.indexOf('id="welcome"'), html.indexOf('</section>', html.indexOf('id="welcome"')));
+  assert.doesNotMatch(welcome, /<li>/);
+  assert.match(welcome, /<p class="w-sub">[^<]{20,90}<\/p>/);
+  assert.ok(welcome.indexOf('id="wLive"') < welcome.indexOf('id="wGo"'));
+  assert.match(body('paintWelcome'), /liveTeams\(/);
+});

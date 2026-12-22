@@ -121,7 +121,15 @@ function homeView() {
   v.replaceChildren(h('div', { class: 'home' }, chips, h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.'), h('div', { id: 'homeBody' })));
   renderHomeBody();
 }
-function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard() : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
+/* the welcome screen shows the match in progress, so the first thing a fan sees is cricket */
+function paintWelcome() {
+  const box = $('#wLive'); if (!box || !S.m) return;
+  const c = sc();
+  box.hidden = false;
+  box.replaceChildren(h('div', { class: 'match-meta' }, h('span', { class: 'badge live' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, 'LIVE')), h('span', { class: 'meta-line' }, matchLabel(liveNo()))),
+    h('div', { class: 'teams' }, liveTeams(S.m, c)), h('p', { class: 'status-line' }, liveStatus(S.m, c)));
+}
+function renderHomeLive() { paintWelcome(); const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard() : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
 function renderHomeBody() {
   const body = $('#homeBody'); if (!body) return;
   const f = S.filter, parts = [];

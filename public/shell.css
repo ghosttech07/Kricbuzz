@@ -36,11 +36,6 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .welcome-in{width:100%;max-width:460px;margin:auto}
 .w-brand{margin:0 0 18px;font-size:20px;font-weight:800;letter-spacing:-.04em}.w-brand b{color:var(--brand)}
 .welcome h1{margin:0 0 22px;font-size:clamp(28px,8vw,36px);line-height:1.12;font-weight:800;letter-spacing:-.035em}
-.w-list{list-style:none;margin:0 0 22px;padding:0;display:grid;gap:12px}
-.w-list li{display:flex;gap:14px;align-items:flex-start}
-.w-ic{flex:none;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--glass-2);border:1px solid var(--edge);color:var(--brand-d)}
-.w-list b{display:block;font-size:15px;font-weight:700;margin-bottom:2px}
-.w-list span:not(.w-ic){display:block;font-size:13.5px;line-height:1.45;color:var(--muted);font-weight:500}
 .w-go{width:100%;min-height:52px;border:0;border-radius:16px;background:var(--brand);color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;box-shadow:0 10px 24px -8px rgba(0,0,0,.6)}
 .w-go:hover{filter:brightness(1.08)}.w-go:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .w-note{margin:14px 0 0;text-align:center;font-size:12px;color:var(--muted)}
@@ -295,27 +290,16 @@ table.ptable td.name .form-dots{margin-top:6px}
 /* welcome screen over the stadium photo: clear sky at the top, darker where the text sits. Always dark text colours, in either theme */
 .welcome{--ink:#12142a;--muted:#3f4666;color:var(--ink)}
 .welcome{background:url(/welcome.jpg) center top/cover no-repeat #f3f4f9}
-.welcome .w-brand{text-shadow:0 2px 10px rgba(0,0,0,.55)}.welcome h1{text-shadow:0 2px 14px rgba(0,0,0,.7)}
-.welcome .w-ic{background:rgba(10,14,28,.62);border-color:rgba(255,255,255,.18);color:#ff8794}
-.welcome .w-list b,.welcome .w-list span:not(.w-ic),.welcome .w-note{text-shadow:0 1px 6px rgba(0,0,0,.8)}
 /* wide screens: keep the portrait photo sharp as a centred column instead of stretching it */
 @media (min-width:700px){.welcome{background:linear-gradient(90deg,#f3f4f9 calc(50% - 29vh),transparent calc(50% - 24vh),transparent calc(50% + 24vh),#f3f4f9 calc(50% + 29vh)),url(/welcome.jpg) center top/auto 100% no-repeat #f3f4f9}}
 /* brand and headline in the sky, the ground left clear in the middle, features compact at the bottom */
 .welcome-in{display:flex;flex-direction:column;margin:0 auto;min-height:100%}
 .welcome .w-brand{font-size:24px;margin-bottom:10px}
 .welcome h1{margin:0;font-size:clamp(26px,7.4vw,34px)}
-.welcome .w-list{margin:auto 0 16px;padding-top:24px;grid-template-columns:1fr 1fr;gap:8px}
-.welcome .w-list li{align-items:center;gap:10px;min-height:52px;padding:8px 10px;border-radius:14px;background:rgba(10,14,28,.66);border:1px solid rgba(255,255,255,.14)}
-.welcome .w-list li:last-child:nth-child(odd){grid-column:1/-1}
-.welcome .w-ic{width:34px;height:34px;border-radius:10px;border:0;background:rgba(255,255,255,.09)}
-.welcome .w-list b{margin:0;font-size:13.5px;line-height:1.3}.welcome .w-list span:not(.w-ic){display:none}
 /* top bar icons use the text colour, so they are visible on the light bar */
 .bar .bar-btn{color:var(--ink)}
 .welcome .w-brand,.welcome h1{text-shadow:0 0 6px rgba(255,255,255,.9),0 0 18px rgba(255,255,255,.7)}
-.welcome .w-list b{text-shadow:none}
 .welcome .w-note{text-shadow:none;background:rgba(255,255,255,.88);border-radius:12px;padding:6px 12px}
-.welcome .w-list li{background:rgba(255,255,255,.9);border-color:rgba(20,24,50,.1)}
-.welcome .w-ic{background:rgba(238,29,58,.1);color:#c5102a}
 /* the page itself, seen below short screens */
 html[data-theme=light]{background:#f3f4f9}
 
@@ -328,3 +312,12 @@ html[data-theme=light]{background:#f3f4f9}
 .over-strip .ball{flex:none;width:auto;min-width:28px;height:28px;padding:0 6px;border-radius:14px;font-size:12px}
 /* a four must be readable on white */
 :root[data-theme=light] .ball.b4{background:#2152d9;border-color:#2152d9;color:#fff}
+/* welcome: headline and one line on the sky, the live match and Continue at the foot */
+.w-foot{margin-top:auto;padding-top:24px}
+.w-live{margin:0 0 10px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.94);border:1px solid rgba(20,24,50,.1)}
+.w-live .match-meta{margin-bottom:6px}
+.w-live .team{padding:4px 0}
+.w-live .crest{width:28px;height:28px}
+.w-live .team:not(.off) .tscore{font-size:24px}
+.w-live .status-line{margin:8px 0 0;padding-top:8px;font-size:13.5px}
+.w-sub{margin:10px 0 0;font-size:15.5px;line-height:1.45;font-weight:600;color:var(--ink);max-width:30ch;text-shadow:0 0 6px rgba(255,255,255,.95),0 0 16px rgba(255,255,255,.8)}
