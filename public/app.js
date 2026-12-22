@@ -96,7 +96,7 @@ function liveCard() {
   return h('article', { class: 'mcard' },
     h('a', { class: 'mcard-body', href: '#/match/live', 'aria-label': `${matchLabel(liveNo())}, live. Open match` },
       h('div', { class: 'match-meta' }, badgeEl('live'), h('span', { class: 'meta-line' }, `${matchLabel(liveNo())} · ${m.innings % 2 ? '1st' : '2nd'} inns`), favTag(liveNo())),
-      h('div', { class: 'teams' }, liveTeams(m, c)), venueLine(liveNo()), h('p', { class: 'status-line' }, liveStatus(m, c)), m.toss ? h('p', { class: 'toss-line' }, m.toss.text) : null));
+      h('div', { class: 'teams' }, liveTeams(m, c)), venueLine(liveNo()), h('p', { class: 'status-line' }, liveStatus(m, c)), overStrip() ?? (m.toss ? h('p', { class: 'toss-line' }, m.toss.text) : null)));
 }
 function resultCard(r) {
   return h('article', { class: 'mcard' },
@@ -443,9 +443,20 @@ function chartCards(p) {
   const cols = Array.from({ length: m.oversLimit }, (_, i) => { const o = ov.find((x) => x.over === i); return h('div', { class: `bar-col${o ? '' : ' empty'}` }, h('b', {}, o ? o.runs : ''), h('i', { style: `height:${o ? Math.max(6, (o.runs / max) * 100) : 4}%` }), o && o.wickets ? h('em', { 'aria-label': plural(o.wickets, 'wicket') }, 'W'.repeat(Math.min(o.wickets, 3))) : h('em'), h('span', {}, `${i + 1}`)); });
   p.append(card('Runs per over', h('div', { class: 'card-b' }, h('div', { class: 'bars', role: 'img', 'aria-label': `Runs per over: ${ov.map((o) => o.runs).join(', ')}` }, cols))));
 }
+const thisOver = () => { const last = S.inn.at(-1); return { last, balls: last ? S.inn.filter((b) => b.over === last.over) : [] }; };
+/* the current over as small chips, for the home card */
+function overStrip() {
+  const { last, balls } = thisOver(); if (!last) return null;
+  return h('div', { class: 'over-strip' }, h('span', {}, `Over ${last.over + 1}`), h('div', { class: 'balls' }, balls.map(ballEl)));
+}
+function overCard(p) {
+  const { last: lastBall, balls: over } = thisOver();
+  const slots = Array.from({ length: lastBall ? Math.max(0, 6 - over.filter((b) => b.legal).length) : 6 }, () => h('span', { class: 'ball slot', 'aria-hidden': 'true' }, '·'));
+  p.append(card(lastBall ? `Over ${lastBall.over + 1}` : 'This over', h('div', { class: 'card-b' }, h('div', { class: 'balls' }, over.map(ballEl), slots), lastBall ? h('p', { class: 'over-total' }, `${plural(over.reduce((a, b) => a + b.total, 0), 'run')} in this over`) : null)));
+}
 function livePanel(p) {
   const c = sc();
-  insightCards(p, c);
+  overCard(p);
   const crease = c.batting.filter((b) => b.atCrease);
   p.append(card(null, h('table', {}, h('thead', {}, th('Batter', 'R', 'B', '4s', '6s', 'SR')), h('tbody', {}, crease.length ? crease.map((b) => h('tr', {}, h('td', { class: 'name' }, plink(b.name), b.onStrike ? ' *' : ''), h('td', { class: 'strong' }, b.runs), h('td', {}, b.balls), h('td', {}, b.fours), h('td', {}, b.sixes), h('td', {}, b.strikeRate.toFixed(2)))) : h('tr', {}, h('td', { colspan: 6, class: 'empty' }, 'Waiting for the innings to start'))))));
 
@@ -453,10 +464,7 @@ function livePanel(p) {
   for (const b of [...S.inn].reverse()) { if (!names.includes(b.bowler)) names.push(b.bowler); if (names.length === 2) break; }
   p.append(card(null, h('table', {}, h('thead', {}, th('Bowler', 'O', 'R', 'W', 'Econ')), h('tbody', {}, names.length ? names.map((n) => { const x = c.bowling.find((y) => y.name === n); return h('tr', {}, h('td', { class: 'name' }, plink(n), n === lastBall.bowler ? ' *' : ''), h('td', {}, x.overs), h('td', {}, x.runs), h('td', { class: 'strong' }, x.wickets), h('td', {}, x.economy.toFixed(2))); }) : h('tr', {}, h('td', { colspan: 5, class: 'empty' }, 'No balls bowled yet'))))));
 
-  const over = lastBall ? S.inn.filter((b) => b.over === lastBall.over) : [];
-  const slots = Array.from({ length: lastBall ? Math.max(0, 6 - over.filter((b) => b.legal).length) : 6 }, () => h('span', { class: 'ball slot', 'aria-hidden': 'true' }, '·'));
-  p.append(card(lastBall ? `Over ${lastBall.over + 1}` : 'This over', h('div', { class: 'card-b' }, h('div', { class: 'balls' }, over.map(ballEl), slots), lastBall ? h('p', { class: 'over-total' }, `${plural(over.reduce((a, b) => a + b.total, 0), 'run')} in this over`) : null)));
-
+  insightCards(p, c);
   chartCards(p);
   if (S.m.innings % 2 === 0) liveStory(p);
   const recent = [...S.inn].reverse().slice(0, 5);
