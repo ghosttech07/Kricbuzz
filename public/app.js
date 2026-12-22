@@ -13,7 +13,7 @@ const S = { m: null, inn: [], lastSeq: 0, token: localStorage.getItem('kb_token'
   route: { name: 'home' }, tab: 'live', nav: 0, filter: 'all', results: null, resErr: false, past: null, acct: null, editing: false,
   chat: [], board: null, preds: [], summary: null, pick: null,
   alerts: localStorage.getItem('kb_alerts') === '1', loading: true, loadErr: null, fresh: 0, conn: 'wait' };
-const PREFS = { wk: true, ms: true, start: false, mine: false, fx: true, theme: 'dark', text: 'normal' };
+const PREFS = { wk: true, ms: true, start: false, mine: false, sound: false, theme: 'dark', text: 'normal' };
 S.prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('kb_prefs') || '{}') };
 S.follow = JSON.parse(localStorage.getItem('kb_follow') || '[]');
 function applyPrefs() { document.documentElement.dataset.theme = S.prefs.theme; document.documentElement.dataset.text = S.prefs.text; document.querySelector('meta[name=theme-color]')?.setAttribute('content', S.prefs.theme === 'light' ? '#f3f4f9' : '#0b0e17'); }
@@ -886,7 +886,7 @@ const recent = (b) => !b.ts || Date.now() - b.ts < 60000; // balls replayed afte
 async function alertUser(title, body, tag) {
   // no on-screen pop-up: match events show in the feed. Only a system notification, if the bell is on
   if (!S.alerts || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const o = { body, tag };
+  const o = { body, tag, silent: true };
   try { (await navigator.serviceWorker?.ready)?.showNotification(title, o); } catch { new Notification(title, o); }
 }
 let actx;
@@ -907,7 +907,7 @@ function ballEvents(b) {
     const total = S.inn.filter((x) => x.innings === b.innings && x.batter === b.batter && x.seq <= b.seq).reduce((n, x) => n + x.runs, 0);
     for (const th of [25, 50, 100]) if (total - b.runs < th && total >= th) alertUser(`${b.batter} reaches ${th}`, '', `m${b.seq}`);
   }
-  if (P.fx && (b.wicket || b.runs === 4 || b.runs === 6)) fx(b.wicket ? 'wicket' : b.runs === 6 ? 'six' : 'four');
+  if (P.sound && (b.wicket || b.runs === 4 || b.runs === 6)) fx(b.wicket ? 'wicket' : b.runs === 6 ? 'six' : 'four');
 }
 async function share() {
   const r = S.route; let text = document.title; const url = location.href;
@@ -922,7 +922,7 @@ function settingsCard() {
   const seg = (k, opts) => h('div', { class: 'seg', role: 'group' }, opts.map(([v, t]) => h('button', { type: 'button', class: 'seg-b', 'aria-pressed': String(S.prefs[k] === v), onclick: (e) => { setPref(k, v); e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, t)));
   return h('section', { class: 'card settings' }, h('div', { class: 'card-h' }, 'Alerts and display'),
     h('p', { class: 'fine', style: 'padding-top:12px' }, 'Alerts show while Krikbuzz is open. The bell on a match turns on system notifications.'),
-    sw('wk', 'Wickets'), sw('ms', 'Milestones', 'A batter reaching 25, 50 or 100'), sw('start', 'Match start'), sw('mine', 'Only my teams', S.follow.length ? 'Alerts for matches with a team you follow' : 'Follow a team first, from its page'), sw('fx', 'Sound and vibration', 'A buzz or beep on a wicket, four or six'),
+    sw('wk', 'Wickets'), sw('ms', 'Milestones', 'A batter reaching 25, 50 or 100'), sw('start', 'Match start'), sw('mine', 'Only my teams', S.follow.length ? 'Alerts for matches with a team you follow' : 'Follow a team first, from its page'), sw('sound', 'Sound and vibration', 'A buzz or beep on a wicket, four or six'),
     h('div', { class: 'set-h' }, 'Theme'), seg('theme', [['dark', 'Dark'], ['light', 'Light']]), h('div', { class: 'set-h' }, 'Text size'), seg('text', [['normal', 'Normal'], ['large', 'Large']]));
 }
 
