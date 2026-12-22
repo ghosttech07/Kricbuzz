@@ -35,7 +35,10 @@ export async function createApp(o = {}) {
   const googleClientId = o.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? null;
   const verifyGoogle = o.googleVerify ?? (googleClientId ? googleVerifier(googleClientId) : null);
   const adminEmail = (o.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.live').toLowerCase();
-  if (!store.userByEmail(adminEmail)) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(adminPass ?? 'Admin@12345'), role: 'admin' });
+  const admin = store.userByEmail(adminEmail);
+  if (!admin) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(adminPass ?? 'Admin@12345'), role: 'admin' });
+  // a configured password wins over the stored one, so changing it in the environment really changes it. Never touches a fan account
+  else if (adminPass && admin.role === 'admin' && !verifyPassword(adminPass, admin.pass_hash)) store.setPassword(admin.id, hashPassword(adminPass));
 
   const ai = createAi({ store, llm: o.llm === undefined ? (await import('./llm.js')).makeLlm() : o.llm });
   const server = http.createServer();

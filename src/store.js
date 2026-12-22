@@ -89,6 +89,7 @@ export class Store {
     return this.userById(Number(r.lastInsertRowid));
   }
   userByEmail(email) { return this._user(this.q('SELECT * FROM users WHERE email=?').get(this.privacy.blind(String(email).toLowerCase())), true); }
+  setPassword(id, passHash) { this.q('UPDATE users SET pass_hash=? WHERE id=?').run(passHash, id); }
   userByPhone(phone) { return this._user(this.q('SELECT * FROM users WHERE phone_hash=?').get(this.privacy.blind(phone))); }
   userById(id) { return this._user(this.q('SELECT * FROM users WHERE id=?').get(id)); }
   updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone_enc=?, phone_hash=? WHERE id=?').run(name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); return this.userById(id); }

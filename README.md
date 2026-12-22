@@ -15,7 +15,7 @@ Node >= 24 (uses built-in `node:sqlite`). No build step.
 |---|---|---|
 | `PORT` / `DB_PATH` | 3000 / `krikbuzz.db` | |
 | `TICK_MS` / `OVERS_PER_INNINGS` | 2500 / 5 | simulator pace, innings length |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.live` / `Admin@12345` | seeded admin. With `NODE_ENV=production` the app refuses to start unless `ADMIN_PASSWORD` is set to something unique of 12+ characters |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@krikbuzz.live` / `Admin@12345` | seeded admin. A configured `ADMIN_PASSWORD` is applied to that account at every start. With `NODE_ENV=production` the app refuses to start unless `ADMIN_PASSWORD` is set to something unique of 12+ characters |
 | `TOKEN_SECRET` | random, persisted in DB | required when `NODE_ENV=production` |
 | `DATA_KEY` | derived from the token secret | encrypts customers' email and phone in the database. **Required in production, and never change it once people have signed up**, or their details can no longer be read |
 | `GOOGLE_CLIENT_ID` | off | turns on "Continue with Google" (Google Cloud Console, OAuth client, Web, add your site as an authorised origin) |
