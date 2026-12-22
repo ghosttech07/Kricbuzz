@@ -294,12 +294,12 @@ table.ptable td.name .form-dots{margin-top:6px}
 .prow .sbar{grid-column:1/-1;flex-basis:100%;height:4px;border-radius:3px;background:rgba(127,135,180,.2);overflow:hidden}.sbar>span{display:block;height:100%;background:#f0243f;border-radius:3px}
 /* welcome screen over the stadium photo: clear sky at the top, darker where the text sits. Always dark text colours, in either theme */
 .welcome{--ink:#12142a;--muted:#3f4666;color:var(--ink)}
-.welcome{background:linear-gradient(180deg,rgba(243,244,249,.88) 0%,rgba(243,244,249,.8) 24%,transparent 46%,rgba(243,244,249,.2) 62%,rgba(243,244,249,.86) 82%,#f3f4f9 100%),url(/welcome.jpg) center top/cover no-repeat #f3f4f9}
+.welcome{background:url(/welcome.jpg) center top/cover no-repeat #f3f4f9}
 .welcome .w-brand{text-shadow:0 2px 10px rgba(0,0,0,.55)}.welcome h1{text-shadow:0 2px 14px rgba(0,0,0,.7)}
 .welcome .w-ic{background:rgba(10,14,28,.62);border-color:rgba(255,255,255,.18);color:#ff8794}
 .welcome .w-list b,.welcome .w-list span:not(.w-ic),.welcome .w-note{text-shadow:0 1px 6px rgba(0,0,0,.8)}
 /* wide screens: keep the portrait photo sharp as a centred column instead of stretching it */
-@media (min-width:700px){.welcome{background:linear-gradient(180deg,rgba(243,244,249,.86),rgba(243,244,249,.7) 26%,transparent 46%,rgba(243,244,249,.86) 84%,#f3f4f9),linear-gradient(90deg,#f3f4f9 calc(50% - 29vh),transparent calc(50% - 16vh),transparent calc(50% + 16vh),#f3f4f9 calc(50% + 29vh)),url(/welcome.jpg) center top/auto 100% no-repeat #f3f4f9}}
+@media (min-width:700px){.welcome{background:linear-gradient(90deg,#f3f4f9 calc(50% - 29vh),transparent calc(50% - 24vh),transparent calc(50% + 24vh),#f3f4f9 calc(50% + 29vh)),url(/welcome.jpg) center top/auto 100% no-repeat #f3f4f9}}
 /* brand and headline in the sky, the ground left clear in the middle, features compact at the bottom */
 .welcome-in{display:flex;flex-direction:column;margin:0 auto;min-height:100%}
 .welcome .w-brand{font-size:24px;margin-bottom:10px}
@@ -311,7 +311,9 @@ table.ptable td.name .form-dots{margin-top:6px}
 .welcome .w-list b{margin:0;font-size:13.5px;line-height:1.3}.welcome .w-list span:not(.w-ic){display:none}
 /* top bar icons use the text colour, so they are visible on the light bar */
 .bar .bar-btn{color:var(--ink)}
-.welcome .w-brand,.welcome h1,.welcome .w-list b,.welcome .w-note{text-shadow:none}
+.welcome .w-brand,.welcome h1{text-shadow:0 0 6px rgba(255,255,255,.9),0 0 18px rgba(255,255,255,.7)}
+.welcome .w-list b{text-shadow:none}
+.welcome .w-note{text-shadow:none;background:rgba(255,255,255,.88);border-radius:12px;padding:6px 12px}
 .welcome .w-list li{background:rgba(255,255,255,.9);border-color:rgba(20,24,50,.1)}
 .welcome .w-ic{background:rgba(238,29,58,.1);color:#c5102a}
 /* the page itself, seen below short screens */

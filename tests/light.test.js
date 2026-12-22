@@ -15,3 +15,8 @@ test('the app is always light: no dark theme to switch to', () => {
   // the page itself, seen below short screens, must be light too
   assert.match(read('shell.css'), /html\[data-theme=light\]\{background:#f3f4f9\}/);
 });
+
+test('the stadium photo is shown in its own colours, with no wash over it', () => {
+  const css = read('shell.css');
+  assert.match(css, /^\.welcome\{background:url\(\/welcome\.jpg\) center top\/cover no-repeat #f3f4f9\}/m);
+});
