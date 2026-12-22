@@ -57,3 +57,23 @@ test('when every provider is resting it fails at once without calling anyone', a
   await assert.rejects(() => llm({ system: 's', user: 'u' }));
   assert.equal(f.calls.length, 2);
 });
+
+test('gemini defaults to the lite model, whose free quota lasts through a match', async () => {
+  const urls = [];
+  const f = async (url) => { urls.push(url); return gem('hi'); };
+  await makeLlm({ GEMINI_API_KEY: 'a' }, f)({ system: 's', user: 'u' });
+  assert.match(urls[0], /models\/gemini-flash-lite-latest:generateContent/);
+});
+
+test('gemini is asked to think as little as possible, in the form its model version accepts', async () => {
+  const bodies = [];
+  const f = async (_url, init) => { bodies.push(JSON.parse(init.body)); return gem('hi'); };
+  await makeLlm({ GEMINI_API_KEY: 'a' }, f)({ system: 's', user: 'u' });
+  await makeLlm({ GEMINI_API_KEY: 'a', GEMINI_MODEL: 'gemini-2.5-flash' }, f)({ system: 's', user: 'u' });
+  assert.deepEqual(bodies.map((b) => b.generationConfig.thinkingConfig), [{ thinkingLevel: 'minimal' }, { thinkingBudget: 0 }]);
+});
+
+test('a gemini answer split into several parts is kept whole', async () => {
+  const f = stub({ gemini: ok({ candidates: [{ content: { parts: [{ text: 'It left' }, { text: ' the bat.' }] } }] }) });
+  assert.equal(await makeLlm({ GEMINI_API_KEY: 'a' }, f)({ system: 's', user: 'u' }), 'It left the bat.');
+});

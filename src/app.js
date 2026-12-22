@@ -11,6 +11,7 @@ import { makePrivacy } from './privacy.js';
 import { sendersFromEnv, googleVerifier } from './senders.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
 import { venueRecords } from './venue.js';
+import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
 import { standings, leaders, playerProfile, teamProfile, records } from './stats.js';
 import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS } from './game.js';
@@ -46,16 +47,18 @@ export async function createApp(o = {}) {
   hub.attach(server);
 
   const worthModelCall = createCommentaryGate();
+  const push = createPush({ store, fetchImpl: o.pushFetch });
   const afterBall = ({ ball, scored, ended }) => {
     const id = ball.matchId;
     hub.publish(id, ball);
+    if (ball.wicket && id === 'demo') push.notify({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}` });
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
     if (worthModelCall(ball, hub.rooms.get(id)?.size ?? 0)) ai.upgradeCommentary(ball).then((t) => { if (t) { store.setCommentary(id, ball.seq, t); hub.publish(id, { type: 'commentary', matchId: id, seq: ball.seq, text: t }); } }).catch(() => {});
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
   setTossLoader((n) => store.getToss('demo', n));
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
-  const sim = new Simulator({ onToss: (n, t) => hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }), store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  const sim = new Simulator({ onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); push.notify({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);
@@ -96,11 +99,11 @@ export async function createApp(o = {}) {
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map();
+  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000;
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
+  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
   const DUMMY_HASH = hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
@@ -323,6 +326,16 @@ export async function createApp(o = {}) {
     const n = Math.min(Math.max(Number.parseInt(req.body?.balls ?? 1, 10) || 1, 1), 60);
     res.json({ balls: Array.from({ length: n }, () => sim.bowl().ball) });
   });
+
+  app.get('/api/push/key', (_req, res) => res.json({ key: push.publicKey }));
+  app.get('/api/push/latest', (_req, res) => res.set('cache-control', 'no-store').json({ alert: push.latest() }));
+  app.post('/api/push/subscribe', (req, res) => {
+    if (window(pushHits, req.ip, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many requests');
+    const { endpoint, wk, start } = req.body ?? {};
+    if (typeof endpoint !== 'string' || !allowedEndpoint(endpoint)) return err(res, 400, 'invalid_endpoint', 'Not a browser push address');
+    return push.subscribe(endpoint, { wk, start }) ? res.status(201).json({ subscribed: true }) : err(res, 503, 'full', 'Alerts are full right now');
+  });
+  app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(String(req.body?.endpoint ?? '')); res.sendStatus(204); });
 
   app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));
   app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); } }));

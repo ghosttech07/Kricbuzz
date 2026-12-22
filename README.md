@@ -51,3 +51,7 @@ Free-plan limits: the service sleeps after ~15 min idle (first request wakes it 
 
 ## Layout
 `src/game.js` pure logic · `src/store.js` SQLite · `src/hub.js` WS · `src/ai.js` AI + guards · `src/simulator.js` · `src/app.js` routes · `public/` client + PWA.
+
+## Alerts while the app is closed
+
+The bell on a match subscribes the browser to web push. Wickets (and match starts, if switched on in settings) arrive with Krikbuzz closed, silently, at most once every two minutes per browser. No key setup is needed: the signing key is created on first run and kept in the database, and browsers re-subscribe on their next visit if the database is reset. Only the addresses of the four browser push services are accepted. On iPhone, the app has to be added to the home screen first.

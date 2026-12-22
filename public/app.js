@@ -17,7 +17,7 @@ const PREFS = { wk: true, ms: true, start: false, mine: false, sound: false, tex
 S.prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('kb_prefs') || '{}') };
 S.follow = JSON.parse(localStorage.getItem('kb_follow') || '[]');
 function applyPrefs() { document.documentElement.dataset.text = S.prefs.text; }
-function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); }
+function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); if (k === 'wk' || k === 'start') syncPush(); }
 applyPrefs();
 
 /* ---------- helpers ---------- */
@@ -874,10 +874,21 @@ function paintAuth() {
 function signOut() { S.token = S.user = S.acct = S.tickets = null; S.preds = []; S.editing = false; localStorage.removeItem('kb_token'); localStorage.removeItem('kb_user'); paintAuth(); toast('Signed out'); if (S.route.name === 'account') accountView(); else route(true); }
 
 /* ---------- wicket alerts ---------- */
+/* keeps the server's copy of this browser's alert choice in step, so wickets arrive even with the app closed */
+async function syncPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+    const send = (path, body) => fetch(`/api/push/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!S.alerts || Notification.permission !== 'granted') { if (sub) { await send('unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); } return; }
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: (await (await fetch('/api/push/key')).json()).key });
+    await send('subscribe', { endpoint: sub.endpoint, wk: S.prefs.wk, start: S.prefs.start });
+  } catch { /* no push service here: alerts still work while the app is open */ }
+}
 function paintAlerts() { $('#alerts').setAttribute('aria-pressed', S.alerts); }
 $('#alerts').onclick = async () => {
   if (!S.alerts && 'Notification' in window && Notification.permission !== 'granted') { if ((await Notification.requestPermission()) !== 'granted') return toast('Notifications are blocked in your browser'); }
-  S.alerts = !S.alerts; localStorage.setItem('kb_alerts', S.alerts ? '1' : '0'); paintAlerts(); toast(S.alerts ? 'Wicket alerts are on' : 'Wicket alerts are off');
+  S.alerts = !S.alerts; localStorage.setItem('kb_alerts', S.alerts ? '1' : '0'); paintAlerts(); syncPush(); toast(S.alerts ? 'Wicket alerts are on' : 'Wicket alerts are off');
 };
 const recent = (b) => !b.ts || Date.now() - b.ts < 60000; // balls replayed after a reconnect are not news
 async function alertUser(title, body, tag) {
@@ -918,7 +929,7 @@ function settingsCard() {
   const sw = (k, label, hint) => { const id = `pf-${k}`; return h('label', { class: 'sw-row', for: id }, h('span', {}, h('b', {}, label), hint ? h('small', {}, hint) : null), h('input', { id, type: 'checkbox', role: 'switch', checked: S.prefs[k], onchange: (e) => setPref(k, e.target.checked) })); };
   const seg = (k, opts) => h('div', { class: 'seg', role: 'group' }, opts.map(([v, t]) => h('button', { type: 'button', class: 'seg-b', 'aria-pressed': String(S.prefs[k] === v), onclick: (e) => { setPref(k, v); e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, t)));
   return h('section', { class: 'card settings' }, h('div', { class: 'card-h' }, 'Alerts and display'),
-    h('p', { class: 'fine', style: 'padding-top:12px' }, 'Alerts show while Krikbuzz is open. The bell on a match turns on system notifications.'),
+    h('p', { class: 'fine', style: 'padding-top:12px' }, 'Turn on the bell on a match to get notifications. Wickets and match starts can arrive even when Krikbuzz is closed.'),
     sw('wk', 'Wickets'), sw('ms', 'Milestones', 'A batter reaching 25, 50 or 100'), sw('start', 'Match start'), sw('mine', 'Only my teams', S.follow.length ? 'Alerts for matches with a team you follow' : 'Follow a team first, from its page'), sw('sound', 'Sound and vibration', 'A buzz or beep on a wicket, four or six'),
     h('div', { class: 'set-h' }, 'Text size'), seg('text', [['normal', 'Normal'], ['large', 'Large']]));
 }
@@ -959,7 +970,7 @@ else {
   const next = () => { if (done) return; done = true; first ? showWelcome() : enterApp(); };
   setTimeout(next, 1700); boot.addEventListener('click', next); $('#wGo').onclick = enterApp;
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => S.alerts && syncPush()).catch(() => {}); // re-sent on every visit: the server may have been redeployed
 $('#main').tabIndex = -1;
 paintAuth(); paintAlerts(); route();
 await Promise.all([load(), fetchResults()]); connect();

@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, match_id T
 CREATE TABLE IF NOT EXISTS summaries(match_id TEXT NOT NULL, innings INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(match_id, innings));
 CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL, match_id TEXT NOT NULL, match_no INTEGER NOT NULL, stand TEXT NOT NULL, qty INTEGER NOT NULL, total INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY, wk INTEGER NOT NULL, start INTEGER NOT NULL, sent_at INTEGER NOT NULL DEFAULT 0);
 `;
 
 const toBall = (r) => ({
@@ -56,6 +57,13 @@ export class Store {
   close() { this.db.close(); }
 
   /* meta */
+  pushSave(endpoint, wk, start) { // capped, so nobody can fill the table with invented addresses
+    if (this.q('SELECT COUNT(*) n FROM push_subs').get().n >= 5000 && !this.q('SELECT 1 FROM push_subs WHERE endpoint=?').get(endpoint)) return false;
+    this.q('INSERT INTO push_subs(endpoint,wk,start) VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET wk=excluded.wk, start=excluded.start').run(endpoint, wk ? 1 : 0, start ? 1 : 0); return true;
+  }
+  pushDelete(endpoint) { this.q('DELETE FROM push_subs WHERE endpoint=?').run(endpoint); }
+  pushDue(kind, before) { return this.q(`SELECT endpoint FROM push_subs WHERE ${kind === 'start' ? 'start' : 'wk'}=1 AND sent_at<=?`).all(before); }
+  pushSent(endpoint, at) { this.q('UPDATE push_subs SET sent_at=? WHERE endpoint=?').run(at, endpoint); }
   getMeta(k) { return this.q('SELECT value FROM meta WHERE key=?').get(k)?.value ?? null; }
   setMeta(k, v) { this.q('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v)); }
 

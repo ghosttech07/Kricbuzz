@@ -5,7 +5,7 @@ export function makeLlm(env = process.env, fetchImpl = globalThis.fetch, now = D
   const single = [env.GEMINI_API_KEY, env.GROQ_API_KEY, env.OPENROUTER_API_KEY].filter(Boolean).length === 1;
   const pick = (own, dflt) => env[own] || (single && env.LLM_MODEL) || dflt;
   const providers = [];
-  if (env.GEMINI_API_KEY) providers.push({ name: 'gemini', key: env.GEMINI_API_KEY, model: pick('GEMINI_MODEL', 'gemini-flash-latest') });
+  if (env.GEMINI_API_KEY) providers.push({ name: 'gemini', key: env.GEMINI_API_KEY, model: pick('GEMINI_MODEL', 'gemini-flash-lite-latest') });
   if (env.GROQ_API_KEY) providers.push({ name: 'groq', key: env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', model: pick('GROQ_MODEL', 'openai/gpt-oss-20b') });
   if (env.OPENROUTER_API_KEY) providers.push({ name: 'openrouter', key: env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', model: pick('OPENROUTER_MODEL', 'meta-llama/llama-3.1-8b-instruct') });
   if (!providers.length) return null;
@@ -16,10 +16,10 @@ export function makeLlm(env = process.env, fetchImpl = globalThis.fetch, now = D
       const r = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${p.model}:generateContent`, {
         method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': p.key },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }],
-          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.4, thinkingConfig: { thinkingBudget: 0 }, ...(json ? { responseMimeType: 'application/json' } : {}) } }),
+          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.4, thinkingConfig: /gemini-2/.test(p.model) ? { thinkingBudget: 0 } : { thinkingLevel: 'minimal' }, ...(json ? { responseMimeType: 'application/json' } : {}) } }),
       });
       if (!r.ok) throw Object.assign(new Error(`gemini ${r.status}`), { status: r.status });
-      return (await r.json()).candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+      return (await r.json()).candidates?.[0]?.content?.parts?.map((x) => x.text ?? '').join('') || null;
     }
     const r = await fetchImpl(p.url, {
       method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${p.key}` },
