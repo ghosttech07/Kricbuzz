@@ -55,6 +55,9 @@ export class Store {
     try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
   }
   close() { this.db.close(); }
+  copyTo(file) { this.db.prepare('VACUUM INTO ?').run(file); }
+  /** Changes whenever a fan signs up, predicts, chats or books: tells the backup there is something worth saving. */
+  peopleMark() { return this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets) m").get().m; }
 
   /* meta */
   pushSave(endpoint, wk, start) { // capped, so nobody can fill the table with invented addresses

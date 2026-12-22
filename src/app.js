@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
 import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
-import { createAi, createCommentaryGate } from './ai.js';
+import { createAi, createCommentaryBatcher } from './ai.js';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
 import { sendersFromEnv, googleVerifier } from './senders.js';
@@ -46,14 +46,15 @@ export async function createApp(o = {}) {
   const hub = new Hub({ store, redisUrl: o.redisUrl ?? process.env.REDIS_URL ?? null });
   hub.attach(server);
 
-  const worthModelCall = createCommentaryGate();
+  const commentaryBatch = createCommentaryBatcher();
   const push = createPush({ store, fetchImpl: o.pushFetch });
   const afterBall = ({ ball, scored, ended }) => {
     const id = ball.matchId;
     hub.publish(id, ball);
     if (ball.wicket && id === 'demo') push.notify({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}` });
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
-    if (worthModelCall(ball, hub.rooms.get(id)?.size ?? 0)) ai.upgradeCommentary(ball).then((t) => { if (t) { store.setCommentary(id, ball.seq, t); hub.publish(id, { type: 'commentary', matchId: id, seq: ball.seq, text: t }); } }).catch(() => {});
+const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
+    if (over) ai.upgradeOver(over).then((lines) => { for (const { seq, text } of lines) { store.setCommentary(id, seq, text); hub.publish(id, { type: 'commentary', matchId: id, seq, text }); } }).catch(() => {});
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
   setTossLoader((n) => store.getToss('demo', n));

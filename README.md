@@ -22,8 +22,9 @@ Node >= 24 (uses built-in `node:sqlite`). No build step.
 | `RESEND_API_KEY` + `MAIL_FROM` | off | sends email sign-in codes. Without them the email option is hidden in production (locally the code prints to the server console) |
 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM` | off | sends phone sign-in codes by SMS, same rule |
 | `TRUST_PROXY` | `0` (`1` in production) | how many reverse proxies sit in front; client IPs for rate limits come from `X-Forwarded-For` only if this is above 0 |
-| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. To stay inside free quotas, AI commentary is written only while a client is connected (at most one line per 10 s for wickets and boundaries, 30 s otherwise; other balls keep the template line), and a provider that answers 429 is rested for a minute. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. To stay inside free quotas, AI commentary is written only while a client is connected (one call covers six balls, so every ball is offered an AI line; a line that fails its checks, or a call that fails, leaves the template line), and a provider that answers 429 is rested for a minute. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
+| `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis within a minute of fan activity and on shutdown, and is restored when the disk is empty. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
 
 Signup always creates a `fan`; the only way to get `admin` is the seeded account.
 
@@ -43,11 +44,12 @@ Errors: `{ "error": { "code", "message" } }`. Prediction: 400 invalid, 409 locke
 - `npm test`: unit, contract (incl. WS replay, locking, scoring, rate limit, 422), AI guards, hub resilience.
 - Load (local, 2 instances + Redis, 50 WS clients, 30 s): 0 gaps, p95 6 ms. With Redis killed: 0 gaps, p95 ~250 ms; Redis restarted while running: instances re-subscribe on their own.
 - Live LLM calls verified against real Gemini and Groq keys; the LLM output is still gated by the grounding checks.
-- **Not verified:** a public deployment, push while the tab is closed (V1 uses in-page notifications + service worker).
+- Live link (Render free plan), 50 WS clients for 40 s: 0 gaps, every client had each ball within 0.1 s of the others, reconnect replay in order.
+- **Not verified:** push and voice on a real phone.
 
 ## Deploy (Render)
 1. Push this folder to a GitHub repo. 2. Render, New, Blueprint, pick the repo (it reads `render.yaml`). 3. Fill `ADMIN_PASSWORD` (and the LLM keys, optional). 4. Open `https://<service>.onrender.com/api/health`.
-Free-plan limits: the service sleeps after ~15 min idle (first request wakes it in ~30 s) and the SQLite file is on an ephemeral disk, so users and history reset on each deploy or restart. For anything that must stay up, use a paid plan with a persistent disk mounted at `DB_PATH`.
+Free-plan limits: the service sleeps after ~15 min idle (first request wakes it in ~30 s) and the SQLite file is on an ephemeral disk, so users and history reset on each deploy or restart unless `BACKUP_REDIS_URL` is set. With it, accounts come back, though anything done in the last minute or while two versions overlap during a deploy can be lost. For anything that must stay up, use a paid plan with a persistent disk mounted at `DB_PATH`.
 
 ## Layout
 `src/game.js` pure logic · `src/store.js` SQLite · `src/hub.js` WS · `src/ai.js` AI + guards · `src/simulator.js` · `src/app.js` routes · `public/` client + PWA.

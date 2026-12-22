@@ -81,7 +81,7 @@ test('moderation blocks directed insults and hate, not cricket criticism', () =>
 });
 
 test('AI commentary that contradicts the ball is rejected', async () => {
-  const mk = (line) => createAi({ store: {}, llm: async () => line, factsFor: () => ({}) });
+  const mk = (line) => { const ai = createAi({ store: {}, llm: async () => JSON.stringify({ lines: [{ id: 1, text: line }] }), factsFor: () => ({}) }); return { upgradeCommentary: async (b) => (await ai.upgradeOver([b]))[0]?.text ?? null }; };
   const ball = (o) => ({ batter: 'Arjun Rao', bowler: 'Ken Hill', runs: 0, extras: 0, extraType: null, wicket: false, wicketType: null, dismissed: null, ...o });
   assert.equal(await mk('Arjun Rao nudges a single into the boundary.').upgradeCommentary(ball({ runs: 1 })), null);
   assert.equal(await mk('Ken Hill gets the wicket of Arjun Rao!').upgradeCommentary(ball({ runs: 0 })), null);
@@ -116,4 +116,24 @@ test('answers say innings 1 or 2, not the global innings counter', () => {
   const f = { ...richer, scope: { ...richer.scope, innings: 154, inningsNo: 2 } };
   assert.match(answerFromFacts('Who is the top scorer?', f), /innings 2\b/);
   assert.doesNotMatch(answerFromFacts('how many extras', f), /154/);
+});
+
+test('an over of commentary: each line is checked against its own ball, and a bad one is dropped alone', async () => {
+  const b = (o) => ({ batter: 'Arjun Rao', bowler: 'Ken Hill', runs: 0, extras: 0, extraType: null, wicket: false, wicketType: null, dismissed: null, ...o });
+  const lines = [{ id: 1, text: 'Arjun Rao nudges a single off Ken Hill.' }, { id: 2, text: 'Arjun Rao smashes a six!' }, { id: 9, text: 'No such ball.' }];
+  const ai = createAi({ store: {}, llm: async () => JSON.stringify({ lines }), factsFor: () => ({}) });
+  assert.deepEqual(await ai.upgradeOver([b({ seq: 41, runs: 1 }), b({ seq: 42 }), b({ seq: 43 })]), [{ seq: 41, text: 'Arjun Rao nudges a single off Ken Hill.' }]);
+  const down = createAi({ store: {}, llm: async () => { throw new Error('429'); }, factsFor: () => ({}) });
+  assert.deepEqual(await down.upgradeOver([b({ seq: 1 })]), []);
+});
+
+test('an open question still gets a true answer when the model is down, and an unanswerable one is still refused', async () => {
+  const f = { scope: { innings: 2, inningsNo: 2, battingTeam: 'India', bowlingTeam: 'Australia', current: true }, score: { runs: 25, wickets: 1, overs: '2.1', runRate: 11.54 }, target: 55, need: 30, ballsLeft: 17,
+    topBatters: [{ name: 'Samar Mehra', runs: 14, balls: 6, fours: 2, sixes: 0 }], topBowlers: [{ name: 'Beau Whitlock', wickets: 1, runs: 8, legalBalls: 6 }], fours: 2, sixes: 0, extras: { wides: 0, noBalls: 0, total: 0 }, roster: ['Samar Mehra', 'Beau Whitlock'], teams: ['India', 'Australia'] };
+  const ai = createAi({ store: {}, llm: async () => { throw new Error('timeout'); }, factsFor: () => f });
+  for (const q of ['Summarise how the innings has gone.', 'Which side has the upper hand right now?', 'How is India doing?']) {
+    const r = await ai.ask('demo', q);
+    assert.equal(r.source, 'data', q); assert.match(r.answer, /25\/1/); assert.match(r.answer, /30 more/); assert.match(r.answer, /Samar Mehra/);
+  }
+  for (const q of ['How has Virat Kohli been doing?', 'Give me a weather update', 'What happened in the 2011 World Cup final?']) assert.equal((await ai.ask('demo', q)).source, 'refusal', q);
 });
