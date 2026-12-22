@@ -1,6 +1,15 @@
 import { nextDelivery, newInnings, coinToss, registerToss } from './game.js';
 import { templateCommentary } from './ai.js';
 
+/** Plays past matches into an empty store, so a new install opens with real tables and stats instead of zeros. No broadcasting, no AI calls. */
+export function backfill(store, { matches, rng, oversLimit = 5, matchId = 'demo' }) {
+  store.ensureMatch(matchId, 'Krikbuzz demo');
+  if (store.lastSeq(matchId) > 0) return 0;
+  const sim = new Simulator({ store, rng, oversLimit, matchId, owner: 'backfill' });
+  while (store.getState(matchId).innings <= matches * 2) sim.bowl();
+  return matches;
+}
+
 /** Drives the always-live demo match. Only the lease holder bowls, so seq stays gap-free across instances. */
 export class Simulator {
   constructor({ store, rng, tickMs = 2500, oversLimit = 5, matchId = 'demo', owner, onBall, onToss }) {

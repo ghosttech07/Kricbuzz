@@ -14,7 +14,8 @@ export function standings(results, oversLimit = 5) {
     const rows = comps.get(res.competition) ?? comps.set(res.competition, new Map()).get(res.competition), w = winnerIdx(res);
     const used = (t) => (t.wickets >= 10 ? oversLimit : ballsOf(t.overs) / 6);
     res.teams.forEach((t, i) => {
-      const o = res.teams[1 - i], row = rows.get(t.name) ?? rows.set(t.name, { team: t.name, played: 0, won: 0, lost: 0, tied: 0, points: 0, forRuns: 0, forOvers: 0, againstRuns: 0, againstOvers: 0 }).get(t.name);
+      const o = res.teams[1 - i], row = rows.get(t.name) ?? rows.set(t.name, { team: t.name, played: 0, won: 0, lost: 0, tied: 0, points: 0, forRuns: 0, forOvers: 0, againstRuns: 0, againstOvers: 0, form: [] }).get(t.name);
+      if (row.form.length < 5) row.form.push(w === -1 ? 'T' : w === i ? 'W' : 'L'); // results arrive newest first
       row.played++; if (w === -1) { row.tied++; row.points += 1; } else if (w === i) { row.won++; row.points += 2; } else row.lost++;
       row.forRuns += t.runs; row.forOvers += used(t); row.againstRuns += o.runs; row.againstOvers += used(o);
     });
@@ -64,4 +65,35 @@ export function teamProfile(slug, results) {
   }
   return { team: { name: team.name, short: team.short, slug: team.slug, logo: team.logo, crest: team.crest }, record: rec, form: recent.slice(0, 5).map((x) => x.result), recent,
     headToHead: [...h2h.values()].sort((a, b) => b.played - a.played), squad: lineup(team) };
+}
+
+/** Record lists for one series. Rows are already limited to that series. Rates need a minimum sample so a two-ball cameo cannot top a list. */
+export function records(batRows, bowlRows, results, limit = 10) {
+  const batters = [...new Set(batRows.map((x) => x.name))].map((n) => {
+    const mine = batRows.filter((x) => x.name === n);
+    return named(n, { ...battingTotals(batRows, n), hundreds: mine.filter((x) => x.runs >= 100).length, fifties: mine.filter((x) => x.runs >= 50 && x.runs < 100).length });
+  });
+  const bowlers = [...new Set(bowlRows.map((x) => x.name))].map((n) => named(n, { ...bowlingTotals(bowlRows, n), five: bowlRows.filter((x) => x.name === n && x.wickets >= 5).length }));
+  const inns = (n) => `${n} inns`, overs = (b) => `${Math.floor(b / 6)}.${b % 6} overs`;
+  const list = (key, group, title, rows, value, note, order, keep = () => true, rule = null) => ({ key, group, title, rule,
+    rows: rows.filter(keep).sort(order).slice(0, limit).map((x) => ({ name: x.name, team: x.team, value: String(value(x)), note: note(x) })) });
+  const most = (key, group, title, rows, f, note) => list(key, group, title, rows, (x) => x[f], note, (a, b) => b[f] - a[f] || b.runs - a.runs, (x) => x[f] > 0);
+  const scores = batRows.map((x) => named(x.name, x)), spells = bowlRows.map((x) => named(x.name, x));
+  const sides = results.flatMap((m) => m.teams.map((t, i) => ({ name: t.name, team: null, runs: t.runs, wickets: t.wickets, overs: t.overs, against: m.teams[1 - i].name, matchNo: m.matchNo })));
+  return [
+    most('runs', 'Batting', 'Most runs', batters, 'runs', (x) => `${inns(x.innings)} · SR ${x.strikeRate.toFixed(1)}`),
+    list('highest', 'Batting', 'Highest score', scores, (x) => `${x.runs}${x.out ? '' : '*'}`, (x) => `${x.balls} balls · Match ${Math.ceil(x.innings / 2)}`, (a, b) => b.runs - a.runs || a.balls - b.balls, (x) => x.runs > 0),
+    most('hundreds', 'Batting', 'Most hundreds', batters, 'hundreds', (x) => `${x.runs} runs`),
+    most('fifties', 'Batting', 'Most fifties', batters, 'fifties', (x) => `${x.runs} runs`),
+    most('fours', 'Batting', 'Most fours', batters, 'fours', (x) => `${x.runs} runs`),
+    most('sixes', 'Batting', 'Most sixes', batters, 'sixes', (x) => `${x.runs} runs`),
+    list('strikeRate', 'Batting', 'Best strike rate', batters, (x) => x.strikeRate.toFixed(1), (x) => `${x.runs} off ${x.balls}`, (a, b) => b.strikeRate - a.strikeRate, (x) => x.balls >= 20, 'At least 20 balls faced'),
+    list('average', 'Batting', 'Best batting average', batters, (x) => x.average.toFixed(1), (x) => `${x.runs} runs`, (a, b) => b.average - a.average, (x) => x.innings >= 3 && x.average != null, 'At least 3 innings'),
+    most('wickets', 'Bowling', 'Most wickets', bowlers, 'wickets', (x) => `${overs(x.balls)} · econ ${x.economy.toFixed(2)}`),
+    list('bestBowling', 'Bowling', 'Best bowling figures', spells, (x) => `${x.wickets}/${x.runs}`, (x) => `${overs(x.balls)} · Match ${Math.ceil(x.innings / 2)}`, (a, b) => b.wickets - a.wickets || a.runs - b.runs, (x) => x.wickets > 0),
+    list('economy', 'Bowling', 'Best economy', bowlers, (x) => x.economy.toFixed(2), (x) => `${x.wickets} wkts · ${overs(x.balls)}`, (a, b) => a.economy - b.economy || b.balls - a.balls, (x) => x.balls >= 12, 'At least 2 overs bowled'),
+    list('bowlingStrikeRate', 'Bowling', 'Best bowling strike rate', bowlers, (x) => (x.balls / x.wickets).toFixed(1), (x) => `${x.wickets} wkts`, (a, b) => a.balls / a.wickets - b.balls / b.wickets, (x) => x.wickets >= 3, 'At least 3 wickets'),
+    most('five', 'Bowling', 'Most 5-wicket hauls', bowlers, 'five', (x) => `${x.wickets} wkts`),
+    list('totals', 'Team', 'Highest team totals', sides, (x) => `${x.runs}/${x.wickets}`, (x) => `v ${x.against} · Match ${x.matchNo}`, (a, b) => b.runs - a.runs || a.wickets - b.wickets, (x) => x.runs > 0),
+  ].map((c) => (c.key === 'five' ? { ...c, key: 'fiveWickets' } : c));
 }

@@ -4,11 +4,21 @@ export const BUCKETS = ['0-5', '6-10', '11+'];
 /* ---- teams, squads and the fixture schedule (pure data, shared with the browser) ---- */
 // Squads are fictional and generated deterministically: every match here is simulated.
 const POOLS = {
-  ind: { f: ['Aarav', 'Vihaan', 'Reyansh', 'Ishaan', 'Kabir', 'Arnav', 'Dhruv', 'Yash', 'Neel', 'Tanmay', 'Parth', 'Shaurya', 'Veer', 'Advait'], l: ['Mehra', 'Deshmukh', 'Pillai', 'Banerjee', 'Chaudhary', 'Kulkarni', 'Menon', 'Naidu', 'Bhatt', 'Ghosh', 'Sethi', 'Trivedi', 'Rastogi', 'Bajaj'] },
+  ind: { f: ['Aarav', 'Vihaan', 'Reyansh', 'Ishaan', 'Kabir', 'Arnav', 'Dhruv', 'Yash', 'Neel', 'Tanmay', 'Parth', 'Shaurya', 'Veer', 'Advait', 'Rudra', 'Atharv', 'Krish', 'Om', 'Samar', 'Nakul', 'Harsh', 'Manav', 'Ritvik', 'Sarthak'], l: ['Mehra', 'Deshmukh', 'Pillai', 'Banerjee', 'Chaudhary', 'Kulkarni', 'Menon', 'Naidu', 'Bhatt', 'Ghosh', 'Sethi', 'Trivedi', 'Rastogi', 'Bajaj', 'Chopra', 'Hegde', 'Sinha', 'Rao', 'Dubey', 'Kapadia', 'Shetty', 'Varma', 'Solanki', 'Ahluwalia'] },
   aus: { f: ['Lachlan', 'Hamish', 'Callum', 'Riley', 'Declan', 'Flynn', 'Darcy', 'Beau', 'Jaxon', 'Harvey', 'Archie', 'Zane', 'Cooper', 'Mason'], l: ['Holloway', 'Pritchard', 'Whitlock', 'Fairbairn', 'Kingsley', 'Bannister', 'Thackeray', 'Mulgrave', 'Ashworth', 'Dunmore', 'Penhall', 'Strickland', 'Gallagher', 'Hartnett'] },
   eng: { f: ['Toby', 'Callan', 'Jasper', 'Freddie', 'Rupert', 'Ellis', 'Hugo', 'Alfie', 'Barnaby', 'Rory', 'Miles', 'Tristan', 'Wilf', 'Ned'], l: ['Ashdown', 'Pemberton', 'Hargreaves', 'Radcliffe', 'Winterbourne', 'Cartwright', 'Fenwick', 'Lockwood', 'Thornley', 'Whitcombe', 'Aldridge', 'Kettering', 'Ramsbottom', 'Sutcliffe'] },
   pak: { f: ['Zain', 'Hamza', 'Saad', 'Faizan', 'Awais', 'Talha', 'Daniyal', 'Rehan', 'Shayan', 'Arslan', 'Mubashir', 'Usman', 'Furqan', 'Adeel'], l: ['Qureshi', 'Chaudhry', 'Abbasi', 'Siddiqui', 'Mirza', 'Niazi', 'Bhatti', 'Gillani', 'Warraich', 'Cheema', 'Lodhi', 'Tareen', 'Janjua', 'Raza'] },
   sa: { f: ['Pieter', 'Johan', 'Thabo', 'Sipho', 'Wian', 'Duan', 'Ruan', 'Jaco', 'Bheki', 'Kagiso', 'Hennie', 'Stiaan', 'Neil', 'Lungi'], l: ['Venter', 'Kruger', 'Oosthuizen', 'Mthembu', 'Zondi', 'Coetzer', 'Naidoo', 'Jonker', 'Brink', 'Swanepoel', 'Mabaso', 'Louw', 'Engelbrecht', 'Botha'] },
+  ban: { f: ['Tanvir', 'Rakib', 'Sabbir', 'Mehedi', 'Nayeem', 'Shoriful', 'Towhid', 'Anik'], l: ['Hossain', 'Rahman', 'Islam', 'Ahmed', 'Sarkar', 'Miah', 'Kabir', 'Chowdhury'] },
+  sl: { f: ['Kasun', 'Dinuka', 'Pathum', 'Lahiru', 'Nuwan', 'Sadeera', 'Chamika', 'Isuru'], l: ['Perera', 'Fernando', 'Silva', 'Bandara', 'Jayasuriya', 'Ratnayake', 'Gunawardena', 'Herath'] },
+  wi: { f: ['Kemar', 'Shamar', 'Akeem', 'Jediah', 'Kofi', 'Romario', 'Teddy', 'Alick'], l: ['Blackwood', 'Joseph', 'Charles', 'Greaves', 'Hinds', 'Braithwaite', 'Sinclair', 'Forde'] },
+  afg: { f: ['Naveed', 'Farid', 'Ikram', 'Sediq', 'Wahid', 'Bashir', 'Noor', 'Khalil'], l: ['Zadran', 'Shinwari', 'Momand', 'Safi', 'Stanikzai', 'Ahmadzai', 'Ghafari', 'Omarkhil'] },
+  ire: { f: ['Cian', 'Oisin', 'Fionn', 'Ronan', 'Eoin', 'Darragh', 'Tadhg', 'Lorcan'], l: ['Byrne', 'Doyle', 'Kavanagh', 'Mulligan', 'Sheehan', 'Quinlan', 'Brennan', 'Foley'] },
+  zim: { f: ['Tendai', 'Tapiwa', 'Farai', 'Tinashe', 'Blessing', 'Kudzai', 'Takunda', 'Simba'], l: ['Moyo', 'Ncube', 'Dube', 'Chikore', 'Marufu', 'Sibanda', 'Gumbo', 'Mutasa'] },
+  sco: { f: ['Angus', 'Euan', 'Fraser', 'Hamish', 'Ruaridh', 'Lewis', 'Gregor', 'Iain'], l: ['MacLeod', 'Sinclair', 'Buchanan', 'Drummond', 'Kerr', 'Gillespie', 'Rennie', 'Cunningham'] },
+  usa: { f: ['Tyler', 'Jordan', 'Nikhil', 'Austin', 'Caleb', 'Devon', 'Ryan', 'Andre'], l: ['Brooks', 'Patel', 'Rivera', 'Hayes', 'Sullivan', 'Reddy', 'Carter', 'Nolan'] },
+  jpn: { f: ['Haruto', 'Sota', 'Ren', 'Kaito', 'Yuki', 'Daiki', 'Takumi', 'Hiro'], l: ['Tanaka', 'Suzuki', 'Kobayashi', 'Nakamura', 'Yamamoto', 'Ito', 'Watanabe', 'Sato'] },
+  tan: { f: ['Baraka', 'Juma', 'Amani', 'Hamisi', 'Rashidi', 'Zuberi', 'Faraji', 'Neema'], l: ['Mushi', 'Kimaro', 'Mwakyusa', 'Selemani', 'Massawe', 'Lyimo', 'Ngowi', 'Shayo'] },
   nz: { f: ['Tane', 'Hemi', 'Rawiri', 'Wiremu', 'Tama', 'Kauri', 'Ihaka', 'Rangi', 'Nikau', 'Mika', 'Tipene', 'Ariki', 'Matiu', 'Hone'], l: ['Parata', 'Tawhiri', 'Hapi', 'Kereama', 'Ngata', 'Rangihuna', 'Whaanga', 'Pomare', 'Tamihana', 'Kingi', 'Wihongi', 'Paora', 'Huata', 'Reihana'] },
 };
 // name, short, slug, region, crest emblem, primary and secondary colour
@@ -33,6 +43,43 @@ const DEFS = [
   ['Delhi', 'DEL', 'delhi', 'ind', 'sun', '#1565c0', '#e53935'],
   ['Perth Scorchers', 'PS', 'perth-scorchers', 'aus', 'sun', '#f26b21', '#2b2b2b'],
   ['Brisbane Heat', 'BH', 'brisbane-heat', 'aus', 'bolt', '#0f8b8d', '#ff6b35'],
+  // the rest of the leagues
+  ['Gujarat Titans', 'GT', 'gujarat-titans', 'ind', 'bolt', '#14213d', '#c9a227'],
+  ['Punjab Kings', 'PBKS', 'punjab-kings', 'ind', 'chevron', '#c8102e', '#e8e8e8'],
+  ['Rajasthan Royals', 'RR', 'rajasthan-royals', 'ind', 'crown', '#d5236f', '#ffe3f1'],
+  ['Delhi Capitals', 'DC', 'delhi-capitals', 'ind', 'diamond', '#17479e', '#ef1b23'],
+  ['Sunrisers Hyderabad', 'SRH', 'sunrisers-hyderabad', 'ind', 'sun', '#e8590c', '#1c1c1c'],
+  ['Lucknow Super Giants', 'LSG', 'lucknow-super-giants', 'ind', 'wave', '#0a6fb7', '#f28c28'],
+  ['Peshawar Zalmi', 'PZ', 'peshawar-zalmi', 'pak', 'bolt', '#d4a800', '#14213d'],
+  ['Islamabad United', 'IU', 'islamabad-united', 'pak', 'diamond', '#c0171d', '#ffffff'],
+  ['Multan Sultans', 'MUL', 'multan-sultans', 'pak', 'crown', '#0f6b4f', '#f2c14e'],
+  ['Quetta Gladiators', 'QG', 'quetta-gladiators', 'pak', 'chevron', '#4a1d7a', '#f0b429'],
+  ['Hyderabad Kingsmen', 'HK', 'hyderabad-kingsmen', 'pak', 'petals', '#7a1f2b', '#f5d76e'],
+  ['Rawalpindiz', 'RWP', 'rawalpindiz', 'pak', 'crescent', '#0b7285', '#ffffff'],
+  ['Adelaide Strikers', 'AS', 'adelaide-strikers', 'aus', 'bolt', '#0072ce', '#ffffff'],
+  ['Hobart Hurricanes', 'HH', 'hobart-hurricanes', 'aus', 'wave', '#5b2a86', '#d9c7f2'],
+  ['Melbourne Renegades', 'MR', 'melbourne-renegades', 'aus', 'diamond', '#c1121f', '#111111'],
+  ['Sydney Thunder', 'ST', 'sydney-thunder', 'aus', 'bolt', '#8ab800', '#14213d'],
+  ['England U19', 'E19', 'england-u19', 'eng', 'rose', '#2a4a8f', '#ff6b6b'],
+  ['South Africa U19', 'S19', 'south-africa-u19', 'sa', 'petals', '#148f5c', '#ffd43b'],
+  ['Pakistan U19', 'P19', 'pakistan-u19', 'pak', 'crescent', '#178a50', '#ffffff'],
+  ['New Zealand U19', 'N19', 'new-zealand-u19', 'nz', 'fern', '#2b3038', '#e6e6e6'],
+  ['Bangladesh U19', 'B19', 'bangladesh-u19', 'ban', 'sun', '#0a6b47', '#f42a41'],
+  ['Sri Lanka U19', 'SL19', 'sri-lanka-u19', 'sl', 'petals', '#1a3f8f', '#ffbe29'],
+  ['West Indies U19', 'W19', 'west-indies-u19', 'wi', 'sun', '#7b1f3a', '#f5c518'],
+  ['Afghanistan U19', 'AF19', 'afghanistan-u19', 'afg', 'star', '#1553a1', '#e03131'],
+  ['Ireland U19', 'IR19', 'ireland-u19', 'ire', 'chevron', '#169b62', '#ff883e'],
+  ['Zimbabwe U19', 'Z19', 'zimbabwe-u19', 'zim', 'star', '#b91c1c', '#ffd100'],
+  ['Scotland U19', 'SC19', 'scotland-u19', 'sco', 'cross', '#20356b', '#b197fc'],
+  ['USA U19', 'US19', 'usa-u19', 'usa', 'star', '#0a3161', '#e8112d'],
+  ['Japan U19', 'J19', 'japan-u19', 'jpn', 'sun', '#8f0f22', '#ffffff'],
+  ['Tanzania U19', 'T19', 'tanzania-u19', 'tan', 'wave', '#0f7d8c', '#fcd116'],
+  ['Karnataka', 'KAR', 'karnataka', 'ind', 'crown', '#a61e22', '#ffd23f'],
+  ['Tamil Nadu', 'TN', 'tamil-nadu', 'ind', 'six', '#f2b705', '#123a7a'],
+  ['Bengal', 'BEN', 'bengal', 'ind', 'bat', '#5b2d8e', '#f2c14e'],
+  ['Punjab', 'PUN', 'punjab', 'ind', 'wheel', '#b4232a', '#ffffff'],
+  ['Baroda', 'BRD', 'baroda', 'ind', 'diamond', '#0f766e', '#fbbf24'],
+  ['Saurashtra', 'SAU', 'saurashtra', 'ind', 'wave', '#1e40af', '#fca311'],
 ];
 const hash = (str) => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const used = new Set();
@@ -52,6 +99,9 @@ const VENUES = [
   ['Deccan Academy Ground', 'Hyderabad', 'India', 14000, 'Flat, good for batting'], ['Thames Meadow Park', 'London', 'England', 25000, 'Green, helps seam'],
   ['Lakeside Garden Stadium', 'Bengaluru', 'India', 38000, 'Flat, small boundaries'], ['Kiwi Bay Oval', 'Wellington', 'New Zealand', 31000, 'Windy, helps pace'],
   ['Maidan Club Ground', 'Mumbai', 'India', 20000, 'Balanced'], ['Swan Valley Arena', 'Perth', 'Australia', 60000, 'Fast and bouncy'],
+  ['Indus Bank Stadium', 'Karachi', 'Pakistan', 34000, 'Flat, rewards timing'], ['Margalla View Ground', 'Islamabad', 'Pakistan', 21000, 'Seam early, then true'],
+  ['Yarra Park Oval', 'Melbourne', 'Australia', 52000, 'Big square boundaries'], ['Torrens Gardens', 'Adelaide', 'Australia', 30000, 'Short square, long straight'],
+  ['Table Bay Ground', 'Cape Town', 'South Africa', 25000, 'Swing in the air'], ['Highveld Park', 'Johannesburg', 'South Africa', 28000, 'High and fast'],
 ].map(([name, city, country, capacity, pitch]) => ({ name, city, country, capacity, pitch }));
 /** Demo ticket stands: price per seat (demo currency) and the share of the ground each one holds. */
 export const STANDS = [
@@ -59,14 +109,45 @@ export const STANDS = [
   { id: 'general', name: 'General Stand', price: 18, share: 0.5 }, { id: 'family', name: 'Family Enclosure', price: 12, share: 0.15 },
 ];
 export const standSeats = (venue, stand) => Math.floor(venue.capacity * stand.share);
-export const FIXTURES = [
-  ['india', 'australia', 'International T20'], ['mumbai-indians', 'chennai-super-kings', 'IPL'], ['lahore-qalandars', 'karachi-kings', 'PSL'],
-  ['sydney-sixers', 'melbourne-stars', 'Big Bash'], ['india-u19', 'australia-u19', 'U19 World Cup'], ['england', 'south-africa', 'International T20'],
-  ['royal-challengers', 'kolkata-knight-riders', 'IPL'], ['pakistan', 'new-zealand', 'International T20'], ['mumbai', 'delhi', 'Domestic T20'],
-  ['perth-scorchers', 'brisbane-heat', 'Big Bash'],
-].map(([a, b, competition], i) => ({ competition, teams: [team(a), team(b)], venue: VENUES[i] }));
+/* The schedule: each league plays round robin rounds, so every team turns up, and the competitions take turns. */
+const roundRobin = (slugs, rounds) => {
+  const n = slugs.length, rest = slugs.slice(1), out = [];
+  for (let r = 0; r < rounds; r++) {
+    const order = [slugs[0], ...rest.slice(r % (n - 1)), ...rest.slice(0, r % (n - 1))];
+    for (let i = 0; i < n / 2; i++) out.push(r % 2 ? [order[n - 1 - i], order[i]] : [order[i], order[n - 1 - i]]);
+  }
+  return out;
+};
+const league = (competition, host, rounds, slugs) => roundRobin(slugs, rounds).map(([a, b]) => ({ competition, host, pair: [a, b] }));
+const tour = (host, a, b, games) => Array.from({ length: games }, () => ({ competition: 'International T20', host, pair: [a, b] }));
+const BLOCKS = [
+  tour('India', 'india', 'australia', 4),
+  league('IPL', 'India', 4, ['mumbai-indians', 'chennai-super-kings', 'royal-challengers', 'kolkata-knight-riders', 'gujarat-titans', 'punjab-kings', 'rajasthan-royals', 'delhi-capitals', 'sunrisers-hyderabad', 'lucknow-super-giants']),
+  league('PSL', 'Pakistan', 4, ['lahore-qalandars', 'karachi-kings', 'peshawar-zalmi', 'islamabad-united', 'multan-sultans', 'quetta-gladiators', 'hyderabad-kingsmen', 'rawalpindiz']),
+  league('Big Bash', 'Australia', 4, ['sydney-sixers', 'melbourne-stars', 'perth-scorchers', 'brisbane-heat', 'adelaide-strikers', 'hobart-hurricanes', 'melbourne-renegades', 'sydney-thunder']),
+  league('U19 World Cup', 'South Africa', 2, ['india-u19', 'australia-u19', 'england-u19', 'south-africa-u19', 'pakistan-u19', 'new-zealand-u19', 'bangladesh-u19', 'sri-lanka-u19', 'west-indies-u19', 'afghanistan-u19', 'ireland-u19', 'zimbabwe-u19', 'scotland-u19', 'usa-u19', 'japan-u19', 'tanzania-u19']),
+  tour('England', 'england', 'south-africa', 4),
+  tour('Pakistan', 'pakistan', 'new-zealand', 4),
+  league('Domestic T20', 'India', 3, ['mumbai', 'delhi', 'karnataka', 'tamil-nadu', 'bengal', 'punjab', 'baroda', 'saurashtra']),
+];
+const turns = new Map();
+export const FIXTURES = BLOCKS.flatMap((list, block) => list.map((m, i) => ({ ...m, at: i / list.length, block }))).sort((x, y) => x.at - y.at || x.block - y.block).map(({ competition, host, pair }) => {
+  const grounds = VENUES.filter((v) => v.country === host), k = turns.get(host) ?? 0; turns.set(host, k + 1);
+  return { competition, teams: pair.map(team), venue: grounds[k % grounds.length] };
+});
 /** The schedule loops forever, like the demo match. matchNo is 1-based; match n is innings 2n-1 and 2n. */
 export const fixtureOf = (matchNo) => FIXTURES[(matchNo - 1) % FIXTURES.length];
+
+/* A series is a league or tournament (with a points table), or a two-team international tour (with a series score and no table). */
+const LEAGUES = new Set(['IPL', 'PSL', 'Big Bash', 'U19 World Cup', 'Domestic T20']);
+const slugOf = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+const seriesKey = (f) => (LEAGUES.has(f.competition) ? f.competition : `${f.teams[0].name} v ${f.teams[1].name}`);
+export const SERIES = [...new Set(FIXTURES.map(seriesKey))].map((key) => {
+  const mine = FIXTURES.filter((f) => seriesKey(f) === key), hasTable = LEAGUES.has(key);
+  return { slug: slugOf(key), name: hasTable ? key : `${key} T20Is`, hasTable, teams: [...new Set(mine.flatMap((f) => f.teams))] };
+});
+export const seriesOf = (matchNo) => SERIES.find((s) => s.slug === slugOf(seriesKey(fixtureOf(matchNo))));
+export const seriesOfTeam = (slug) => SERIES.find((s) => s.teams.some((t) => t.slug === slug)) ?? null;
 
 /** Roles by batting position. Positions 7 to 11 are the bowlers the engine uses, so the labels match what happens in the match. */
 const ROLES = ['Opening batter', 'Opening batter', 'Top-order batter', 'Top-order batter', 'Wicketkeeper batter', 'All-rounder', 'Fast bowler', 'Fast bowler', 'Spinner', 'Spinner', 'Fast bowler'];

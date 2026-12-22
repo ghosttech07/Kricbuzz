@@ -14,7 +14,7 @@ test('upgrading from the two-team schedule clears old match data but keeps user 
     s = new Store(path); s.ensureMatch('demo', 't');
     assert.equal(s.lastSeq('demo'), 0); assert.equal(s.getState('demo').innings, 1);
     assert.equal(s.userByEmail('keep@test.dev').name, 'Keep');
-    assert.equal(s.getMeta('schedule'), 'v2'); s.close();
+    assert.equal(s.getMeta('schedule'), 'v3'); s.close();
     s = new Store(path); s.ensureMatch('demo', 't'); s.db.exec("INSERT INTO balls VALUES('demo',1,1,0,1,1,1,0,NULL,1,0,NULL,'A','B',NULL,'New',1,0,1,NULL,'c',1)"); s.close();
     s = new Store(path); assert.equal(s.lastSeq('demo'), 1, 'a current database is left alone'); s.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }

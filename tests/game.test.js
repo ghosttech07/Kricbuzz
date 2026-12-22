@@ -166,15 +166,17 @@ test('the toss decides who bats first; with no toss the schedule order is the fa
   resetTosses();
 });
 
-test('every fixture has its own venue with a stadium, city, country and capacity', () => {
+test('every fixture has a venue with a stadium, city, country and capacity', () => {
   const names = new Set();
   for (const f of FIXTURES) {
     const v = f.venue; assert.ok(v, f.competition);
     for (const k of ['name', 'city', 'country', 'pitch']) assert.ok(typeof v[k] === 'string' && v[k].length > 2, k);
     assert.ok(Number.isInteger(v.capacity) && v.capacity >= 5000); names.add(v.name);
   }
-  assert.equal(names.size, FIXTURES.length, 'no two fixtures share a stadium');
-  assert.equal(fixtureOf(11).venue.name, fixtureOf(1).venue.name, 'the schedule loops, so do the venues');
+  assert.ok(names.size >= 10, 'matches are spread over many grounds');
+  assert.ok(FIXTURES.filter((f) => f.competition === 'PSL').every((f) => f.venue.country === 'Pakistan'), 'a league is played in its own country');
+  assert.ok(FIXTURES.filter((f) => f.competition === 'IPL').every((f) => f.venue.country === 'India'));
+  assert.equal(fixtureOf(FIXTURES.length + 1).venue.name, fixtureOf(1).venue.name, 'the schedule loops, so do the venues');
 });
 
 test('stands: ids unique, prices positive, shares of the ground add up to at most 1', () => {

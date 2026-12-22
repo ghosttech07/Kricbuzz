@@ -12,8 +12,8 @@ import { sendersFromEnv, googleVerifier } from './senders.js';
 import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
 import { venueRecords } from './venue.js';
 import { buildNews } from './news.js';
-import { standings, leaders, playerProfile, teamProfile } from './stats.js';
-import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, STANDS, standSeats, TEAMS } from './game.js';
+import { standings, leaders, playerProfile, teamProfile, records } from './stats.js';
+import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -226,6 +226,22 @@ export async function createApp(o = {}) {
   const memo = (ms, fn) => { let at = 0, v; return () => { if (Date.now() - at > ms) { v = fn(); at = Date.now(); } return v; }; };
   const allResults = memo(2000, () => resultsOf('demo', 100000));
   const rows = memo(2000, () => ({ bat: store.battingRows('demo'), bowl: store.bowlingRows('demo') }));
+  const side = (t) => ({ name: t.name, short: t.short, slug: t.slug, logo: t.logo });
+  const seriesResults = (s) => allResults().filter((m) => seriesOf(m.matchNo).slug === s.slug);
+  const fullTable = (s, results) => { // every side is listed, including those yet to play
+    const rows = standings(results, oversLimit)[0]?.rows ?? [], seen = new Set(rows.map((r) => r.team));
+    return [...rows, ...s.teams.filter((t) => !seen.has(t.name)).map((t) => ({ team: t.name, short: t.short, slug: t.slug, logo: t.logo, played: 0, won: 0, lost: 0, tied: 0, points: 0, nrr: 0, form: [] }))];
+  };
+  app.get('/api/series', (_req, res) => res.json({ series: SERIES.map((s) => ({ slug: s.slug, name: s.name, hasTable: s.hasTable, teams: s.teams.map(side), played: seriesResults(s).length })) }));
+  app.get('/api/series/:slug', (req, res) => {
+    const s = SERIES.find((x) => x.slug === req.params.slug); if (!s) return err(res, 404, 'not_found', 'Unknown series');
+    const results = seriesResults(s), r = rows(), here = (x) => seriesOf(Math.ceil(x.innings / 2)).slug === s.slug;
+    const wins = (name) => results.filter((m) => { const i = m.teams.findIndex((t) => t.name === name); return i >= 0 && m.teams[i].runs > m.teams[1 - i].runs; }).length;
+    res.json({ slug: s.slug, name: s.name, hasTable: s.hasTable, teams: s.teams.map(side), results: results.slice(0, 20), played: results.length,
+      table: s.hasTable ? fullTable(s, results) : null,
+      score: s.hasTable ? null : s.teams.map((t) => ({ ...side(t), won: wins(t.name) })), tied: results.filter((m) => m.teams[0].runs === m.teams[1].runs).length,
+      stats: records(r.bat.filter(here), r.bowl.filter(here), results), boundaries: r.bat.filter(here).reduce((n, x) => ({ fours: n.fours + x.fours, sixes: n.sixes + x.sixes }), { fours: 0, sixes: 0 }), simulated: true });
+  });
   app.get('/api/stats/leaders', (_req, res) => { const r = rows(); res.json(leaders(r.bat, r.bowl)); });
   app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });

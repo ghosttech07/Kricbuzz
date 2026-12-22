@@ -43,9 +43,9 @@ export class Store {
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash)');
     this.privacy = makePrivacy('krikbuzz-unconfigured-store'); // only until the app calls usePrivacy() with the real key
     this.cache = new Map();
-    // Matches used to be one fixed pair of teams. Old balls would not match the fixture schedule, so start match data fresh once. Users are kept.
-    if (this.getMeta('schedule') !== 'v2') {
-      this.tx(() => { for (const t of ['balls', 'predictions', 'chat', 'summaries']) this.db.exec(`DELETE FROM ${t}`); this.db.exec("DELETE FROM meta WHERE key LIKE 'state:%' OR key LIKE 'lease:%'"); this.setMeta('schedule', 'v2'); });
+    // Ball history only makes sense against the schedule it was played on. When the schedule changes, start match data fresh once. Users are kept.
+    if (this.getMeta('schedule') !== 'v3') {
+      this.tx(() => { for (const t of ['balls', 'predictions', 'chat', 'summaries']) this.db.exec(`DELETE FROM ${t}`); this.db.exec("DELETE FROM meta WHERE key LIKE 'state:%' OR key LIKE 'lease:%' OR key LIKE 'toss:%'"); this.setMeta('schedule', 'v3'); });
     }
   }
   q(sql) { let s = this.cache.get(sql); if (!s) this.cache.set(sql, (s = this.db.prepare(sql))); return s; }
