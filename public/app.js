@@ -17,8 +17,11 @@ const PREFS = { wk: true, ms: true, start: false, mine: false, fx: true, theme: 
 S.prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('kb_prefs') || '{}') };
 S.follow = JSON.parse(localStorage.getItem('kb_follow') || '[]');
 function applyPrefs() { document.documentElement.dataset.theme = S.prefs.theme; document.documentElement.dataset.text = S.prefs.text; document.querySelector('meta[name=theme-color]')?.setAttribute('content', S.prefs.theme === 'light' ? '#f3f4f9' : '#0b0e17'); }
-function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); }
-applyPrefs();
+/* the top-bar button shows where a tap will take you: sun while dark, moon while light */
+function paintTheme() { const b = $('#theme'), to = S.prefs.theme === 'light' ? 'dark' : 'light'; b.querySelector('use').setAttribute('href', to === 'light' ? '#i-sun' : '#i-moon'); b.setAttribute('aria-label', `Switch to ${to} mode`); b.title = `Switch to ${to} mode`; }
+function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); paintTheme(); }
+applyPrefs(); paintTheme();
+$('#theme').onclick = () => { setPref('theme', S.prefs.theme === 'light' ? 'dark' : 'light'); if (S.route.name === 'account') route(true); };
 
 /* ---------- helpers ---------- */
 function h(tag, attrs = {}, ...kids) {
