@@ -22,7 +22,7 @@ Node >= 24 (uses built-in `node:sqlite`). No build step.
 | `RESEND_API_KEY` + `MAIL_FROM` | off | sends email sign-in codes. Without them the email option is hidden in production (locally the code prints to the server console) |
 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM` | off | sends phone sign-in codes by SMS, same rule |
 | `TRUST_PROXY` | `0` (`1` in production) | how many reverse proxies sit in front; client IPs for rate limits come from `X-Forwarded-For` only if this is above 0 |
-| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. To stay inside free quotas, AI commentary is written only while a client is connected (at most one line per 10 s for wickets and boundaries, 30 s otherwise; other balls keep the template line), and a provider that answers 429 is rested for a minute. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
 
 Signup always creates a `fan`; the only way to get `admin` is the seeded account.

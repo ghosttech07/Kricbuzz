@@ -37,3 +37,23 @@ test('a single key works alone', async () => {
   assert.equal(await llm({ system: 's', user: 'u' }), 'only groq');
   assert.equal(llm.provider, 'groq');
 });
+
+test('a provider that answers 429 is rested, then tried again after the cooldown', async () => {
+  let t = 1000;
+  const f = stub({ gemini: bad(429), groq: oai('from groq') });
+  const llm = makeLlm({ GEMINI_API_KEY: 'a', GROQ_API_KEY: 'b' }, f, () => t);
+  await llm({ system: 's', user: 'u' });
+  await llm({ system: 's', user: 'u' });
+  assert.deepEqual(f.calls, ['gemini', 'groq', 'groq']);
+  t += 61_000;
+  await llm({ system: 's', user: 'u' });
+  assert.deepEqual(f.calls.slice(3), ['gemini', 'groq']);
+});
+
+test('when every provider is resting it fails at once without calling anyone', async () => {
+  const f = stub({ gemini: bad(429), groq: bad(429) });
+  const llm = makeLlm({ GEMINI_API_KEY: 'a', GROQ_API_KEY: 'b' }, f, () => 1000);
+  await assert.rejects(() => llm({ system: 's', user: 'u' }));
+  await assert.rejects(() => llm({ system: 's', user: 'u' }));
+  assert.equal(f.calls.length, 2);
+});

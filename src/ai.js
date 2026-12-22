@@ -73,6 +73,18 @@ export function templateCommentary(ball) {
   return `${batter} takes ${ball.runs === 1 ? 'a single' : `${ball.runs} runs`} off ${bowler}.`;
 }
 
+/** Decides which balls are worth a model call. A ball every few seconds, all day, would exhaust a free quota:
+ *  the model is used only while someone is watching, and sooner for wickets and boundaries. Every ball keeps its template line. */
+export function createCommentaryGate({ now = Date.now, bigGapMs = 10_000, plainGapMs = 30_000 } = {}) {
+  let last = -Infinity;
+  return (ball, watchers) => {
+    const big = ball.wicket || ball.runs === 4 || ball.runs === 6;
+    if (!watchers || now() - last < (big ? bigGapMs : plainGapMs)) return false;
+    last = now();
+    return true;
+  };
+}
+
 /* ---------- facts + deterministic answers ---------- */
 export function buildFacts(store, matchId) {
   const st = store.getState(matchId);

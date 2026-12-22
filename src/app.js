@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
 import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
-import { createAi } from './ai.js';
+import { createAi, createCommentaryGate } from './ai.js';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
 import { sendersFromEnv, googleVerifier } from './senders.js';
@@ -45,11 +45,12 @@ export async function createApp(o = {}) {
   const hub = new Hub({ store, redisUrl: o.redisUrl ?? process.env.REDIS_URL ?? null });
   hub.attach(server);
 
+  const worthModelCall = createCommentaryGate();
   const afterBall = ({ ball, scored, ended }) => {
     const id = ball.matchId;
     hub.publish(id, ball);
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
-    ai.upgradeCommentary(ball).then((t) => { if (t) { store.setCommentary(id, ball.seq, t); hub.publish(id, { type: 'commentary', matchId: id, seq: ball.seq, text: t }); } }).catch(() => {});
+    if (worthModelCall(ball, hub.rooms.get(id)?.size ?? 0)) ai.upgradeCommentary(ball).then((t) => { if (t) { store.setCommentary(id, ball.seq, t); hub.publish(id, { type: 'commentary', matchId: id, seq: ball.seq, text: t }); } }).catch(() => {});
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
   setTossLoader((n) => store.getToss('demo', n));
