@@ -13,15 +13,12 @@ const S = { m: null, inn: [], lastSeq: 0, token: localStorage.getItem('kb_token'
   route: { name: 'home' }, tab: 'live', nav: 0, filter: 'all', results: null, resErr: false, past: null, acct: null, editing: false,
   chat: [], board: null, preds: [], summary: null, pick: null,
   alerts: localStorage.getItem('kb_alerts') === '1', loading: true, loadErr: null, fresh: 0, conn: 'wait' };
-const PREFS = { wk: true, ms: true, start: false, mine: false, sound: false, theme: 'dark', text: 'normal' };
+const PREFS = { wk: true, ms: true, start: false, mine: false, sound: false, text: 'normal' };
 S.prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('kb_prefs') || '{}') };
 S.follow = JSON.parse(localStorage.getItem('kb_follow') || '[]');
-function applyPrefs() { document.documentElement.dataset.theme = S.prefs.theme; document.documentElement.dataset.text = S.prefs.text; document.querySelector('meta[name=theme-color]')?.setAttribute('content', S.prefs.theme === 'light' ? '#f3f4f9' : '#0b0e17'); }
-/* the top-bar button shows where a tap will take you: sun while dark, moon while light */
-function paintTheme() { const b = $('#theme'), to = S.prefs.theme === 'light' ? 'dark' : 'light'; b.querySelector('use').setAttribute('href', to === 'light' ? '#i-sun' : '#i-moon'); b.setAttribute('aria-label', `Switch to ${to} mode`); b.title = `Switch to ${to} mode`; }
-function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); paintTheme(); }
-applyPrefs(); paintTheme();
-$('#theme').onclick = () => { setPref('theme', S.prefs.theme === 'light' ? 'dark' : 'light'); if (S.route.name === 'account') route(true); };
+function applyPrefs() { document.documentElement.dataset.text = S.prefs.text; }
+function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); }
+applyPrefs();
 
 /* ---------- helpers ---------- */
 function h(tag, attrs = {}, ...kids) {
@@ -832,7 +829,7 @@ async function signInView() {
     const googleBtn = cfg.google ? g : choice('Continue with Google', 'Use your Google account', h('b', { class: 'g-mark' }, 'G'), () => {}, false);
     if (cfg.google) loadGoogle().then(() => {
       window.google.accounts.id.initialize({ client_id: cfg.google, callback: async ({ credential }) => { try { finishSignIn(await api('/auth/google', { method: 'POST', body: { credential } })); } catch (e) { fail(e.message); } } });
-      window.google.accounts.id.renderButton(g, { theme: 'filled_black', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(340, box.clientWidth - 40 || 320) });
+      window.google.accounts.id.renderButton(g, { theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(340, box.clientWidth - 40 || 320) });
     }).catch(() => { g.replaceChildren(h('p', { class: 'fine' }, 'Google sign-in could not load. Check your connection.')); });
     return [h('h1', {}, 'Sign in'), h('p', { class: 'p-lead' }, 'Pick whichever is easiest. There is no password to remember.'), googleBtn,
       choice('Continue with email', 'We email you a 6-digit code', svgIcon('i-mail'), () => { ch = 'email'; step = 'target'; draw(); }, cfg.email),
@@ -923,7 +920,7 @@ function settingsCard() {
   return h('section', { class: 'card settings' }, h('div', { class: 'card-h' }, 'Alerts and display'),
     h('p', { class: 'fine', style: 'padding-top:12px' }, 'Alerts show while Krikbuzz is open. The bell on a match turns on system notifications.'),
     sw('wk', 'Wickets'), sw('ms', 'Milestones', 'A batter reaching 25, 50 or 100'), sw('start', 'Match start'), sw('mine', 'Only my teams', S.follow.length ? 'Alerts for matches with a team you follow' : 'Follow a team first, from its page'), sw('sound', 'Sound and vibration', 'A buzz or beep on a wicket, four or six'),
-    h('div', { class: 'set-h' }, 'Theme'), seg('theme', [['dark', 'Dark'], ['light', 'Light']]), h('div', { class: 'set-h' }, 'Text size'), seg('text', [['normal', 'Normal'], ['large', 'Large']]));
+    h('div', { class: 'set-h' }, 'Text size'), seg('text', [['normal', 'Normal'], ['large', 'Large']]));
 }
 
 /* ---------- router ---------- */
