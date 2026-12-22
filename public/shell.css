@@ -312,12 +312,12 @@ html[data-theme=light]{background:#f3f4f9}
 .over-strip .ball{flex:none;width:auto;min-width:28px;height:28px;padding:0 6px;border-radius:14px;font-size:12px}
 /* a four must be readable on white */
 :root[data-theme=light] .ball.b4{background:#2152d9;border-color:#2152d9;color:#fff}
-/* welcome: headline and one line on the sky, the live match and Continue at the foot */
+/* welcome: headline and one line on the sky, Continue at the foot */
 .w-foot{margin-top:auto;padding-top:24px}
-.w-live{margin:0 0 10px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.94);border:1px solid rgba(20,24,50,.1)}
-.w-live .match-meta{margin-bottom:6px}
-.w-live .team{padding:4px 0}
-.w-live .crest{width:28px;height:28px}
-.w-live .team:not(.off) .tscore{font-size:24px}
-.w-live .status-line{margin:8px 0 0;padding-top:8px;font-size:13.5px}
 .w-sub{margin:10px 0 0;font-size:15.5px;line-height:1.45;font-weight:600;color:var(--ink);max-width:30ch;text-shadow:0 0 6px rgba(255,255,255,.95),0 0 16px rgba(255,255,255,.8)}
+/* splash: the same stadium photo as the welcome screen, so the logo fades and the picture stays */
+.boot{background:url(/welcome.jpg) center top/cover no-repeat #f3f4f9}
+.boot-name{text-shadow:0 0 8px rgba(255,255,255,.9),0 0 26px rgba(255,255,255,.75)}
+.boot-bar{background:rgba(255,255,255,.75)}
+@media (min-width:700px){.boot{background:linear-gradient(90deg,#f3f4f9 calc(50% - 29vh),transparent calc(50% - 24vh),transparent calc(50% + 24vh),#f3f4f9 calc(50% + 29vh)),url(/welcome.jpg) center top/auto 100% no-repeat #f3f4f9}}
+.home .sim-note{margin:24px 0 8px;text-align:center}

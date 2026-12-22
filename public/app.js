@@ -24,6 +24,7 @@ applyPrefs();
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('aria-') && typeof v === 'boolean') { el.setAttribute(k, String(v)); continue; } // aria states need the words true and false
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'class') el.className = v; else el.setAttribute(k, v === true ? '' : v);
   }
@@ -118,18 +119,10 @@ function homeView() {
   const v = $('#view'), f = S.filter;
   const chips = h('div', { class: 'chips-row', role: 'group', 'aria-label': 'Filter matches' }, [['all', 'All'], ['live', 'Live'], ['results', 'Results'], ['upcoming', 'Upcoming']].map(([k, t]) =>
     h('button', { class: 'fchip', type: 'button', 'aria-pressed': f === k, onclick: () => { S.filter = k; homeView(); } }, t)));
-  v.replaceChildren(h('div', { class: 'home' }, chips, h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.'), h('div', { id: 'homeBody' })));
+  v.replaceChildren(h('div', { class: 'home' }, chips, h('div', { id: 'homeBody' }), h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.')));
   renderHomeBody();
 }
-/* the welcome screen shows the match in progress, so the first thing a fan sees is cricket */
-function paintWelcome() {
-  const box = $('#wLive'); if (!box || !S.m) return;
-  const c = sc();
-  box.hidden = false;
-  box.replaceChildren(h('div', { class: 'match-meta' }, h('span', { class: 'badge live' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, 'LIVE')), h('span', { class: 'meta-line' }, matchLabel(liveNo()))),
-    h('div', { class: 'teams' }, liveTeams(S.m, c)), h('p', { class: 'status-line' }, liveStatus(S.m, c)));
-}
-function renderHomeLive() { paintWelcome(); const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard() : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
+function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard() : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
 function renderHomeBody() {
   const body = $('#homeBody'); if (!body) return;
   const f = S.filter, parts = [];
@@ -851,7 +844,7 @@ async function signInView() {
       choice('Continue with email', 'We email you a 6-digit code', svgIcon('i-mail'), () => { ch = 'email'; step = 'target'; draw(); }, cfg.email),
       choice('Continue with phone', 'We text you a 6-digit code', svgIcon('i-phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone), say, privacyNote()];
   }
-  const privacyNote = () => h('p', { class: 'fine signin-note' }, 'Your email and number are used only to sign you in. They are stored encrypted and are never shown to other fans.');
+  const privacyNote = () => h('p', { class: 'fine signin-note' }, `Your ${cfg.phone ? 'email and number are' : 'email is'} used only to sign you in, stored encrypted and never shown to other fans.`);
   const back = (txt, on) => h('button', { class: 'btn quiet', type: 'button', onclick: on }, txt);
   function targetStep() {
     const email = ch === 'email', input = h('input', { id: 'sTarget', name: email ? 'email' : 'tel', type: email ? 'email' : 'tel', inputmode: email ? 'email' : 'tel', autocomplete: email ? 'email' : 'tel', maxlength: '60', required: true, placeholder: email ? 'you@gmail.com' : '+91 98765 43210', value: email ? '' : '+91 ' });
@@ -969,6 +962,7 @@ function route(keepScroll = false) {
   document.title = `Krikbuzz${titles[r.name]}`;
   const top = ['home', 'news', 'tickets', 'ask', 'play'].includes(r.name), navOf = { signin: '', home: 'home', series: 'home', serieslist: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'tickets', news: 'news', tickets: 'tickets', ask: 'ask', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  $('#acct').style.visibility = r.name === 'signin' ? 'hidden' : ''; // that page already has the form
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player', 'series'].includes(r.name);
   if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }

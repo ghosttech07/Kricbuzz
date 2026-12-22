@@ -184,3 +184,16 @@ test('stands: ids unique, prices positive, shares of the ground add up to at mos
   assert.ok(STANDS.every((s) => s.price > 0 && s.share > 0));
   assert.ok(STANDS.reduce((a, s) => a + s.share, 0) <= 1);
 });
+
+test('within a league no two teams share an emblem, and the initials on every logo are readable', async () => {
+  const { SERIES, TEAMS } = await import('../src/game.js'); const { readFileSync } = await import('node:fs');
+  for (const s of SERIES) {
+    const teams = s.teams.map((t) => TEAMS.find((x) => x.slug === (t.slug ?? t))), seen = teams.map((t) => t.crest.emblem);
+    assert.equal(new Set(seen).size, seen.length, `${s.name}: ${seen.filter((e, i) => seen.indexOf(e) !== i)} used twice`);
+  }
+  const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  for (const t of TEAMS) {
+    const svg = readFileSync(new URL(`../public${t.logo}`, import.meta.url), 'utf8'), ink = svg.match(/<text x="32" y="5\d"[^>]*? fill="(#[0-9a-f]{6})"/i)[1], [a, b] = [lum(ink), lum(t.crest.c1)].sort((x, y) => y - x);
+    assert.ok((a + 0.05) / (b + 0.05) >= 4, `${t.name}: initials ${ink} on ${t.crest.c1}`);
+  }
+});
