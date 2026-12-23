@@ -5,10 +5,23 @@ import { readFileSync } from 'node:fs';
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const body = (name) => app.slice(app.indexOf(`function ${name}(`), app.indexOf('\n}\n', app.indexOf(`function ${name}(`)));
 
-test('the live tab leads with the over and the players, with analysis below them', () => {
-  const live = body('livePanel'), at = ['overCard(', "th('Batter'", "th('Bowler'", 'insightCards(', 'chartCards('].map((s) => live.indexOf(s));
+test('Summary shows the batters, the partnership, the bowlers, this over, then commentary', () => {
+  const live = body('livePanel'), at = ['batTable(', 'Current partnership', 'bowlTable(', 'overCard(', "'Commentary'"].map((s) => live.indexOf(s));
   assert.ok(at.every((i) => i >= 0), `missing: ${at}`);
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
+});
+
+test('Statistics leads with partnerships, the over chart and the two teams, and keeps every analysis card', () => {
+  const live = body('statsPanel'), at = ['partnershipCards(', 'overChart(', 'sideBySide(', 'insightCards(', 'liveStory(', 'factsCard(', 'trackCards('].map((s) => live.indexOf(s));
+  assert.ok(at.every((i) => i >= 0), `missing: ${at}`);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+});
+
+test('the match page opens on Summary, Scorecard, Statistics and still has every other section', () => {
+  const tabs = app.match(/const TABS = \[(.*?)\]/)[1].replace(/['\s]/g, '').split(',');
+  assert.deepEqual(tabs.slice(0, 3), ['live', 'scorecard', 'stats']);
+  for (const t of ['commentary', 'overview', 'squads', 'predict', 'leaderboard', 'chat', 'ask']) assert.ok(tabs.includes(t), t);
+  assert.match(app, /live: 'Summary'/); assert.match(app, /stats: 'Statistics'/);
 });
 
 test('the home live card shows the current over without opening the match', () => {
@@ -50,4 +63,48 @@ test('the password box has an eye button that shows and hides what was typed', (
   assert.match(src('index.html'), /id="i-eye"/); assert.match(src('index.html'), /id="i-eye-off"/);
   assert.match(body('signInView'), /class: 'eye', type: 'button', 'aria-label': 'Show password'/);
   assert.match(body('signInView'), /pass\.type = shown \? 'text' : 'password'/);
+});
+
+test('every page wears the match look: red bar, its name in the bar, and a red band behind the first card', () => {
+  assert.match(src('index.html'), /<body class="mp">/); assert.match(src('index.html'), /href="\/pages\.css"/);
+  assert.match(src('sw.js'), /'\/pages\.css'/);
+  assert.match(body('route'), /classList\.toggle\('pg', !onMatch\)/);
+  assert.match(src('pages.css'), /body\.pg #main::before\{[^}]*background:var\(--m-red\)/);
+});
+
+test('every match, live, finished or upcoming, is drawn by the same score card', () => {
+  for (const f of ['liveCard', 'resultCard', 'upcomingCard']) assert.match(body(f), /matchCard\(/, f);
+  assert.match(body('miniScore'), /liveCard\(/);
+});
+
+test('a new ball leaves Ask, Chat, Squads and Overview alone, but a new match refreshes Squads and Overview', () => {
+  const run = (tab, had, now, filled = true) => {
+    let drawn = 0; const p = { dataset: { key: had }, firstChild: filled ? {} : null };
+    new Function('S', '$', 'liveNo', 'renderPanel', `${app.match(/const STILL = .*/)[0]}\n${body('panelKey')}\n}\n${body('keepChat')}\n}\nkeepChat();`)({ route: { name: 'match' }, tab }, () => p, () => now, () => { drawn++; });
+    return drawn;
+  };
+  for (const t of ['ask', 'chat']) { assert.equal(run(t, t, 8), 0, t); }
+  for (const t of ['squads', 'overview']) { assert.equal(run(t, `${t}7`, 7), 0, t); assert.equal(run(t, `${t}7`, 8), 1, `${t} in a new match`); }
+  assert.equal(run('live', 'live', 7), 1); assert.equal(run('ask', undefined, 7), 1); assert.equal(run('ask', 'ask', 7, false), 1);
+});
+
+test('tickets keep their reference, and account keeps details, alerts, text size and sign out', () => {
+  assert.match(app, /const ticketStub = .*t\.ref/);
+  for (const s of ['Your details', 'Your tickets', 'settingsCard()', 'Show welcome screen', 'Sign out', 'Edit']) assert.ok(body('accountView').includes(s), s);
+  for (const s of ["'wk'", "'ms'", "'start'", "'mine'", "'sound'", 'Text size']) assert.ok(body('settingsCard').includes(s), s);
+});
+
+test('sign in still offers Google, email, phone and a password, and lets people look around first', () => {
+  for (const s of ['Continue with Google', 'Continue with email', 'Continue with phone', 'passwordStep', 'Look around first']) assert.ok(body('signInView').includes(s), s);
+});
+
+test('h() draws lists however deeply they are nested, and never prints an array as text', () => {
+  const doc = { createElement: () => ({ nodeType: 1, kids: [], setAttribute() {}, append(...k) { this.kids.push(...k); } }) };
+  const h = new Function('document', `${body('h')}\n}\nreturn h;`)(doc);
+  const a = h('i'), b = h('i'), el = h('div', {}, [[a, [b]], null]);
+  assert.deepEqual(el.kids, [a, b]);
+});
+
+test('a series opened directly waits for the live match before it lists upcoming ones', () => {
+  assert.match(body('seriesMatches'), /S\.m \? /); assert.match(body('load'), /'series'/);
 });

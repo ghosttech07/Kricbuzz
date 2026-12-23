@@ -17,8 +17,10 @@
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/night.css">
+<link rel="stylesheet" href="/match.css">
+<link rel="stylesheet" href="/pages.css">
 </head>
-<body>
+<body class="mp">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
@@ -63,6 +65,7 @@
   <div class="wrap bar">
     <div class="bar-left"><button id="back" class="bar-btn" type="button" aria-label="Back" hidden><svg class="ic"><use href="#i-back"/></svg></button></div>
     <a class="brand-c" href="#/" aria-label="Krikbuzz, home">Krik<b>buzz</b></a>
+    <p id="barTitle" class="bar-title" hidden></p>
     <div class="bar-actions">
       <button id="share" class="bar-btn" type="button" aria-label="Share" title="Share" hidden><svg class="ic"><use href="#i-share"/></svg></button>
       <button id="alerts" class="bar-btn" type="button" aria-pressed="false" aria-label="Wicket alerts" title="Wicket alerts" hidden><svg class="ic"><use href="#i-bell"/></svg></button>
@@ -85,14 +88,14 @@
 
 <template id="matchTpl">
   <section class="match" aria-labelledby="matchTitle">
-    <div class="match-meta">
-      <span id="liveBadge" class="badge wait"><i aria-hidden="true"></i><span>Connecting</span></span>
-      <h1 id="matchTitle" class="meta-line">Loading match</h1>
-    </div>
+    <h1 id="matchTitle" class="meta-line">Loading match</h1>
     <div id="scoreErr" class="error" role="alert" hidden></div>
-    <div id="teams" class="teams"></div>
-    <p id="status" class="status-line"></p>
-    <p id="toss" class="toss-line"></p>
+    <div class="score-card">
+      <div class="sc-row"><div id="teams" class="sc-teams"></div>
+        <span id="liveBadge" class="badge wait"><i aria-hidden="true"></i><span>Connecting</span></span></div>
+      <p id="status" class="status-line"></p>
+      <p id="toss" class="toss-line"></p>
+    </div>
     <div id="srLive" class="sr-only" aria-live="polite"></div>
   </section>
   <nav class="tabs-wrap" aria-label="Match sections"><div class="tabs" id="tabs" role="tablist"></div></nav>

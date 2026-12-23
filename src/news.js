@@ -1,7 +1,7 @@
 // Cricket stories written from the simulated match data. No outside facts: every line below is read off a result or a ground record.
 import { venueRecords } from './venue.js';
 
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : w === 'six' ? 'es' : 's'}`;
 const cap = (s, n = 118) => (s.length <= n ? s : `${s.slice(0, n - 1).trimEnd()}…`);
 
 function resultStory(r) {

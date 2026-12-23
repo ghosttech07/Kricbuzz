@@ -362,6 +362,16 @@ export function partnership(balls) {
   for (const b of part) { const x = by.get(b.batter) ?? by.set(b.batter, { name: b.batter, runs: 0, balls: 0 }).get(b.batter); x.runs += b.runs; if (b.extraType !== 'wd') x.balls++; }
   return { runs: part.reduce((s, b) => s + b.total, 0), balls: part.filter((b) => b.legal).length, batters: [...by.values()] };
 }
+/** Every partnership of an innings, first to last; the last is `unbroken` unless a wicket just ended it. */
+export function partnerships(balls) {
+  const parts = []; let from = 0;
+  balls.forEach((b, i) => { if (b.wicket) { parts.push({ ...partnership(balls.slice(from, i + 1).map((x) => ({ ...x, wicket: false }))), unbroken: false }); from = i + 1; } });
+  if (from < balls.length) parts.push({ ...partnership(balls.slice(from)), unbroken: true });
+  return parts;
+}
+/* names short enough for a phone table: "S. Ghosh", "lbw b V. Naidu" */
+export const shortName = (n) => { const [first, ...rest] = n.split(' '); return rest.length ? `${first[0]}. ${rest.join(' ')}` : n; };
+export const shortHow = (how) => how.replace(/\bb (.+)$/, (_, n) => `b ${shortName(n)}`);
 export function overByOver(balls) {
   const m = new Map();
   for (const b of balls) { const o = m.get(b.over) ?? m.set(b.over, { over: b.over, runs: 0, wickets: 0, legal: 0 }).get(b.over); o.runs += b.total; o.wickets += b.wicket ? 1 : 0; o.legal += b.legal ? 1 : 0; }
