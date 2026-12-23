@@ -228,6 +228,7 @@ body.mp .tour{padding:0 20px}
 .tour-line{margin:0;padding:14px 0 16px;border-top:1px solid var(--m-line);text-align:center;font-size:16px;line-height:22px;font-weight:700;color:var(--m-red)}
 .who-now.on{color:#a3102a;font-weight:700}
 .li .btn.follow{flex:none;min-height:40px;padding:0 14px;font-size:13px}
+.innsw.fit{gap:8px}:root body.mp .innsw.fit .inns-b{flex:1 1 auto;padding:0 8px;font-size:13px;white-space:nowrap}@media (max-width:374px){.innsw.fit{gap:5px}:root body.mp .innsw.fit .inns-b{padding:0 5px}}
 a.inns-b{display:grid;place-items:center;text-decoration:none}
 .av-btn{position:relative;flex:none;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}.av-btn:focus-visible{outline:2px solid var(--m-red);outline-offset:3px}
 .av-cam{position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#fff;color:var(--m-red);box-shadow:0 1px 4px rgba(22,26,48,.25)}.av-cam .ic{width:16px;height:16px}

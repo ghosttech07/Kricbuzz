@@ -1,5 +1,5 @@
 // Standings, leaders, player and team profiles. Pure functions over results and per-innings rows, so they are easy to test.
-import { TEAMS, lineup } from './game.js';
+import { TEAMS, SERIES, lineup } from './game.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const teamByName = (n) => TEAMS.find((t) => t.name === n);
@@ -56,7 +56,15 @@ function lastMatch(name, batRows, bowlRows) {
 const PLAYERS = new Map(TEAMS.flatMap((t) => t.players.map((n) => [n, t])));
 const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
 const rated = (v, k) => Math.max(1, Math.round(1000 * (1 - Math.exp(-v / k))));
-export function rankings(batRows, bowlRows) {
+const NATIONS = new Set(SERIES.filter((s) => !s.hasTable).flatMap((s) => s.teams));
+/** National sides only. 100 is an even record; every win pulls the rating up and every loss pulls it down. */
+function teamRanks(results, women) {
+  const by = new Map([...NATIONS].filter((t) => t.women === women).map((t) => [t.name, { t, played: 0, won: 0, lost: 0 }]));
+  for (const res of results) { const w = winnerIdx(res); res.teams.forEach((x, i) => { const s = by.get(x.name); if (!s) return; s.played++; if (w === i) s.won++; else if (w >= 0) s.lost++; }); }
+  return [...by.values()].filter((s) => s.played).map(({ t, played, won, lost }) => ({ name: t.name, slug: t.slug, rating: Math.round(100 + (100 * (won - lost)) / (played + 4)), note: `Won ${won} of ${played}` }))
+    .sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name)).map((x, i) => ({ rank: i + 1, ...x }));
+}
+export function rankings(batRows, bowlRows, results = []) {
   const sum = (rows, keys) => { const by = new Map(); for (const x of rows) { const t = by.get(x.name) ?? by.set(x.name, { innings: 0, ...Object.fromEntries(keys.map((k) => [k, 0])) }).get(x.name); t.innings++; for (const k of keys) t[k] += x[k]; } return by; };
   const bat = sum(batRows, ['runs', 'balls']), bowl = sum(bowlRows, ['runs', 'balls', 'wickets']);
   const order = (list) => list.sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name)).map((x, i) => ({ rank: i + 1, ...x }));
@@ -66,7 +74,7 @@ export function rankings(batRows, bowlRows) {
     const bowling = order(pick(bowl, (t) => ({ rating: rated((t.wickets * 10 + Math.max(0, t.balls * 1.6 - t.runs)) / (t.innings + 4), 10), note: `${n(t.wickets, 'wicket')} in ${t.innings} innings` })).filter((x) => bowl.get(x.name).wickets > 0));
     const balls = new Map(bowling.map((x) => [x.name, x]));
     const allRounders = order(batting.filter((x) => balls.has(x.name)).map((x) => ({ name: x.name, team: x.team, rating: Math.max(1, Math.round(Math.sqrt(x.rating * balls.get(x.name).rating))), note: `${n(bat.get(x.name).runs, 'run')}, ${n(bowl.get(x.name).wickets, 'wicket')}` })));
-    return { batting, bowling, allRounders };
+    return { teams: teamRanks(results, women), batting, bowling, allRounders };
   };
   return { men: side(false), women: side(true) };
 }

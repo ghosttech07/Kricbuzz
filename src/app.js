@@ -281,7 +281,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/stats/leaders', (_req, res) => { const r = rows(); res.json(leaders(r.bat, r.bowl)); });
   app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
-  const ranks = memo(5000, () => { const r = rows(); return rankings(r.bat, r.bowl); });
+  const ranks = memo(5000, () => { const r = rows(); return rankings(r.bat, r.bowl, allResults()); });
   const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g][k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
   /* most searched and trending. A visitor counts once an hour per name, so nobody can push a name up by tapping it */
   const seenSearch = new Map(), searchHits = new Map(), hot = memo(5000, () => { const r = rows(); return trending(r.bat, r.bowl, allResults()); });

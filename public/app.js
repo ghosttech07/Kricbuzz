@@ -801,16 +801,16 @@ async function teamView(slug) {
 /* ---------- rankings, and the teams and players you follow ---------- */
 const lastText = (p) => { const l = p.last; if (!l) return 'No matches played yet'; return `Last match: ${[l.bat ? `${l.bat.runs}${l.bat.out ? '' : '*'} off ${plural(l.bat.balls, 'ball')}` : null, l.bowl ? `${l.bowl.wickets}/${l.bowl.runs} with the ball` : null].filter(Boolean).join(', ')}`; };
 const rankText = (p) => [['batting', 'batting'], ['bowling', 'bowling'], ['allRounder', 'all-rounders']].filter(([k]) => p.ranks?.[k] && p.ranks[k] <= 50).map(([k, t], i) => `No. ${p.ranks[k]} ${i ? '' : 'in '}${t}`).join(', ');
-const RANKS = [['batting', 'Batting'], ['bowling', 'Bowling'], ['allRounders', 'All-rounders']];
+const RANKS = [['teams', 'Teams'], ['batting', 'Batting'], ['bowling', 'Bowling'], ['allRounders', 'All-rounders']];
 async function rankingsView(side, kind) {
-  const v = $('#view'), tok = S.nav, head = [pageHead('Player rankings'), segBar('Men or women', [['men', 'Men'], ['women', 'Women']].map(([k, t]) => [t, `#/rankings/${k}/${kind}`, k === side])),
-    h('nav', { class: 'innsw', 'aria-label': 'Skill' }, RANKS.map(([k, t]) => h('a', { class: 'inns-b', href: `#/rankings/${side}/${k}`, 'aria-current': k === kind ? 'page' : null }, t)))];
+  const v = $('#view'), tok = S.nav, head = [pageHead('ICC rankings'), segBar('Men or women', [['men', 'Men'], ['women', 'Women']].map(([k, t]) => [t, `#/rankings/${k}/${kind}`, k === side])),
+    h('nav', { class: 'innsw fit', 'aria-label': 'Ranking' }, RANKS.map(([k, t]) => h('a', { class: 'inns-b', href: `#/rankings/${side}/${k}`, 'aria-current': k === kind ? 'page' : null }, t)))];
   v.replaceChildren(...head, skel());
   let d; try { d = await api('/rankings'); } catch (e) { if (tok === S.nav) v.replaceChildren(...head, failBox('the rankings', () => rankingsView(side, kind))(e)); return; }
   if (tok !== S.nav) return;
   const list = d[side][kind];
-  v.replaceChildren(...head, list.length ? listCard(list.map((x) => liRow({ left: [h('span', { class: `rank${x.rank <= 3 ? ' top' : ''}` }, x.rank), logoImg(teamBy(x.team).logo, 34)], title: x.name, sub: `${x.team} · ${x.note}`, right: val(x.rating), href: `#/player/${encodeURIComponent(x.name)}` })))
-    : emptyCard(kind === 'allRounders' ? 'No one has both scored runs and taken a wicket yet.' : 'No rankings yet. They appear after the first match.'), footNote('Krikbuzz ratings out of 1,000, worked out from the matches in this app. The players are made up, so these are not ICC rankings.'));
+  v.replaceChildren(...head, list.length ? listCard(list.map((x) => liRow({ left: [h('span', { class: `rank${x.rank <= 3 ? ' top' : ''}` }, x.rank), logoImg(teamBy(x.team ?? x.name).logo, 34)], title: x.name, sub: x.team ? `${x.team} · ${x.note}` : x.note, right: val(x.rating), href: x.team ? `#/player/${encodeURIComponent(x.name)}` : `#/team/${x.slug}` })))
+    : emptyCard(kind === 'allRounders' ? 'No one has both scored runs and taken a wicket yet.' : 'No rankings yet. They appear after the first match.'), footNote('Worked out from the simulated matches in this app. These are not official ICC figures.'));
 }
 /** The Players page and the Teams page: search, the ones you follow, trending, and most searched. */
 async function peopleView(kind) {
@@ -832,7 +832,7 @@ async function peopleView(kind) {
     const lists = failed ? [failBox(`trending ${word}`, get)(failed)] : !hot ? [skel()] : [
       subHead('Trending', 'Last 20 matches'), hot.trending.length ? listCard(hot.trending.map((x) => row(x.id, isP ? `${byId.get(x.id).team.name} · ${x.note}` : x.note))) : emptyCard('Nothing yet. This fills in as matches finish.'),
       subHead('Most searched'), hot.searched.length ? listCard(hot.searched.map((x) => row(x.id, `${isP ? `${byId.get(x.id).team.name} · ` : ''}${x.n === 1 ? '1 search' : `${num(x.n)} searches`}`))) : emptyCard(`No searches yet. The ${word} people look up most show here.`)];
-    body.replaceChildren(...followed(), ...lists, h('a', { class: 'btn more', href: isP ? '#/rankings' : '#/series' }, isP ? 'See player rankings' : 'See all series'));
+    body.replaceChildren(...followed(), ...lists, h('a', { class: 'btn more', href: isP ? '#/rankings' : '#/series' }, isP ? 'See ICC rankings' : 'See all series'));
   };
   const details = async () => { if (isP && S.followP.length) { try { mine = (await api(`/players?names=${encodeURIComponent(S.followP.join(','))}`)).players; } catch { /* names and match times still show */ } } };
   async function changed() { draw(); await details(); if (tok === S.nav && !box.value.trim()) draw(); }
@@ -845,7 +845,7 @@ async function playerView(name) {
   if (tok !== S.nav) return;
   const b = d.batting, w = d.bowling, ov = `${Math.floor(w.balls / 6)}.${w.balls % 6}`, top = Math.max(1, ...d.recent.map((x) => x.runs));
   v.replaceChildren(h('section', { class: 'card team-head' }, avatar(d.name, 1), h('div', {}, h('h1', {}, d.name), h('p', {}, rolePill(d)), h('a', { class: 'plink tm', href: `#/team/${d.teamSlug}` }, h('img', { src: d.logo, alt: '', width: 20, height: 20 }), d.team)), followBtn(d.name, () => followingP(d.name), () => toggleFollowP(d.name))),
-    listCard(liRow({ left: h('span', { class: 'more-ico' }, icon('matches')), title: nowEl(d.teamSlug), sub: lastText(d) }), rankText(d) ? liRow({ left: h('span', { class: 'more-ico' }, icon('rank')), title: rankText(d), sub: 'Krikbuzz rankings', right: chev(), href: `#/rankings/${TEAMS.find((t) => t.slug === d.teamSlug).women ? 'women' : 'men'}` }) : null),
+    listCard(liRow({ left: h('span', { class: 'more-ico' }, icon('matches')), title: nowEl(d.teamSlug), sub: lastText(d) }), rankText(d) ? liRow({ left: h('span', { class: 'more-ico' }, icon('rank')), title: rankText(d), sub: 'ICC rankings', right: chev(), href: `#/rankings/${TEAMS.find((t) => t.slug === d.teamSlug).women ? 'women' : 'men'}/batting` }) : null),
     subHead('Batting'), b.innings ? tilesCard([[String(b.runs), 'Runs'], [String(b.innings), 'Innings'], [String(b.best), 'Best score'], [b.strikeRate.toFixed(1), 'Strike rate'], [b.average == null ? '–' : b.average.toFixed(1), 'Average'], [String(b.balls), 'Balls faced'], [String(b.fours), 'Fours'], [String(b.sixes), 'Sixes'], [String(b.outs), 'Times out']]) : emptyCard('Has not batted yet.'),
     ...(d.recent.length ? [subHead('Recent innings'), h('section', { class: 'card' }, d.recent.map((x) => h('div', { class: 'inn-r' }, h('span', {}, `Innings ${x.innings}`), h('span', { class: 'sbar', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round((x.runs / top) * 100)}%` })), h('b', {}, `${x.runs}${x.out ? '' : '*'} `, h('small', {}, `(${x.balls})`)))))] : []),
     subHead('Bowling'), w.innings ? tilesCard([[String(w.wickets), 'Wickets'], [ov, 'Overs'], [w.economy.toFixed(2), 'Economy'], [w.best ?? '–', 'Best']], 4) : emptyCard('Has not bowled yet.'),
@@ -884,12 +884,12 @@ const menuRow = (ico, title, sub, on) => { const kids = [h('span', { class: 'mor
 function moreCard() {
   const row = menuRow;
   return h('div', {}, subHead('Your stuff'), listCard(
-    row('ticket', 'Tickets', 'Your bookings, and seats for upcoming matches', '#/tickets'),
+    row('ticket', 'Tickets', null, '#/tickets'),
     row('user', 'Players', null, '#/players'),
     row('star', 'Teams', null, '#/teams'),
-    row('rank', 'Player rankings', 'ICC-style rankings', '#/rankings'),
+    row('rank', 'ICC rankings', null, '#/rankings'),
     S.user ? row('lock', 'Change password', null, '#/password') : null,
-    row('ai', 'Ask AI', 'Questions about the live match', '#/ask')));
+    row('ai', 'Ask AI', null, '#/ask')));
 }
 function aboutCard() {
   const row = menuRow;
@@ -1180,7 +1180,7 @@ function parseRoute() {
   if (a === 'result' && Number(b) > 0) return { name: 'result', no: Number(b), tab: PAST_TABS.includes(c) ? c : 'scorecard' };
   if (a === 'event' && Number(b) > 0) return { name: 'event', no: Number(b), tab: c === 'tickets' ? 'tickets' : 'overview' };
   if (a === 'series' && /^\d{4}$/.test(b ?? '')) return { name: 'serieslist', year: Number(b) };
-  if (a === 'rankings') return { name: 'rankings', side: b === 'women' ? 'women' : 'men', kind: RANKS.some(([k]) => k === c) ? c : 'batting' };
+  if (a === 'rankings') return { name: 'rankings', side: b === 'women' ? 'women' : 'men', kind: RANKS.some(([k]) => k === c) ? c : 'teams' };
   if (a === 'players' || a === 'teams') return { name: 'people', kind: a === 'players' ? 'player' : 'team' };
   if (a === 'series' || a === 'stats') { const d = location.hash.split('/')[4]; return a === 'series' && b ? { name: 'series', slug: b, tab: c || 'overview', key: d } : { name: 'serieslist' }; }
   if (a === 'team' && b) return { name: 'team', slug: b };
@@ -1191,7 +1191,7 @@ function parseRoute() {
 }
 function route(keepScroll = false) {
   S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', rankings: ' · Player rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', rankings: ' · ICC rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
   const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
