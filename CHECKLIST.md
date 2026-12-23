@@ -30,7 +30,6 @@ Each sign-in button appears on the live site only when its keys are there. Email
 
 ## 4. Decide and try
 
-- [ ] **The Bowl 1 / 6 / 30 buttons on the admin Home page:** keep them or remove them? The assignment asks for an admin-only way to push the match on, so that part of the server stays either way.
 - [ ] Try the app on a real phone: alerts, voice and adding it to the home screen.
 - [ ] Ask someone who speaks Hindi, Telugu, Tamil or Kannada to listen to the voice summaries.
 - [ ] Read the Terms and the Privacy Policy, and have them checked before real customers use the app.
