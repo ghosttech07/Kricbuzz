@@ -91,7 +91,7 @@ body.mp .c-ball .ball{font-size:13px}
 /* scorecard */
 body.mp .innsw{display:flex;gap:10px;margin-bottom:14px}
 .inns-b{flex:1;min-width:0;min-height:44px;padding:4px 8px;border:1px solid #d9dce7;border-radius:12px;background:#fff;color:var(--m-ink);font:700 14px/18px var(--font);cursor:pointer}
-.inns-b[aria-pressed=true]{background:var(--m-red);border-color:var(--m-red);color:#fff}
+.inns-b:is([aria-pressed=true],[aria-current=page]){background:var(--m-red);border-color:var(--m-red);color:#fff}
 .inns-b:focus-visible{outline:2px solid var(--m-red);outline-offset:2px}
 .tot-card{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:13px 14px}
 .tot-card>:nth-child(even){text-align:right}.tot-card span{font-weight:600}.tot-card span:first-child{color:var(--m-mute)}.tot-card b{font-weight:800}

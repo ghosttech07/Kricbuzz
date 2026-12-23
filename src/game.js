@@ -20,6 +20,12 @@ const POOLS = {
   jpn: { f: ['Haruto', 'Sota', 'Ren', 'Kaito', 'Yuki', 'Daiki', 'Takumi', 'Hiro'], l: ['Tanaka', 'Suzuki', 'Kobayashi', 'Nakamura', 'Yamamoto', 'Ito', 'Watanabe', 'Sato'] },
   tan: { f: ['Baraka', 'Juma', 'Amani', 'Hamisi', 'Rashidi', 'Zuberi', 'Faraji', 'Neema'], l: ['Mushi', 'Kimaro', 'Mwakyusa', 'Selemani', 'Massawe', 'Lyimo', 'Ngowi', 'Shayo'] },
   nz: { f: ['Tane', 'Hemi', 'Rawiri', 'Wiremu', 'Tama', 'Kauri', 'Ihaka', 'Rangi', 'Nikau', 'Mika', 'Tipene', 'Ariki', 'Matiu', 'Hone'], l: ['Parata', 'Tawhiri', 'Hapi', 'Kereama', 'Ngata', 'Rangihuna', 'Whaanga', 'Pomare', 'Tamihana', 'Kingi', 'Wihongi', 'Paora', 'Huata', 'Reihana'] },
+  indW: { f: ['Ananya', 'Diya', 'Ishita', 'Kavya', 'Meera', 'Nisha', 'Pooja', 'Riya', 'Sanya', 'Tara'], l: ['Kapadia', 'Shetty', 'Naidu', 'Bhatt', 'Deshmukh', 'Mehra', 'Saxena', 'Rawat'] },
+  ausW: { f: ['Matilda', 'Ruby', 'Chloe', 'Georgia', 'Tahlia', 'Imogen', 'Sienna', 'Zoe', 'Freya', 'Piper'], l: ['Holloway', 'Pritchard', 'Whitlock', 'Kingsley', 'Bannister', 'Penhall', 'Mulgrave', 'Fairbairn'] },
+  engW: { f: ['Poppy', 'Florence', 'Beatrice', 'Harriet', 'Martha', 'Rosie', 'Edith', 'Lottie', 'Phoebe', 'Clara'], l: ['Ashdown', 'Pemberton', 'Radcliffe', 'Cartwright', 'Fenwick', 'Lockwood', 'Thornley', 'Aldridge'] },
+  saW: { f: ['Lerato', 'Naledi', 'Anke', 'Zanele', 'Marike', 'Thandi', 'Elna', 'Nomsa', 'Carli', 'Busi'], l: ['Venter', 'Kruger', 'Mthembu', 'Zondi', 'Coetzer', 'Naidoo', 'Jonker', 'Oosthuizen'] },
+  pakW: { f: ['Ayesha', 'Hira', 'Mahnoor', 'Zara', 'Iqra', 'Sana', 'Noor', 'Areeba', 'Laiba', 'Komal'], l: ['Qureshi', 'Chaudhry', 'Abbasi', 'Siddiqui', 'Mirza', 'Niazi', 'Bhatti', 'Gillani'] },
+  nzW: { f: ['Aroha', 'Mereana', 'Hinemoa', 'Kiri', 'Ngaio', 'Anahera', 'Marama', 'Tia', 'Huia', 'Moana'], l: ['Parata', 'Tawhiri', 'Hapi', 'Kereama', 'Ngata', 'Rangihuna', 'Whaanga', 'Pomare'] },
 };
 // name, short, slug, region, crest emblem, primary and secondary colour
 const DEFS = [
@@ -80,6 +86,13 @@ const DEFS = [
   ['Punjab', 'PUN', 'punjab', 'ind', 'wheel', '#b4232a', '#ffffff'],
   ['Baroda', 'BRD', 'baroda', 'ind', 'diamond', '#0f766e', '#fbbf24'],
   ['Saurashtra', 'SAU', 'saurashtra', 'ind', 'wave', '#1e40af', '#fca311'],
+  // women's national sides: always added last, so the squads above keep their names
+  ['India Women', 'INW', 'india-women', 'indW', 'wheel', '#2456a6', '#ffb35c'],
+  ['Australia Women', 'AUW', 'australia-women', 'ausW', 'cross', '#0b7d49', '#ffdf5e'],
+  ['England Women', 'ENW', 'england-women', 'engW', 'rose', '#1d3a7a', '#ff8f9c'],
+  ['South Africa Women', 'SAW', 'south-africa-women', 'saW', 'petals', '#0c6b45', '#ffd84d'],
+  ['Pakistan Women', 'PKW', 'pakistan-women', 'pakW', 'crescent', '#0f7a48', '#ffffff'],
+  ['New Zealand Women', 'NZW', 'new-zealand-women', 'nzW', 'fern', '#232a33', '#d9f0e3'],
 ];
 const hash = (str) => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const used = new Set();
@@ -89,7 +102,7 @@ export const TEAMS = DEFS.map(([name, short, slug, region, emblem, c1, c2]) => {
     const n = `${f[Math.floor(rng() * f.length)]} ${l[Math.floor(rng() * l.length)]}`;
     if (!used.has(n)) { used.add(n); players.push(n); }
   }
-  return { name, short, slug, logo: `/teams/${slug}.svg`, crest: { emblem, c1, c2 }, players };
+  return { name, short, slug, women: region.endsWith('W'), logo: `/teams/${slug}.svg`, crest: { emblem, c1, c2 }, players };
 });
 const team = (slug) => TEAMS.find((t) => t.slug === slug);
 /** Fictional grounds, like the squads: nothing here is a real venue, so nothing implies real seats. */
@@ -130,23 +143,79 @@ const BLOCKS = [
   tour('Pakistan', 'pakistan', 'new-zealand', 4),
   league('Domestic T20', 'India', 3, ['mumbai', 'delhi', 'karnataka', 'tamil-nadu', 'bengal', 'punjab', 'baroda', 'saurashtra']),
 ];
-const turns = new Map();
-export const FIXTURES = BLOCKS.flatMap((list, block) => list.map((m, i) => ({ ...m, at: i / list.length, block }))).sort((x, y) => x.at - y.at || x.block - y.block).map(({ competition, host, pair }) => {
-  const grounds = VENUES.filter((v) => v.country === host), k = turns.get(host) ?? 0; turns.set(host, k + 1);
-  return { competition, teams: pair.map(team), venue: grounds[k % grounds.length] };
-});
-/** The schedule loops forever, like the demo match. matchNo is 1-based; match n is innings 2n-1 and 2n. */
-export const fixtureOf = (matchNo) => FIXTURES[(matchNo - 1) % FIXTURES.length];
-
 /* A series is a league or tournament (with a points table), or a two-team international tour (with a series score and no table). */
-const LEAGUES = new Set(['IPL', 'PSL', 'Big Bash', 'U19 World Cup', 'Domestic T20']);
-const slugOf = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-const seriesKey = (f) => (LEAGUES.has(f.competition) ? f.competition : `${f.teams[0].name} v ${f.teams[1].name}`);
-export const SERIES = [...new Set(FIXTURES.map(seriesKey))].map((key) => {
-  const mine = FIXTURES.filter((f) => seriesKey(f) === key), hasTable = LEAGUES.has(key);
-  return { slug: slugOf(key), name: hasTable ? key : `${key} T20Is`, hasTable, teams: [...new Set(mine.flatMap((f) => f.teams))] };
+const LEAGUES = new Set(['IPL', 'PSL', 'Big Bash', 'U19 World Cup', 'Domestic T20', "Women's T20 World Cup"]);
+const slugOf = (s) => s.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+const blockKey = (list) => (LEAGUES.has(list[0].competition) ? list[0].competition : `${team(list[0].pair[0]).name} v ${team(list[0].pair[1]).name}`);
+const [IN, AU, EN, SA, PK, NZ] = [['India', 'india'], ['Australia', 'australia'], ['England', 'england'], ['South Africa', 'south-africa'], ['Pakistan', 'pakistan'], ['New Zealand', 'new-zealand']];
+const visit = ([host, a], [, b]) => tour(host, a, b, 3), visitW = ([host, a], [, b]) => tour(host, `${a}-women`, `${b}-women`, 3);
+/* The year: when each series runs, as month-day. The dates repeat every year; an end before its start is in the next year. */
+const YEAR = [
+  ['12-14', '01-25', BLOCKS[3]], ['11-22', '12-31', BLOCKS[7]], ['12-05', '12-29', visitW(IN, AU)],
+  ['01-01', '01-17', visit(NZ, EN)], ['01-05', '01-22', visitW(AU, IN)], ['01-15', '02-08', BLOCKS[4]], ['01-20', '02-07', visit(IN, EN)],
+  ['02-06', '03-19', BLOCKS[2]], ['02-09', '02-26', visit(SA, AU)], ['02-10', '02-27', visitW(SA, PK)], ['02-28', '03-18', visit(SA, NZ)], ['03-05', '03-22', visitW(NZ, EN)],
+  ['03-20', '05-31', BLOCKS[1]], ['03-20', '04-10', BLOCKS[6]], ['04-10', '04-28', visitW(IN, NZ)], ['04-13', '05-07', visit(AU, EN)], ['05-09', '05-29', visit(EN, NZ)], ['05-12', '05-28', visitW(EN, SA)],
+  ['06-01', '06-16', visit(EN, AU)], ['06-01', '06-18', visit(SA, PK)], ['06-10', '07-04', league("Women's T20 World Cup", 'England', 4, ['india-women', 'australia-women', 'england-women', 'south-africa-women', 'pakistan-women', 'new-zealand-women'])],
+  ['06-19', '07-04', visit(EN, IN)], ['06-19', '07-06', visit(AU, NZ)], ['07-07', '07-22', BLOCKS[5]], ['07-07', '07-24', visit(PK, AU)], ['07-20', '08-06', visitW(EN, IN)],
+  ['07-25', '08-09', visit(EN, PK)], ['07-25', '08-11', visit(AU, SA)], ['08-12', '08-27', visit(IN, NZ)], ['08-12', '08-29', visit(PK, EN)],
+  ['08-30', '09-14', BLOCKS[0]], ['08-30', '09-16', visit(NZ, PK)], ['09-05', '09-22', visitW(PK, AU)], ['09-17', '10-02', visit(IN, SA)], ['09-17', '10-04', visit(NZ, AU)],
+  ['10-05', '10-20', visit(AU, IN)], ['10-05', '10-22', visit(PK, SA)], ['10-12', '10-29', visitW(NZ, AU)], ['10-23', '11-06', visit(SA, EN)], ['10-23', '11-08', visit(NZ, IN)],
+  ['11-09', '11-24', visit(AU, PK)], ['11-09', '11-26', visit(NZ, SA)],
+].map(([from, to, list]) => ({ from, to, list, slug: slugOf(blockKey(list)) }));
+/** Turns blocks of matches into one running order. Each host's grounds are used in turn. */
+function runningOrder(blocks) {
+  const turns = new Map();
+  return blocks.flatMap((list, block) => list.map((m, i) => ({ ...m, series: slugOf(blockKey(list)), at: i / list.length, block }))).sort((x, y) => x.at - y.at || x.block - y.block).map(({ competition, host, pair, series }) => {
+    const grounds = VENUES.filter((v) => v.country === host), k = turns.get(host) ?? 0; turns.set(host, k + 1);
+    return { competition, series, teams: pair.map(team), venue: grounds[k % grounds.length] };
+  });
+}
+/** The first running order: the eight original series together. Matches stored before the calendar existed were played in this order, so it must not change. */
+export const FIXTURES = runningOrder(BLOCKS);
+const ALL_BLOCKS = [...BLOCKS, ...YEAR.map((x) => x.list).filter((l) => !BLOCKS.includes(l))];
+export const SERIES = ALL_BLOCKS.map((list) => {
+  const key = blockKey(list), hasTable = LEAGUES.has(key), teams = [...new Set(list.flatMap((m) => m.pair))].map(team);
+  return { slug: slugOf(key), name: hasTable ? key : `${key} T20Is`, hasTable, length: list.length, women: teams[0].women, teams };
 });
-export const seriesOf = (matchNo) => SERIES.find((s) => s.slug === slugOf(seriesKey(fixtureOf(matchNo))));
+const ORDERS = new Map();
+/** null: the first running order. 'all': every series once, used as history on a new install. A list of slugs: only those series, taking equal turns. */
+export function seasonFixtures(slugs) {
+  if (!slugs) return FIXTURES;
+  const key = String(slugs);
+  if (!ORDERS.has(key)) {
+    const lists = slugs === 'all' ? ALL_BLOCKS : ALL_BLOCKS.filter((l) => slugs.includes(slugOf(blockKey(l)))), longest = Math.max(...lists.map((l) => l.length));
+    ORDERS.set(key, runningOrder(slugs === 'all' ? lists : lists.map((l) => Array.from({ length: longest }, (_, i) => l[i % l.length]))));
+  }
+  return ORDERS.get(key);
+}
+/* Which running order each match number belongs to: [{ from, slugs }], oldest first. The server keeps it and sends it to the browser. */
+let SEASONS = [{ from: 1, slugs: null }];
+export const registerSeasons = (list) => { SEASONS = list?.length ? list : [{ from: 1, slugs: null }]; };
+/** The schedule never ends: each running order loops until the next season starts. matchNo is 1-based; match n is innings 2n-1 and 2n. */
+export function fixtureOf(matchNo) {
+  const s = SEASONS.findLast((x) => x.from <= matchNo) ?? SEASONS[0], order = seasonFixtures(s.slugs), i = (matchNo - s.from) % order.length;
+  return order[i < 0 ? i + order.length : i];
+}
+const DAY = 86400000, dayOf = (year, md) => Date.UTC(year, Number(md.slice(0, 2)) - 1, Number(md.slice(3)));
+/** Every series that starts in this year, in date order. start and end are UTC times; end is the last moment of the last day. */
+export const calendar = (year) => YEAR.map(({ from, to, slug }) => ({ slug, start: dayOf(year, from), end: dayOf(to < from ? year + 1 : year, to) + DAY - 1 })).sort((a, b) => a.start - b.start || a.end - b.end);
+/** The series being played at a moment, including one that started last year. */
+export const seriesOn = (ts) => { const y = new Date(ts).getUTCFullYear(); return [...calendar(y - 1), ...calendar(y)].filter((x) => x.start <= ts && ts <= x.end); };
+const BY_SLUG = new Map(SERIES.map((s) => [s.slug, s]));
+export const seriesOf = (matchNo) => BY_SLUG.get(fixtureOf(matchNo).series);
+/** For the top of the Matches page: the live match's series, then the others being played, then any starting within two weeks. */
+export function currentSeries(now, liveSlug) {
+  const y = new Date(now).getUTCFullYear(), on = seriesOn(now), soon = [...calendar(y), ...calendar(y + 1)].filter((x) => x.start > now && x.start - now <= 14 * DAY);
+  const list = [...on.map((x) => ({ ...x, on: true })), ...soon.map((x) => ({ ...x, on: false }))];
+  if (liveSlug && !on.some((x) => x.slug === liveSlug)) list.unshift({ slug: liveSlug, on: true });
+  return list.sort((a, b) => (b.slug === liveSlug) - (a.slug === liveSlug)).filter((x, i, all) => all.findIndex((o) => o.slug === x.slug) === i).map((x) => ({ ...BY_SLUG.get(x.slug), ...x }));
+}
+/** Where a team is: in the live match, in a match coming up, or waiting for its next series. */
+export function teamNow(slug, liveNo, now) {
+  for (let no = liveNo; no < liveNo + 130; no++) if (fixtureOf(no).teams.some((t) => t.slug === slug)) return { live: no === liveNo, matchNo: no, series: seriesOf(no), next: null };
+  const y = new Date(now).getUTCFullYear(), next = [...calendar(y), ...calendar(y + 1)].find((x) => x.start > now && BY_SLUG.get(x.slug).teams.some((t) => t.slug === slug));
+  return { live: false, matchNo: null, series: null, next: next ? { ...next, name: BY_SLUG.get(next.slug).name } : null };
+}
 export const seriesOfTeam = (slug) => SERIES.find((s) => s.teams.some((t) => t.slug === slug)) ?? null;
 
 /** Roles by batting position. Positions 7 to 11 are the bowlers the engine uses, so the labels match what happens in the match. */

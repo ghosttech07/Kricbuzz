@@ -45,10 +45,46 @@ export function leaders(batRows, bowlRows, limit = 10) {
     sixes: batters.filter((x) => x.sixes > 0).sort((a, b) => b.sixes - a.sixes || b.runs - a.runs).slice(0, limit) };
 }
 
+/** What a player did in the latest match where they batted or bowled. */
+function lastMatch(name, batRows, bowlRows) {
+  const mine = (rows) => rows.filter((x) => x.name === name), no = (x) => Math.ceil(x.innings / 2), all = [...mine(batRows), ...mine(bowlRows)]; if (!all.length) return null;
+  const matchNo = Math.max(...all.map(no)), b = mine(batRows).find((x) => no(x) === matchNo), w = mine(bowlRows).find((x) => no(x) === matchNo);
+  return { matchNo, bat: b ? { runs: b.runs, balls: b.balls, out: !!b.out } : null, bowl: w ? { wickets: w.wickets, runs: w.runs, balls: w.balls } : null };
+}
+
+/* Ratings run from 1 to 1000. Totals are divided by innings + 4, so a player has to keep doing it: one big day is not enough. */
+const PLAYERS = new Map(TEAMS.flatMap((t) => t.players.map((n) => [n, t])));
+const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+const rated = (v, k) => Math.max(1, Math.round(1000 * (1 - Math.exp(-v / k))));
+export function rankings(batRows, bowlRows) {
+  const sum = (rows, keys) => { const by = new Map(); for (const x of rows) { const t = by.get(x.name) ?? by.set(x.name, { innings: 0, ...Object.fromEntries(keys.map((k) => [k, 0])) }).get(x.name); t.innings++; for (const k of keys) t[k] += x[k]; } return by; };
+  const bat = sum(batRows, ['runs', 'balls']), bowl = sum(bowlRows, ['runs', 'balls', 'wickets']);
+  const order = (list) => list.sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name)).map((x, i) => ({ rank: i + 1, ...x }));
+  const side = (women) => {
+    const pick = (by, f) => [...by].filter(([n]) => PLAYERS.get(n)?.women === women).map(([name, t]) => ({ name, team: PLAYERS.get(name).name, ...f(t) }));
+    const batting = order(pick(bat, (t) => ({ rating: rated((t.runs / (t.innings + 4)) * (0.6 + 0.4 * (t.balls ? t.runs / t.balls / 1.5 : 0)), 14), note: `${n(t.runs, 'run')} in ${t.innings} innings` })).filter((x) => bat.get(x.name).runs > 0));
+    const bowling = order(pick(bowl, (t) => ({ rating: rated((t.wickets * 10 + Math.max(0, t.balls * 1.6 - t.runs)) / (t.innings + 4), 10), note: `${n(t.wickets, 'wicket')} in ${t.innings} innings` })).filter((x) => bowl.get(x.name).wickets > 0));
+    const balls = new Map(bowling.map((x) => [x.name, x]));
+    const allRounders = order(batting.filter((x) => balls.has(x.name)).map((x) => ({ name: x.name, team: x.team, rating: Math.max(1, Math.round(Math.sqrt(x.rating * balls.get(x.name).rating))), note: `${n(bat.get(x.name).runs, 'run')}, ${n(bowl.get(x.name).wickets, 'wicket')}` })));
+    return { batting, bowling, allRounders };
+  };
+  return { men: side(false), women: side(true) };
+}
+
+/** The tour being played now. A tour has a fixed number of matches and is played again later, so only the newest set counts. results: newest first. */
+export function tourScore(teams, results, of) {
+  const played = results.length ? results.length % of || of : 0, won = [0, 0]; let tied = 0;
+  for (const res of results.slice(0, played)) { const w = winnerIdx(res); if (w < 0) tied++; else won[teams.findIndex((t) => t.name === res.teams[w].name)]++; }
+  const [a, b] = won, top = teams[a >= b ? 0 : 1]?.short, hi = Math.max(a, b), lo = Math.min(a, b), gap = hi - lo, done = played === of;
+  const line = !played ? 'No matches played yet' : done ? (gap ? `${top} won the series ${hi}–${lo}` : `Series drawn ${a}–${b}`) : gap ? `${top} lead by ${gap} match${gap === 1 ? '' : 'es'}` : `Series level at ${a}–${b}`;
+  return { won, played, of, line };
+}
+
 export function playerProfile(name, batRows, bowlRows) {
   const team = teamOfPlayer(name); if (!team) return null;
   const me = lineup(team).find((x) => x.name === name);
   return { name, team: team.name, teamSlug: team.slug, logo: team.logo, role: me.role, captain: me.captain, keeper: me.keeper, batting: battingTotals(batRows, name), bowling: bowlingTotals(bowlRows, name),
+    last: lastMatch(name, batRows, bowlRows),
     recent: batRows.filter((x) => x.name === name).sort((a, b) => b.innings - a.innings).slice(0, 5).map((x) => ({ innings: x.innings, runs: x.runs, balls: x.balls, out: !!x.out })) };
 }
 

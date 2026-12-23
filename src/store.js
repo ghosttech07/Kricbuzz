@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS predictions(
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, match_id TEXT NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS summaries(match_id TEXT NOT NULL, innings INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(match_id, innings));
 CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL, match_id TEXT NOT NULL, match_no INTEGER NOT NULL, stand TEXT NOT NULL, qty INTEGER NOT NULL, total INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS photos(user_id INTEGER PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY, wk INTEGER NOT NULL, start INTEGER NOT NULL, sent_at INTEGER NOT NULL DEFAULT 0);
 `;
@@ -58,7 +59,7 @@ export class Store {
   close() { this.db.close(); }
   copyTo(file) { this.db.prepare('VACUUM INTO ?').run(file); }
   /** Changes whenever a fan signs up, predicts, chats, books or changes a password: tells the backup there is something worth saving. */
-  peopleMark() { return this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets)||'-'||(SELECT COALESCE(SUM(token_v),0) FROM users) m").get().m; }
+  peopleMark() { return this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets)||'-'||(SELECT COALESCE(SUM(token_v),0) FROM users)||'-'||(SELECT COUNT(*)||'.'||COALESCE(MAX(updated_at),0) FROM photos) m").get().m; }
 
   /* meta */
   pushSave(endpoint, wk, start) { // capped, so nobody can fill the table with invented addresses
@@ -107,6 +108,10 @@ export class Store {
   userByPhone(phone) { return this._user(this.q('SELECT * FROM users WHERE phone_hash=?').get(this.privacy.blind(phone))); }
   userById(id) { return this._user(this.q('SELECT * FROM users WHERE id=?').get(id)); }
   updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone_enc=?, phone_hash=? WHERE id=?').run(name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); return this.userById(id); }
+  /* profile photos: sealed like the email and phone, and only ever read back for their owner */
+  setPhoto(id, type, bytes) { this.q('INSERT INTO photos(user_id,type,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET type=excluded.type, data=excluded.data, updated_at=excluded.updated_at').run(id, type, this.privacy.seal(Buffer.from(bytes).toString('base64')), Date.now()); }
+  photo(id) { const r = this.q('SELECT type,data FROM photos WHERE user_id=?').get(id); return r ? { type: r.type, bytes: Buffer.from(this.privacy.open(r.data), 'base64') } : null; }
+  deletePhoto(id) { this.q('DELETE FROM photos WHERE user_id=?').run(id); }
   /* one-time codes: only a keyed hash of the code is kept, and rows are removed once used or expired */
   otpGet(key) { return this.q('SELECT * FROM otps WHERE key=?').get(key) ?? null; }
   otpSave(key, codeHash, expires, now) { this.q('INSERT INTO otps(key,code_hash,expires,attempts,sent_at) VALUES(?,?,?,0,?) ON CONFLICT(key) DO UPDATE SET code_hash=excluded.code_hash, expires=excluded.expires, attempts=0, sent_at=excluded.sent_at').run(key, codeHash, expires, now); }
@@ -133,6 +138,7 @@ export class Store {
       .map((r) => ({ name: r.name, innings: Number(r.innings), runs: Number(r.runs), balls: Number(r.balls), wickets: Number(r.wickets) }));
   }
 
+  lastBooked(id) { return Number(this.q('SELECT COALESCE(MAX(match_no),0) n FROM tickets WHERE match_id=?').get(id).n); }
   seatsSold(id, matchNo, stand) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=? AND stand=?').get(id, matchNo, stand).n); }
   /** Seats are checked and written in one transaction, so two fans cannot both take the last ones. */
   bookTickets({ userId, id, matchNo, stand, qty, price, seats, ref }) {

@@ -4,7 +4,7 @@ body.mp[data-page=home] .brand-c{display:flex;color:#fff}
 /* red band behind the first card */
 #main{position:relative}#view{position:relative}
 body.pg #main::before{content:"";position:absolute;inset:0 0 auto;height:92px;background:var(--m-red);border-radius:0 0 22px 22px}
-body.pg:is([data-page=home],[data-page=series],[data-page=tickets]) #main::before{height:40px}
+body.pg:is([data-page=home],[data-page=series],[data-page=serieslist],[data-page=rankings],[data-page=following],[data-page=tickets]) #main::before{height:40px}
 body.pg #view{padding:4px 0 32px}
 :root body.mp::before{display:none}
 body.mp .home,body.mp .acc{padding:0}
@@ -212,3 +212,24 @@ button.li{width:100%;border:0;background:none;font:inherit;text-align:left;curso
 body.mp .rows dt{flex:none}body.mp .rows dd{min-width:0;overflow-wrap:anywhere}
 :root body.mp .legal{padding:4px 16px 16px}.legal h2{margin:16px 0 4px;font-size:15px;line-height:20px;font-weight:700}.legal p{margin:0;max-width:68ch;font-size:14px;line-height:21px;color:var(--m-mute)}
 :root body.mp .error{color:#a3102a}
+/* series dates and state, tour score, following, rankings, profile photo */
+.s-state{flex:none;padding:3px 9px;border-radius:10px;background:var(--m-chip);font-size:12px;line-height:16px;font-weight:600;color:var(--m-mute)}
+.s-state.on{background:var(--m-red);color:#fff}.s-state.soon{background:#fdecef;color:#a3102a}
+.s-when{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:13px;font-weight:600;color:var(--m-mute)}
+.series-chip small{margin-right:6px;font-size:12px;font-weight:600;color:var(--m-red)}
+body.mp .tour{padding:0 20px}
+.tour-top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:24px 0 16px}
+.tour-side{display:grid;justify-items:center;gap:10px;color:var(--m-ink);text-decoration:none}.tour-side b{font-size:17px;line-height:22px;font-weight:700}
+.tour-mid{text-align:center}.tour-mid p{margin:0}
+.tour-n{display:flex;align-items:center;justify-content:center;gap:20px;font-size:56px;line-height:64px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--m-ink)}
+.tour-n i{font-style:normal;font-size:36px;color:#b6bacb}
+.tour .tour-p{margin-top:12px;font-size:14px;line-height:20px;font-weight:500;color:var(--m-mute)}
+.tour-line{margin:0;padding:14px 0 16px;border-top:1px solid var(--m-line);text-align:center;font-size:16px;line-height:22px;font-weight:700;color:var(--m-red)}
+.who-now.on{color:#a3102a;font-weight:700}
+.li .btn.follow{flex:none;min-height:40px;padding:0 14px;font-size:13px}
+a.inns-b{display:grid;place-items:center;text-decoration:none}
+.av-btn{position:relative;flex:none;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}.av-btn:focus-visible{outline:2px solid var(--m-red);outline-offset:3px}
+.av-cam{position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#fff;color:var(--m-red);box-shadow:0 1px 4px rgba(22,26,48,.25)}.av-cam .ic{width:16px;height:16px}
+.acc-av,.acct .av-sm{overflow:hidden}.acc-av img,.av-sm img{width:100%;height:100%;object-fit:cover}
+.photo-row{display:flex;align-items:center;gap:14px;margin-bottom:14px}.photo-row small{display:block;margin-top:6px;font-size:12px;color:var(--m-mute)}.photo-acts{display:flex;gap:8px}
+@media (max-width:374px){.tour-n{gap:12px;font-size:44px;line-height:52px}.tour-side img{width:58px;height:58px}}

@@ -13,7 +13,8 @@ import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.
 import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
-import { standings, leaders, playerProfile, teamProfile, records } from './stats.js';
+import { rankings, tourScore, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
+import { syncSeasons } from './seasons.js';
 import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
@@ -58,6 +59,9 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
   setTossLoader((n) => store.getToss('demo', n));
+  // which series are on comes from the calendar. Checked every minute, on every instance, so a new season reaches them all.
+  const seasons = () => (o.calendar ? syncSeasons(store, o.calendar()) : null);
+  let season = seasons(); const seasonTimer = setInterval(() => { try { season = seasons(); } catch (e) { console.error('season check failed:', e.message); } }, 60000); seasonTimer.unref();
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
   const sim = new Simulator({ onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); push.notify({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
@@ -80,7 +84,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   });
   server.on('request', app);
   app.use('/api', (req, res, next) => {
-    res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'x-content-type-options': 'nosniff' });
+    res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS', 'x-content-type-options': 'nosniff' });
     if (/^\/(auth|me)(\/|$)/.test(req.path)) res.set('cache-control', 'no-store');
     return req.method === 'OPTIONS' ? res.sendStatus(204) : next();
   });
@@ -93,7 +97,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (no !== null && store.overStarted(id, st.innings, no)) no = no + 1 < oversLimit ? no + 1 : null;
     const balls = store.ballsOfInnings(id, st.innings);
     const fx = fixtureOf(Math.ceil(st.innings / 2));
-    return { ...m, title: `${fx.teams[0].name} vs ${fx.teams[1].name}`, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), venue: fixtureOf(Math.ceil(st.innings / 2)).venue, toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
+    return { ...m, seasons: season, title: `${fx.teams[0].name} vs ${fx.teams[1].name}`, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), venue: fixtureOf(Math.ceil(st.innings / 2)).venue, toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
       score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
       schedule: { msPerBall: Math.round((o.tickMs ?? Number(process.env.TICK_MS || 2500)) * 1.06), ballsPerMatch: oversLimit * 12, ballsLeft: Math.max(0, oversLimit * 12 - (st.innings % 2 === 0 ? oversLimit * 6 : 0) - st.legal) },
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
@@ -203,6 +207,16 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const owner = phone.value && store.userByPhone(phone.value); if (owner && owner.id !== req.user.id) return err(res, 409, 'phone_taken', 'That phone number is already in use');
     res.json({ user: publicUser(store.updateUser(req.user.id, { name, phone: phone.value })), stats: store.userStats(req.user.id), hasPassword: canChange(req.user) });
   });
+  /** The app shrinks a picture before sending it (people can pick files up to 20 MB), so what arrives here is small. The first bytes decide the type, not the header. */
+  const imageType = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png' : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null);
+  const photoHits = new Map();
+  app.get('/api/me/photo', auth.required, (req, res) => { const p = store.photo(req.user.id); return p ? res.type(p.type).send(p.bytes) : res.sendStatus(204); });
+  app.put('/api/me/photo', auth.required, (req, res, next) => { const wait = window(photoHits, req.user.id, 20, 3600000); return wait ? res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', 'Too many photo changes. Try again later') : next(); },
+    express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '1mb' }), (req, res) => {
+      const type = Buffer.isBuffer(req.body) ? imageType(req.body) : null; if (!type) return err(res, 415, 'invalid_photo', 'Choose a JPG, PNG or WebP picture');
+      store.setPhoto(req.user.id, type, req.body); res.json({ ok: true });
+    });
+  app.delete('/api/me/photo', auth.required, (req, res) => { store.deletePhoto(req.user.id); res.sendStatus(204); });
   app.post('/api/me/password', auth.required, (req, res) => {
     const u = req.user, key = `pw:${u.id}`, current = String(req.body?.current ?? ''), next = String(req.body?.next ?? '');
     if (!canChange(u)) return err(res, 409, 'no_password', u.role === 'admin' ? 'The admin password is set in the server settings' : 'You sign in with a code or Google, so there is no password to change');
@@ -228,7 +242,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     }
     return results;
   };
-  app.get('/api/matches/:id/results', withMatch, (req, res) => res.json({ results: resultsOf(req.params.id) }));
+  app.get('/api/matches/:id/results', withMatch, (req, res) => res.json({ results: resultsOf(req.params.id), seasons: season }));
   /* overview and demo tickets for any match: live, upcoming or finished. No payment is taken; a ticket is a booking reference. */
   const curNo = (id) => Math.ceil(store.getState(id).innings / 2);
   const event = (id, no) => {
@@ -260,13 +274,22 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const wins = (name) => results.filter((m) => { const i = m.teams.findIndex((t) => t.name === name); return i >= 0 && m.teams[i].runs > m.teams[1 - i].runs; }).length;
     res.json({ slug: s.slug, name: s.name, hasTable: s.hasTable, teams: s.teams.map(side), results: results.slice(0, 20), played: results.length,
       table: s.hasTable ? fullTable(s, results) : null,
+      tour: s.hasTable ? null : tourScore(s.teams, results, s.length),
       score: s.hasTable ? null : s.teams.map((t) => ({ ...side(t), won: wins(t.name) })), tied: results.filter((m) => m.teams[0].runs === m.teams[1].runs).length,
       stats: records(r.bat.filter(here), r.bowl.filter(here), results), boundaries: r.bat.filter(here).reduce((n, x) => ({ fours: n.fours + x.fours, sixes: n.sixes + x.sixes }), { fours: 0, sixes: 0 }), simulated: true });
   });
   app.get('/api/stats/leaders', (_req, res) => { const r = rows(); res.json(leaders(r.bat, r.bowl)); });
   app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
-  app.get('/api/players/:name', (req, res) => { const r = rows(), p = playerProfile(req.params.name, r.bat, r.bowl); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown player'); });
+  const ranks = memo(5000, () => { const r = rows(); return rankings(r.bat, r.bowl); });
+  const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g][k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
+  app.get('/api/rankings', (_req, res) => { const top = (g) => Object.fromEntries(Object.entries(ranks()[g]).map(([k, list]) => [k, list.slice(0, 50)])); res.json({ men: top('men'), women: top('women'), simulated: true }); });
+  app.get('/api/players', (req, res) => {
+    const names = [...new Set(String(req.query.names ?? '').split(',').filter(Boolean))], n = String(req.query.names ?? '').split(',').length;
+    if (n > 50) return err(res, 400, 'too_many', 'Ask for up to 50 players at a time');
+    const r = rows(); res.json({ players: names.map((x) => playerProfile(x, r.bat, r.bowl)).filter(Boolean).map((p) => ({ ...p, ranks: ranksOf(p.name) })) });
+  });
+  app.get('/api/players/:name', (req, res) => { const r = rows(), p = playerProfile(req.params.name, r.bat, r.bowl); return p ? res.json({ ...p, ranks: ranksOf(p.name) }) : err(res, 404, 'not_found', 'Unknown player'); });
   app.get('/api/news', (_req, res) => {
     const id = 'demo', cur = curNo(id), st = store.getState(id), balls = store.ballsOfInnings(id, st.innings), sb = scoreboard(balls);
     const results = resultsOf(id, 8).map((r) => {
@@ -360,6 +383,6 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     app, server, store, hub, sim, ai,
     listen: (port, host = '0.0.0.0') => new Promise((r) => server.listen(port, host, r)),
     start: () => { if (o.autosim !== false) sim.start(); },
-    close: async () => { clearInterval(sweep); sim.stop(); await hub.close(); await new Promise((r) => server.close(r)); store.close(); },
+    close: async () => { clearInterval(sweep); clearInterval(seasonTimer); sim.stop(); await hub.close(); await new Promise((r) => server.close(r)); store.close(); },
   };
 }
