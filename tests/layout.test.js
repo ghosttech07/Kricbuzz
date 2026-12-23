@@ -64,8 +64,8 @@ test('the sign-in page does not offer Sign in twice and has no small print under
 
 test('the password box has an eye button that shows and hides what was typed', () => {
   assert.match(src('index.html'), /id="i-eye"/); assert.match(src('index.html'), /id="i-eye-off"/);
-  assert.match(body('signInView'), /class: 'eye', type: 'button', 'aria-label': 'Show password'/);
-  assert.match(body('signInView'), /pass\.type = shown \? 'text' : 'password'/);
+  assert.match(body('passBox'), /class: 'eye', type: 'button', 'aria-label': 'Show password'/); assert.match(body('signInView'), /passBox\(/);
+  assert.match(body('passBox'), /input\.type = shown \? 'text' : 'password'/);
 });
 
 test('every page wears the match look: red bar, its name in the bar, and a red band behind the first card', () => {
@@ -93,7 +93,7 @@ test('a new ball leaves Ask, Chat, Squads and Overview alone, but a new match re
 
 test('tickets keep their reference, and account keeps details, alerts, text size and sign out', () => {
   assert.match(app, /const ticketStub = .*t\.ref/);
-  for (const s of ['Your details', 'Your tickets', 'settingsCard()', 'Show welcome screen', 'Sign out', 'Edit']) assert.ok(body('accountView').includes(s), s);
+  for (const s of ['Your details', "'Name'", "'Email'", "'Phone number'", 'settingsCard()', 'moreCard()', 'aboutCard()', 'Sign out', 'Edit']) assert.ok(body('accountView').includes(s), s);
   for (const s of ["'wk'", "'ms'", "'start'", "'mine'", "'sound'", 'Text size']) assert.ok(body('settingsCard').includes(s), s);
 });
 
@@ -110,4 +110,34 @@ test('h() draws lists however deeply they are nested, and never prints an array 
 
 test('a series opened directly waits for the live match before it lists upcoming ones', () => {
   assert.match(body('seriesMatches'), /S\.m \? /); assert.match(body('load'), /'series'/);
+});
+
+test('the bottom bar is Matches, News, Play and Account, in that order', () => {
+  const html = src('index.html'), bar = html.slice(html.indexOf('class="tabbar"'), html.indexOf('</nav>', html.indexOf('class="tabbar"')));
+  assert.deepEqual([...bar.matchAll(/data-nav="(\w+)"/g)].map((m) => m[1]), ['home', 'news', 'play', 'account']);
+  assert.match(src('shell.css'), /\.tabbar ul\{display:grid;grid-template-columns:repeat\(4,1fr\)/);
+  assert.match(body('route'), /top = \['home', 'news', 'play', 'account'\]/);
+  assert.match(body('route'), /account: 'account'/);
+});
+
+test('tickets and Ask AI left the bottom bar but can still be opened from Account, signed in or not', () => {
+  assert.match(body('moreCard'), /#\/tickets/); assert.match(body('moreCard'), /#\/ask/);
+  assert.equal(body('accountView').match(/moreCard\(\)/g).length, 2);
+});
+
+test('Account leads to change password, terms and privacy, and each of them is a real page', () => {
+  assert.match(body('moreCard'), /#\/password/); assert.match(body('aboutCard'), /#\/terms/); assert.match(body('aboutCard'), /#\/privacy/);
+  assert.equal(body('accountView').match(/aboutCard\(\)/g).length, 2);
+  for (const p of ['password', 'terms', 'privacy']) assert.match(body('parseRoute'), new RegExp(`'${p}'`));
+  assert.match(body('passwordView'), /\/me\/password/); assert.match(body('passwordView'), /hasPassword/);
+});
+
+test('the email and phone number stay hidden on Account until their owner asks to see them', () => {
+  assert.match(body('accountView'), /let shown = false/);
+  assert.match(body('accountView'), /shown \? u\.email : maskEmail\(u\.email\)/); assert.match(body('accountView'), /shown \? u\.phone : maskPhone\(u\.phone\)/);
+});
+
+test('every icon the pages ask for exists', () => {
+  const html = src('index.html'), used = [...app.matchAll(/icon\('([a-z-]+)'\)/g), ...app.matchAll(/row\('([a-z-]+)'/g), ...html.matchAll(/href="#i-([a-z-]+)"/g)].map((m) => m[1]);
+  assert.ok(used.length > 10); for (const id of used) assert.ok(html.includes(`id="i-${id}"`), id);
 });

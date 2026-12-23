@@ -4,7 +4,7 @@ body.mp[data-page=home] .brand-c{display:flex;color:#fff}
 /* red band behind the first card */
 #main{position:relative}#view{position:relative}
 body.pg #main::before{content:"";position:absolute;inset:0 0 auto;height:92px;background:var(--m-red);border-radius:0 0 22px 22px}
-body.pg:is([data-page=home],[data-page=series]) #main::before{height:40px}
+body.pg:is([data-page=home],[data-page=series],[data-page=tickets]) #main::before{height:40px}
 body.pg #view{padding:4px 0 32px}
 :root body.mp::before{display:none}
 body.mp .home,body.mp .acc{padding:0}
@@ -61,6 +61,7 @@ a.li:hover{background:#f8f9fc}
 .li-m b{display:block;font-size:14px;line-height:19px;font-weight:700;overflow-wrap:anywhere}
 .li-m small{display:block;margin-top:2px;font-size:12px;line-height:16px;font-weight:500;color:var(--m-mute)}
 .li-logo{flex:none;object-fit:contain}.li-logos{flex:none;display:flex;gap:2px}
+.more-ico{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#fdecef;color:var(--m-red)}.more-ico .ic{width:20px;height:20px}
 .li-go{flex:none;font-size:22px;line-height:1;color:var(--m-mute)}
 .val{flex:none;font-size:17px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
 .li .rank{flex:none;width:18px;text-align:center;font-size:14px;font-weight:800;color:var(--m-mute)}.li .rank.top{color:var(--m-red)}
@@ -204,3 +205,10 @@ body.mp .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .mt.vs thead td{border-bottom:1px solid var(--m-line)}
 @media (max-width:374px){.segbar>*{padding:0 5px;font-size:13px}.form-line{gap:8px}body.mp .form-line .form-dots{gap:2px}body.mp .form-line .fm{width:17px;height:17px;line-height:17px;font-size:10px}:root body.mp .form-line strong{width:44px;font-size:13px}.team-head .li-logo,.team-head>img{width:52px;height:52px}.team-head h1{font-size:18px;line-height:23px}.ask-form{gap:6px;padding:10px}:root body.mp .ask-form .btn{padding:0 14px}}
 body.mp .bar-left{min-width:auto}body.mp #back{flex:none}
+/* account menu, terms and privacy */
+button.li{width:100%;border:0;background:none;font:inherit;text-align:left;cursor:pointer}button.li:hover{background:#f8f9fc}
+:root body.mp .btn>.ic{width:20px;height:20px;margin-right:8px}
+.peek{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:-12px -8px -12px 0;padding:0 8px;border:0;border-radius:10px;background:none;color:var(--m-red);font:600 13px var(--font);cursor:pointer}.peek .ic{width:18px;height:18px}.peek:focus-visible{outline:2px solid var(--m-red)}
+body.mp .rows dt{flex:none}body.mp .rows dd{min-width:0;overflow-wrap:anywhere}
+:root body.mp .legal{padding:4px 16px 16px}.legal h2{margin:16px 0 4px;font-size:15px;line-height:20px;font-weight:700}.legal p{margin:0;max-width:68ch;font-size:14px;line-height:21px;color:var(--m-mute)}
+:root body.mp .error{color:#a3102a}

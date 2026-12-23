@@ -23,7 +23,8 @@ export function verifyToken(token, secret) {
 export function authMiddleware(store, secret) {
   const load = (req) => {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? ''); if (!m) return null;
-    const p = verifyToken(m[1], secret); return p ? store.userById(p.sub) : null;
+    const p = verifyToken(m[1], secret), u = p && store.userById(p.sub);
+    return u && (p.v ?? 0) === u.tokenV ? u : null; // changing the password raises tokenV, which ends older sessions
   };
   const fail = (res, status, code, message) => res.status(status).json({ error: { code, message } });
   return {

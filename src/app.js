@@ -111,7 +111,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
 
   const credentials = (b) => ({ email: String(b?.email ?? '').trim().toLowerCase(), password: String(b?.password ?? ''), name: String(b?.name ?? '').trim() });
   const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, phone: u.phone ?? null, createdAt: u.createdAt ?? u.created_at });
-  const session = (user) => ({ token: signToken({ sub: user.id }, secret), user: publicUser(user) });
+  const session = (user) => ({ token: signToken({ sub: user.id, v: user.tokenV }, secret), user: publicUser(user) });
   const cleanPhone = (v) => { if (v == null || String(v).trim() === '') return { ok: true, value: null }; const p = String(v).replace(/[\s\-().]/g, ''); return /^\+?\d{7,15}$/.test(p) ? { ok: true, value: p } : { ok: false }; };
   app.post('/api/auth/signup', (req, res) => {
     if (window(authHits, `s:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
@@ -192,14 +192,27 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     res.json(session(store.userByEmail(email) ?? store.createUser({ email, name, passHash: NO_PASSWORD })));
   });
 
-  app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id) }));
+  /** Code and Google accounts have no password; an admin password set in the environment would be put back on the next start. */
+  const canChange = (u) => !(u.role === 'admin' && adminPass) && store.passHash(u.id) !== NO_PASSWORD;
+  app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id), hasPassword: canChange(req.user) }));
   app.patch('/api/me', auth.required, (req, res) => {
     const name = req.body?.name === undefined ? req.user.name : String(req.body.name).trim();
     if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
     const phone = req.body?.phone === undefined ? { ok: true, value: req.user.phone } : cleanPhone(req.body.phone);
     if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
     const owner = phone.value && store.userByPhone(phone.value); if (owner && owner.id !== req.user.id) return err(res, 409, 'phone_taken', 'That phone number is already in use');
-    res.json({ user: publicUser(store.updateUser(req.user.id, { name, phone: phone.value })), stats: store.userStats(req.user.id) });
+    res.json({ user: publicUser(store.updateUser(req.user.id, { name, phone: phone.value })), stats: store.userStats(req.user.id), hasPassword: canChange(req.user) });
+  });
+  app.post('/api/me/password', auth.required, (req, res) => {
+    const u = req.user, key = `pw:${u.id}`, current = String(req.body?.current ?? ''), next = String(req.body?.next ?? '');
+    if (!canChange(u)) return err(res, 409, 'no_password', u.role === 'admin' ? 'The admin password is set in the server settings' : 'You sign in with a code or Google, so there is no password to change');
+    const fails = recentFails(key);
+    if (fails.length >= LOCK_N) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
+    if (current.length > 128 || !verifyPassword(current, store.passHash(u.id))) { failHits.set(key, [...fails, Date.now()]); return err(res, 403, 'wrong_password', 'That is not your current password'); }
+    if (next.length < 8 || next.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
+    if (next === current) return err(res, 400, 'same_password', 'Choose a password you are not using now');
+    failHits.delete(key);
+    res.json(session(store.setPassword(u.id, hashPassword(next)))); // a fresh token for this device; every older one stops working
   });
 
   app.get('/api/matches', (_req, res) => res.json({ matches: store.matches().map((m) => view(m.id)).map(({ scorecard, ...m }) => m) }));

@@ -41,6 +41,7 @@ export class Store {
     this.db.exec(SCHEMA);
     const have = new Set(this.db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
     for (const c of ['phone', 'email_enc', 'phone_enc', 'phone_hash']) if (!have.has(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} TEXT`);
+    if (!have.has('token_v')) this.db.exec('ALTER TABLE users ADD COLUMN token_v INTEGER NOT NULL DEFAULT 0');
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash)');
     this.privacy = makePrivacy('krikbuzz-unconfigured-store'); // only until the app calls usePrivacy() with the real key
     this.cache = new Map();
@@ -56,8 +57,8 @@ export class Store {
   }
   close() { this.db.close(); }
   copyTo(file) { this.db.prepare('VACUUM INTO ?').run(file); }
-  /** Changes whenever a fan signs up, predicts, chats or books: tells the backup there is something worth saving. */
-  peopleMark() { return this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets) m").get().m; }
+  /** Changes whenever a fan signs up, predicts, chats, books or changes a password: tells the backup there is something worth saving. */
+  peopleMark() { return this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets)||'-'||(SELECT COALESCE(SUM(token_v),0) FROM users) m").get().m; }
 
   /* meta */
   pushSave(endpoint, wk, start) { // capped, so nobody can fill the table with invented addresses
@@ -90,7 +91,7 @@ export class Store {
   _user(r, withHash = false) {
     if (!r) return null;
     const un = (v) => { if (!v) return null; const t = this.privacy.open(v); return t === '' ? null : t; };
-    return { id: r.id, email: un(r.email_enc), name: r.name, role: r.role, phone: un(r.phone_enc), createdAt: r.created_at, created_at: r.created_at, ...(withHash ? { pass_hash: r.pass_hash } : {}) };
+    return { id: r.id, email: un(r.email_enc), name: r.name, role: r.role, phone: un(r.phone_enc), createdAt: r.created_at, created_at: r.created_at, tokenV: Number(r.token_v), ...(withHash ? { pass_hash: r.pass_hash } : {}) };
   }
   createUser({ email = null, name, passHash, role = 'fan', phone = null }) {
     const e = email ? String(email).toLowerCase() : null, p = this.privacy;
@@ -100,7 +101,9 @@ export class Store {
     return this.userById(Number(r.lastInsertRowid));
   }
   userByEmail(email) { return this._user(this.q('SELECT * FROM users WHERE email=?').get(this.privacy.blind(String(email).toLowerCase())), true); }
-  setPassword(id, passHash) { this.q('UPDATE users SET pass_hash=? WHERE id=?').run(passHash, id); }
+  /** A new password also ends every session made before it: tokens carry the token_v they were signed with. */
+  setPassword(id, passHash) { this.q('UPDATE users SET pass_hash=?, token_v=token_v+1 WHERE id=?').run(passHash, id); return this.userById(id); }
+  passHash(id) { return this.q('SELECT pass_hash h FROM users WHERE id=?').get(id)?.h ?? null; }
   userByPhone(phone) { return this._user(this.q('SELECT * FROM users WHERE phone_hash=?').get(this.privacy.blind(phone))); }
   userById(id) { return this._user(this.q('SELECT * FROM users WHERE id=?').get(id)); }
   updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone_enc=?, phone_hash=? WHERE id=?').run(name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); return this.userById(id); }

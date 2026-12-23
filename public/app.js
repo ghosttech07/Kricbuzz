@@ -290,7 +290,7 @@ function ticketCard(ev, p, no) {
 function ticketDone(p, t) {
   p.replaceChildren(card(null, h('div', { class: 'card-b tk-done' }, h('h2', {}, 'You are booked'), h('div', { class: 'tk-ref' }, t.ref), h('p', { class: 'p-lead' }, `${t.qty} × ${t.standName} · ${money(t.total)}`),
     h('p', {}, h('b', {}, t.teams.join(' v ')), h('br'), `${t.venue.name}, ${t.venue.city}`), h('p', { class: 'p-lead' }, 'Demo booking: no payment was taken and the ticket is not valid at a real ground.'),
-    h('div', { class: 'acc-actions', style: 'padding:0' }, h('a', { class: 'btn primary', href: '#/account' }, 'See my tickets'), h('a', { class: 'btn', href: '#/' }, 'Back to matches')))));
+    h('div', { class: 'acc-actions', style: 'padding:0' }, h('a', { class: 'btn primary', href: '#/tickets' }, 'See my tickets'), h('a', { class: 'btn', href: '#/' }, 'Back to matches')))));
 }
 
 /* ---------- past match view ---------- */
@@ -798,6 +798,19 @@ function playView() {
 }
 
 /* ---------- account ---------- */
+/* Tickets and Ask AI are not in the bottom bar, so Account links to them. */
+const menuRow = (ico, title, sub, on) => { const kids = [h('span', { class: 'more-ico' }, icon(ico)), h('span', { class: 'li-m' }, h('b', {}, title), sub ? h('small', {}, sub) : null), chev()]; return typeof on === 'string' ? h('a', { class: 'li', href: on }, kids) : h('button', { class: 'li', type: 'button', onclick: on }, kids); };
+function moreCard() {
+  const row = menuRow;
+  return h('div', {}, subHead('Your stuff'), listCard(
+    row('ticket', 'Tickets', 'Your bookings, and seats for upcoming matches', '#/tickets'),
+    S.user ? row('lock', 'Change password', null, '#/password') : null,
+    row('ai', 'Ask AI', 'Questions about the live match', '#/ask')));
+}
+function aboutCard() {
+  const row = menuRow;
+  return h('div', {}, subHead('About'), listCard(row('doc', 'Terms and Conditions', null, '#/terms'), row('shield', 'Privacy Policy', null, '#/privacy'), row('replay', 'Show welcome screen', null, replayWelcome)));
+}
 async function accountView() {
   const v = $('#view'), tok = S.nav;
   if (!S.user) {
@@ -806,13 +819,14 @@ async function accountView() {
     return v.replaceChildren(h('div', { class: 'acc' }, h('section', { class: 'card' }, h('div', { class: 'welcome-c' },
       h('h1', {}, 'Your Krikbuzz account'), h('p', {}, 'Sign in with Google, your email or your phone, to:'),
       h('ul', { class: 'perks' }, perk('Predict the next over and earn points'), perk('Climb the match leaderboard'), perk('Chat with other fans live')),
-      h('button', { class: 'btn primary block', onclick: () => openAuth() }, 'Sign in'))), settingsCard()));
+      h('button', { class: 'btn primary block', onclick: () => openAuth() }, icon('login'), 'Sign in'))), moreCard(), settingsCard(), aboutCard()));
   }
   setTitle('Account');
-  if (!S.tickets) { try { S.tickets = (await api('/me/tickets')).tickets; } catch { S.tickets = []; } }
+  let shown = false; // email and phone stay hidden until their owner taps Show
   const draw = () => {
     const u = S.acct?.user ?? S.user, st = S.acct?.stats;
-    const rows = kvRows([['Email', u.email ? maskEmail(u.email) : S.acct ? 'Not added' : '…'], ['Mobile', u.phone ? maskPhone(u.phone) : S.acct ? 'Not added' : '…'], ['Member since', u.createdAt ? since(u.createdAt) : '—']]);
+    const rows = kvRows([['Name', u.name], ['Email', u.email ? (shown ? u.email : maskEmail(u.email)) : S.acct ? 'Not added' : '…'], ['Phone number', u.phone ? (shown ? u.phone : maskPhone(u.phone)) : S.acct ? 'Not added' : '…'], ['Member since', u.createdAt ? since(u.createdAt) : '—']]);
+    const peek = u.email || u.phone ? h('button', { class: 'peek', type: 'button', 'aria-pressed': shown, onclick: () => { shown = !shown; draw(); $('.peek')?.focus({ preventScroll: true }); } }, icon(shown ? 'eye-off' : 'eye'), shown ? 'Hide' : 'Show') : null;
     const form = () => {
       const name = h('input', { id: 'eName', value: u.name, maxlength: '50', autocomplete: 'name' }), phone = h('input', { id: 'ePhone', value: u.phone || '', type: 'tel', inputmode: 'tel', maxlength: '20', autocomplete: 'tel', placeholder: '+91 98765 43210' });
       const err = h('p', { class: 'error', role: 'alert', hidden: true });
@@ -828,16 +842,63 @@ async function accountView() {
       h('section', { class: 'card acc-head' }, h('span', { class: 'acc-av', 'aria-hidden': 'true' }, initial(u.name)), h('div', { class: 'li-m' }, h('h1', { class: 'acc-name' }, u.name), h('div', { class: 'acc-mail' }, u.email ? maskEmail(u.email) : u.phone ? maskPhone(u.phone) : ''), u.role === 'admin' ? h('span', { class: 'pillrole' }, 'Admin') : null),
         S.editing ? null : h('button', { class: 'btn', type: 'button', 'aria-label': 'Edit your details', onclick: () => { S.editing = true; draw(); $('#eName')?.focus(); } }, 'Edit')),
       tilesCard([['Predictions', st?.predictions], ['Points', st?.points], ['Exact', st?.exact]].map(([k, n]) => [n == null ? '–' : num(n), k])),
-      subHead('Your details'), S.editing ? h('section', { class: 'card' }, form()) : rows,
-      subHead('Your tickets', h('a', { class: 'link', href: '#/tickets' }, 'Book more')), S.tickets.length ? S.tickets.map(ticketStub) : emptyCard('No tickets yet. Pick a match on the Tickets page.'),
-      settingsCard(),
-      h('div', { class: 'acc-end' }, h('button', { class: 'btn', onclick: replayWelcome }, 'Show welcome screen'), h('button', { class: 'btn out', onclick: signOut }, 'Sign out'))));
+      subHead('Your details', S.editing ? null : peek), S.editing ? h('section', { class: 'card' }, form()) : rows,
+      moreCard(), settingsCard(), aboutCard(),
+      h('div', { class: 'acc-end' }, h('button', { class: 'btn out', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'))));
   };
   draw();
   try { S.acct = await api('/me'); if (tok === S.nav && !S.editing) draw(); } catch (e) { if (e.status === 401) signOut(); }
 }
 
 const replayWelcome = () => { localStorage.removeItem('kb_welcome'); sessionStorage.removeItem('kb_boot'); location.reload(); };
+
+/* ---------- change password, terms, privacy ---------- */
+/** A password box with an eye button. hide() puts the dots back before the value is sent. */
+function passBox(id, autocomplete) {
+  const input = h('input', { id, type: 'password', autocomplete, maxlength: '128' });
+  const set = (shown) => { input.type = shown ? 'text' : 'password'; eye.setAttribute('aria-label', shown ? 'Hide password' : 'Show password'); eye.replaceChildren(icon(shown ? 'eye-off' : 'eye')); };
+  const eye = h('button', { class: 'eye', type: 'button', 'aria-label': 'Show password', onclick: () => set(input.type === 'password') }, icon('eye'));
+  return { input, box: h('div', { class: 'pass-box' }, input, eye), hide: () => set(false) };
+}
+async function passwordView() {
+  const v = $('#view'), tok = S.nav, head = pageHead('Change password'), wrap = (...kids) => v.replaceChildren(head, h('div', { class: 'signin' }, h('section', { class: 'card signin-card' }, kids)));
+  if (!S.user) return openAuth();
+  if (!S.acct) { v.replaceChildren(head, skel()); try { S.acct = await api('/me'); } catch (e) { if (e.status === 401) return signOut(); if (tok === S.nav) v.replaceChildren(head, errBox('Couldn’t load your account.', passwordView)); return; } }
+  if (tok !== S.nav) return;
+  if (!S.acct.hasPassword) return wrap(h('p', { class: 'p-lead' }, S.user.role === 'admin' ? 'The admin password is set in the server settings, so it can’t be changed here.' : 'You sign in with a code or with Google, so this account has no password to change.'), h('a', { class: 'btn block', href: '#/account' }, 'Back to Account'));
+  const cur = passBox('cPass', 'current-password'), nxt = passBox('nPass', 'new-password'), say = h('p', { class: 'error', role: 'alert', hidden: true }), go = h('button', { class: 'btn primary block', type: 'submit' }, 'Change password');
+  wrap(h('p', { class: 'p-lead' }, 'Use at least 8 characters. Every other device signed in to your account will be signed out.'),
+    h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => {
+      e.preventDefault(); say.hidden = true; go.disabled = true; cur.hide(); nxt.hide();
+      try { const r = await api('/me/password', { method: 'POST', body: { current: cur.input.value, next: nxt.input.value } }); S.token = r.token; localStorage.setItem('kb_token', r.token); toast('Password changed'); if (tok === S.nav) location.hash = '#/account'; }
+      catch (x) { say.textContent = x.message; say.hidden = false; go.disabled = false; }
+    } }, h('label', { for: 'cPass' }, 'Current password'), cur.box, h('label', { for: 'nPass' }, 'New password'), nxt.box, say, go));
+}
+/* Plain statements of what this app really does. Change them when the app changes. */
+const LEGAL = {
+  terms: ['Terms and Conditions', [
+    ['What Krikbuzz is', 'Krikbuzz is a demo. Every match, player, score, news story and series table is simulated. Team names are used only to make the demo easy to follow, and Krikbuzz is not connected to any team, league or cricket board.'],
+    ['Tickets', 'Bookings are for show. No payment is taken, and a ticket does not let you into any real ground.'],
+    ['Predictions', 'Predicting an over is free. Points have no cash value and there are no prizes. A prediction locks when the over starts.'],
+    ['Your account', 'Keep your password and sign-in codes to yourself. You are responsible for what is done from your account. If you think someone else has your password, change it from Account.'],
+    ['Chat', 'Be respectful. Abuse, threats, hate and sexual content are not allowed. Messages are checked automatically and can be blocked.'],
+    ['Ask AI', 'Answers are written by a computer from the recorded balls. They can be wrong.'],
+    ['Availability', 'The app is offered as it is. It can stop, change or lose saved data at any time.'],
+  ]],
+  privacy: ['Privacy Policy', [
+    ['What we keep', 'Your name, and the email or phone number you sign in with. We also keep your predictions, chat messages and demo ticket bookings.'],
+    ['How it is protected', 'Your email and phone number are encrypted in our database. Your password is stored only as a scrambled hash that cannot be turned back into the password.'],
+    ['Who can see it', 'Other fans can see your name, chat messages and leaderboard points. They never see your email or phone number. In the app, only you can see those.'],
+    ['Services we use', 'If you sign in with a code, your email or phone number goes to the company that delivers it. If you use Google sign-in, Google handles that step. Chat messages and Ask AI questions can be sent to an AI service to be checked or answered, without your name, email or phone number. Fonts load from Google.'],
+    ['On your device', 'The app saves your sign-in, the teams you follow and your settings in this browser. Signing out removes the sign-in. If you turn on match alerts, we keep the address your browser gives us for sending them.'],
+    ['What we do not do', 'We do not show ads, and we do not sell your details.'],
+    ['Your choices', 'You can change your name and phone number from Account at any time. The app does not have a delete account button yet.'],
+  ]],
+};
+function legalView(which) {
+  const [title, parts] = LEGAL[which];
+  $('#view').replaceChildren(pageHead(title), h('section', { class: 'card legal' }, parts.map(([t, p]) => [h('h2', {}, t), h('p', {}, p)])));
+}
 
 /* ---------- sign in: Google, a code by email, or a code by phone ---------- */
 const maskEmail = (e) => (e ? `${e.split('@')[0].slice(0, 1)}***@${e.split('@')[1]}` : '');
@@ -861,23 +922,18 @@ async function signInView() {
   const fail = (m) => { say.textContent = m; say.hidden = false; };
   const draw = () => { clearInterval(timer); say.hidden = true; setTitle(step !== 'code' ? 'Sign in' : ch === 'email' ? 'Check your email' : 'Check your phone'); box.replaceChildren(...(step === 'choose' ? choose() : [form((step === 'target' ? targetStep : codeStep)())])); const f = box.querySelector('input'); if (f) f.focus(); };
   const choice = (label, sub, ico, on, ok) => h('button', { class: 'signin-opt', type: 'button', disabled: !ok, onclick: on }, h('span', { class: 'signin-ico' }, ico), h('span', {}, h('b', {}, label), h('small', {}, ok ? sub : 'Not available yet')), ok ? h('span', { class: 'chev', 'aria-hidden': 'true' }, '›') : null);
-  const svgIcon = (id) => { const e = h('span'); e.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`; return e.firstChild; };
   /* A fresh deploy has no email, SMS or Google keys yet. Without this, nobody could sign in until they are added. */
   function passwordStep() {
     let making = false;
-    const name = h('input', { id: 'pName', autocomplete: 'name', maxlength: '50' }), email = h('input', { id: 'pEmail', type: 'email', autocomplete: 'email', maxlength: '254' }), pass = h('input', { id: 'pPass', type: 'password', autocomplete: 'current-password', maxlength: '128' });
-    const eye = h('button', { class: 'eye', type: 'button', 'aria-label': 'Show password', onclick: () => {
-      const shown = pass.type === 'password'; pass.type = shown ? 'text' : 'password';
-      eye.setAttribute('aria-label', shown ? 'Hide password' : 'Show password'); eye.replaceChildren(svgIcon(shown ? 'i-eye-off' : 'i-eye'));
-    } }, svgIcon('i-eye'));
+    const name = h('input', { id: 'pName', autocomplete: 'name', maxlength: '50' }), email = h('input', { id: 'pEmail', type: 'email', autocomplete: 'email', maxlength: '254' }), pw = passBox('pPass', 'current-password'), pass = pw.input;
     const nameRow = h('div', { hidden: true }, h('label', { for: 'pName' }, 'Name'), name), title = h('h1', {}, 'Sign in'), go = h('button', { class: 'btn primary block', type: 'submit' }, 'Sign in');
     const swap = h('button', { class: 'btn quiet', type: 'button', onclick: () => { making = !making; nameRow.hidden = !making; say.hidden = true; pass.autocomplete = making ? 'new-password' : 'current-password'; title.textContent = go.textContent = making ? 'Create account' : 'Sign in'; swap.textContent = making ? 'I already have an account' : 'Create a new account'; } }, 'Create a new account');
     return [title, h('p', { class: 'p-lead' }, 'Use your email and a password of at least 8 characters.'),
       h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => {
-        e.preventDefault(); say.hidden = true; go.disabled = true; if (pass.type === 'text') eye.click(); // back to dots before it is sent
+        e.preventDefault(); say.hidden = true; go.disabled = true; pw.hide(); // back to dots before it is sent
         try { finishSignIn(await api(`/auth/${making ? 'signup' : 'login'}`, { method: 'POST', body: making ? { name: name.value, email: email.value, password: pass.value } : { email: email.value, password: pass.value } })); }
         catch (x) { fail(x.message); go.disabled = false; }
-      } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), h('div', { class: 'pass-box' }, pass, eye), say, go), swap];
+      } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), pw.box, say, go), swap];
   }
   function choose() {
     if (!cfg.google && !cfg.email && !cfg.phone) return [form(passwordStep()), look()];
@@ -888,8 +944,8 @@ async function signInView() {
       window.google.accounts.id.renderButton(g, { theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(340, box.clientWidth - 40 || 320) });
     }).catch(() => { g.replaceChildren(h('p', { class: 'fine' }, 'Google sign-in could not load. Check your connection.')); });
     return [h('section', { class: 'card welcome-c' }, h('h1', {}, 'Welcome back'), h('p', {}, 'Sign in to predict overs, chat with fans and keep your tickets. There is no password to remember.')), h('section', { class: 'card' }, googleBtn,
-      choice('Continue with email', 'We email you a 6-digit code', svgIcon('i-mail'), () => { ch = 'email'; step = 'target'; draw(); }, cfg.email),
-      choice('Continue with phone', 'We text you a 6-digit code', svgIcon('i-phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone)), say, look()];
+      choice('Continue with email', 'We email you a 6-digit code', icon('mail'), () => { ch = 'email'; step = 'target'; draw(); }, cfg.email),
+      choice('Continue with phone', 'We text you a 6-digit code', icon('phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone)), say, look()];
   }
   const back = (txt, on) => h('button', { class: 'btn quiet', type: 'button', onclick: on }, txt);
   function targetStep() {
@@ -999,19 +1055,19 @@ function parseRoute() {
   if (a === 'team' && b) return { name: 'team', slug: b };
   if (a === 'player' && b) { let n = b; try { n = decodeURIComponent(b); } catch {} return { name: 'player', who: n }; }
   if (a === 'signin') return { name: 'signin' };
-  if (['news', 'tickets', 'ask', 'play', 'account'].includes(a)) return { name: a };
+  if (['news', 'tickets', 'ask', 'play', 'account', 'password', 'terms', 'privacy'].includes(a)) return { name: a };
   return { name: 'home' };
 }
 function route(keepScroll = false) {
   S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
-  const top = ['home', 'news', 'tickets', 'ask', 'play'].includes(r.name), navOf = { signin: '', home: 'home', series: 'home', serieslist: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'tickets', news: 'news', tickets: 'tickets', ask: 'ask', play: 'play' }[r.name];
+  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', password: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const onMatch = ['match', 'result', 'event'].includes(r.name); document.body.classList.toggle('pg', !onMatch); document.body.dataset.page = r.name; $('meta[name=theme-color]').content = '#d3122e'; $('#barTitle').hidden = r.name === 'home'; setTitle('');
   $('#acct').style.visibility = r.name === 'signin' ? 'hidden' : ''; // that page already has the form
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player', 'series'].includes(r.name);
-  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else accountView();
+  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 }
 $('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };
