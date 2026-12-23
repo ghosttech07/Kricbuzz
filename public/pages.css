@@ -213,6 +213,11 @@ body.mp .rows dt{flex:none}body.mp .rows dd{min-width:0;overflow-wrap:anywhere}
 :root body.mp .legal{padding:4px 16px 16px}.legal h2{margin:16px 0 4px;font-size:15px;line-height:20px;font-weight:700}.legal p{margin:0;max-width:68ch;font-size:14px;line-height:21px;color:var(--m-mute)}
 :root body.mp .error{color:#a3102a}
 :root body.mp .find{margin-bottom:14px;padding:0}:root body.mp .find input{display:block;width:100%;height:52px;padding:0 16px;border:0;border-radius:14px;background:#fff;box-shadow:none;color:var(--m-ink);font-size:16px}.find input:focus-visible{outline:2px solid var(--m-red);outline-offset:-2px}
+.month>summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 6px 0 4px;border-radius:10px;list-style:none;cursor:pointer}.month>summary::-webkit-details-marker{display:none}
+.month>summary h2{flex:1;margin:0;font-size:15px;line-height:22px;font-weight:700;color:var(--m-ink)}.month-n{font-size:13px;font-weight:500;color:var(--m-mute)}
+.month-go{width:9px;height:9px;margin:0 6px;border:solid var(--m-red);border-width:0 2.5px 2.5px 0;transform:translateY(-3px) rotate(45deg);transition:transform .15s}.month[open] .month-go{transform:translateY(2px) rotate(225deg)}
+.month:not([open]){margin-bottom:8px;border-radius:14px;background:#fff;box-shadow:var(--m-shadow)}.month:not([open])>summary{min-height:52px;padding:0 8px 0 14px}
+.month>summary:focus-visible{outline:2px solid var(--m-red);outline-offset:-2px}@media (prefers-reduced-motion:reduce){.month-go{transition:none}}
 /* series dates and state, tour score, following, rankings, profile photo */
 .s-state{flex:none;padding:3px 9px;border-radius:10px;background:var(--m-chip);font-size:12px;line-height:16px;font-weight:600;color:var(--m-mute)}
 .s-state.on{background:var(--m-red);color:#fff}.s-state.soon{background:#fdecef;color:#a3102a}

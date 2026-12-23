@@ -138,3 +138,8 @@ test('team rankings cover the national sides only, men and women apart, best rec
   assert.deepEqual(r.men.teams.map((x) => x.name), ['India', 'England', 'Australia']); assert.deepEqual(r.women.teams.map((x) => x.name), ['England Women', 'India Women']);
   assert.equal(r.men.teams[0].note, 'Won 2 of 2'); assert.ok(r.men.teams[0].rating > r.men.teams[1].rating); assert.equal(r.men.teams[0].slug, 'india');
 });
+
+test('every month in the series list can be minimized, and stays that way next time', () => {
+  assert.match(body('seriesListView'), /monthBox\(/);
+  const m = body('monthBox'); assert.match(m, /h\('details'/); assert.match(m, /h\('summary'/); assert.match(m, /ontoggle/); assert.match(m, /kb_months/);
+});

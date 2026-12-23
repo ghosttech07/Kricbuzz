@@ -719,13 +719,19 @@ async function newsView() {
 const failBox = (what, retry) => (e) => errBox(`Couldn't load ${what}: ${e.message}`, retry);
 const teamTile = (t) => h('a', { class: 'team-tile', href: `#/team/${t.slug}` }, h('img', { src: t.logo, alt: '', width: 56, height: 56 }), h('b', {}, t.name), following(t.slug) ? h('span', {}, '★ Following') : null);
 const seriesLink = (e) => { const x = SERIES.find((s) => s.slug === e.slug); return liRow({ left: h('span', { class: 'li-logos' }, x.teams.slice(0, x.hasTable ? 3 : 2).map((t) => logoImg(t.logo, 30))), title: x.name, sub: datesOf(e), right: h('span', { class: `s-state ${seriesState(e)[0]}` }, seriesState(e)[1]), href: `#/series/${x.slug}` }); };
+/** One month of series. Its heading opens and closes it, and the browser remembers which ones were closed. */
+function monthBox(title, list) {
+  const shut = () => JSON.parse(localStorage.getItem('kb_months') || '[]');
+  return h('details', { class: 'month', open: !shut().includes(title), ontoggle: (e) => { const rest = shut().filter((x) => x !== title); localStorage.setItem('kb_months', JSON.stringify(e.target.open ? rest : [...rest, title])); } },
+    h('summary', {}, h('h2', {}, title), h('span', { class: 'month-n' }, `${list.length} series`), h('span', { class: 'month-go', 'aria-hidden': 'true' })), listCard(list.map(seriesLink)));
+}
 /** Every series, one year at a time, in date order under its month. This year also starts with what is on now. */
 function seriesListView(year) {
   const now = Date.now(), thisYear = yearOf(now), y = year ?? thisYear, months = new Map();
   for (const x of calendar(y)) { const m = new Date(x.start).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' }); months.set(m, [...(months.get(m) ?? []), x]); }
   $('#view').replaceChildren(pageHead('Series'), segBar('Year', [-1, 0, 1, 2].map((d) => [String(thisYear + d), `#/series/${thisYear + d}`, thisYear + d === y])),
     ...(y === thisYear ? [subHead('Live now'), listCard(seriesOn(now).map(seriesLink))] : []),
-    ...[...months].flatMap(([m, list]) => [subHead(`${m} ${y}`), listCard(list.map(seriesLink))]),
+    ...[...months].flatMap(([m, list]) => monthBox(`${m} ${y}`, list)),
     footNote('Dates are part of the simulation. They are not real fixtures.'));
 }
 const seriesState = (x) => { const n = Date.now(); return n > x.end ? ['done', 'Finished'] : n >= x.start ? ['on', 'Live now'] : ['soon', 'Upcoming']; };
