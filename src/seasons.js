@@ -23,5 +23,7 @@ const append = (store, entry) => { const list = [...JSON.parse(store.getMeta(KEY
 export const addMatch = (store, { at, home, away, venue, series }) => store.tx(() => { store.shiftTickets('demo', at, 1); return append(store, { add: at, home, away, venue, ...(series ? { series } : {}) }); });
 /** Takes a match out. Its tickets are cancelled and everything after it moves up by one. */
 export const cutMatch = (store, at) => store.tx(() => { const cancelled = store.cancelTickets('demo', at); store.shiftTickets('demo', at + 1, -1); return { cancelled, list: append(store, { cut: at }) }; });
+/** Puts another match in the place of this one. The others keep their numbers; tickets for the old match are cancelled. */
+export const swapMatch = (store, at, { home, away, venue }) => store.tx(() => { const cancelled = store.cancelTickets('demo', at); append(store, { cut: at }); append(store, { add: at, home, away, venue }); return { cancelled }; });
 /** Another instance may have changed the schedule: use the stored one if it differs from what this process last saw. */
 export function refreshSeasons(store, seen) { const raw = store.getMeta(KEY); if (raw && raw !== seen) registerSeasons(JSON.parse(raw)); return raw; }

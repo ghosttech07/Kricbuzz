@@ -1,6 +1,6 @@
 // What the admin changed besides the schedule: extra series, player lists, own news, ranking points, report texts, and the parts of the app that are off.
 // One JSON value in the database, so it is in the backup and every instance reads the same one.
-import { registerContent, seriesBySlug, calendar, seriesOn, slugOf, lineup, squadOf, PLAYER_ROLES, TEAMS, VENUES, TEST_SERIES } from './game.js';
+import { registerContent, seriesBySlug, calendar, seriesOn, slugOf, lineup, squadOf, PLAYER_ROLES, TEAMS, VENUES, TEST_SERIES, LOOK, readable } from './game.js';
 
 /** The parts of the app that can be switched off, and the requests that stop with them. */
 export const SECTIONS = {
@@ -14,7 +14,8 @@ export const SECTIONS = {
   recap: { name: 'AI match recap', path: /^\/matches\/[^/]+\/events\/[^/]+\/recap/ },
   voice: { name: 'AI match summary with voice', path: /^\/matches\/[^/]+\/events\/[^/]+\/summary/ },
 };
-const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {} }, DAY = 86400000;
+const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {}, theme: null, notice: null, welcome: null, live: null }, DAY = 86400000;
+export const SPEEDS = { slow: 2, normal: 1, fast: 0.4 }; // how long the wait between balls is, against the usual
 const bad = (message, status = 400, code = 'invalid') => { throw Object.assign(new Error(message), { status, code }); };
 const words = (v, min, max, what) => { const t = typeof v === 'string' ? v.trim().replace(/[^\S\n]+/g, ' ') : ''; if (t.length < min || t.length > max) bad(`${what} needs ${min} to ${max} characters`); return t; };
 export const HOSTS = [...new Set(VENUES.map((v) => v.country))].sort();
@@ -44,8 +45,20 @@ export function createContent(store) {
   return {
     load, save,
     /** What the browser needs. Never the rest: it is read by everyone. */
-    open: () => { const { series, off, squads, bench, hidden } = load(); return { series, off, squads, bench, hidden }; },
+    open: () => { const { series, off, squads, bench, hidden, theme, notice, welcome } = load(); return { series, off, squads, bench, hidden, theme, notice: notice && (!notice.until || notice.until > Date.now()) ? notice : null, welcome, paused: load().live?.paused ?? false }; },
     closed: (path) => Object.entries(SECTIONS).find(([k, s]) => s.path.test(path) && load().hidden.includes(k))?.[1] ?? null,
+    setTheme(b) {
+      const color = b.color ?? LOOK.color, page = b.page ?? LOOK.page; if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) bad('Choose a colour'); if (typeof page !== 'string' || !Object.hasOwn(LOOK.pages, page)) bad('Choose a background from the list');
+      const theme = { color: color.toLowerCase() === LOOK.color ? LOOK.color : readable(color), page }; save((d) => { d.theme = theme.color === LOOK.color && page === LOOK.page ? null : theme; }); return theme;
+    },
+    setNotice(b, now) {
+      const text = words(b.text, 5, 160, 'The notice'); if (!['info', 'important'].includes(b.kind)) bad('Choose what kind of notice it is'); if (![0, 1, 24, 72, 168].includes(b.hours)) bad('Choose how long it stays');
+      save((d) => { d.notice = { id: now.toString(36), text, kind: b.kind, until: b.hours ? now + b.hours * 3600000 : null }; });
+    },
+    setWelcome(b) { const title = words(b.title, 5, 70, 'The headline'), sub = words(b.sub, 5, 140, 'The line under it'); save((d) => { d.welcome = { title, sub }; }); },
+    setLive(b) { if (typeof b.paused !== 'boolean' || typeof b.speed !== 'string' || !Object.hasOwn(SPEEDS, b.speed)) bad('Choose a speed from the list'); save((d) => { d.live = { paused: b.paused, speed: b.speed }; }); },
+    clear(k) { if (!['theme', 'notice', 'welcome'].includes(k)) bad('Unknown setting'); save((d) => { d[k] = null; }); },
+    run: () => load().live ?? { paused: false, speed: 'normal' },
     addSeries(b, now) {
       const name = words(b.name, 3, 40, 'The name'); if (!/^[\p{L}\p{N}][\p{L}\p{N} '&.-]*$/u.test(name) || name.toLowerCase() === 'international t20') bad('Use letters and numbers in the name');
       const slug = slugOf(name); if (slug.length < 3 || slug.startsWith('one-off-')) bad('Choose another name');

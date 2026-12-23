@@ -24,7 +24,7 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .tabs-wrap{top:calc(var(--bar) + env(safe-area-inset-top))}
 
 /* splash and welcome */
-.boot,.welcome{position:fixed;inset:0;display:grid;background:radial-gradient(75% 48% at 50% 38%,rgba(238,29,58,.12),transparent 70%),#f3f4f9;color:#12142a;transition:opacity .5s ease,visibility .5s ease}
+.boot,.welcome{position:fixed;inset:0;display:grid;background:radial-gradient(75% 48% at 50% 38%,rgb(var(--brand-rgb,238 29 58) / .12),transparent 70%),#f3f4f9;color:#12142a;transition:opacity .5s ease,visibility .5s ease}
 .boot{z-index:200;place-items:center;text-align:center}
 .boot.out,.welcome.out{opacity:0;visibility:hidden}
 .boot-logo{display:block;width:min(270px,62vw);height:auto;animation:bootin .7s cubic-bezier(.2,.8,.2,1) both}
@@ -43,7 +43,7 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 
 /* page heads, mini score */
 .page-h{margin:6px 0 16px}.page-h h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.035em}.page-h p{margin:4px 0 0;font-size:14px;color:var(--muted)}
-.mini{display:block;margin-bottom:14px;padding:14px 16px;border-radius:var(--r);color:inherit;text-decoration:none;background:linear-gradient(150deg,rgba(238,29,58,.2),rgba(255,255,255,.05) 60%);border:1px solid rgba(255,120,135,.3)}
+.mini{display:block;margin-bottom:14px;padding:14px 16px;border-radius:var(--r);color:inherit;text-decoration:none;background:linear-gradient(150deg,rgb(var(--brand-rgb,238 29 58) / .2),rgba(255,255,255,.05) 60%);border:1px solid rgba(255,120,135,.3)}
 .mini-top{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:12.5px;color:var(--muted)}
 .mini-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .mini-t{display:flex;align-items:center;gap:8px;min-width:0;font-weight:700;font-size:15px}.mini-t img{width:28px;height:28px;border-radius:50%}
@@ -61,7 +61,7 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .story-tag.k-record{background:rgba(120,220,170,.14);color:#7fe3b0}.story-tag.k-feature{background:rgba(190,140,255,.16);color:#cfa8ff}
 .story-foot{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:12.5px;color:var(--muted)}
 .story-foot img{width:22px;height:22px;border-radius:50%}.story-foot span{margin-left:4px}.story-foot .go{margin-left:auto;color:var(--blue);font-weight:700}
-.story.lead{padding:20px;background:linear-gradient(150deg,rgba(238,29,58,.24),rgba(255,255,255,.06) 62%);border-color:rgba(255,120,135,.35)}
+.story.lead{padding:20px;background:linear-gradient(150deg,rgb(var(--brand-rgb,238 29 58) / .24),rgba(255,255,255,.06) 62%);border-color:rgba(255,120,135,.35)}
 .story.lead h3{font-size:22px}
 
 /* tickets list */
@@ -174,15 +174,15 @@ html[data-text=large]{zoom:1.12}
 
 /* light theme */
 :root[data-theme=light]{color-scheme:light;--page:#f3f4f9;--card:#fff;--ink:#12142a;--muted:#5a6180;--line:rgba(20,24,50,.1);--line2:rgba(20,24,50,.2);--surface:#fff;--surface2:#eceef7;
-  --glass:rgba(255,255,255,.78);--glass-2:rgba(255,255,255,.95);--edge:rgba(20,24,50,.12);--brand-d:#c4122c;--blue:#2457d6;--blue-bg:rgba(36,87,214,.12);--gold:#a86a00;--brand-bg:rgba(238,29,58,.1)}
+  --glass:rgba(255,255,255,.78);--glass-2:rgba(255,255,255,.95);--edge:rgba(20,24,50,.12);--brand-d:#c4122c;--blue:#2457d6;--blue-bg:rgba(36,87,214,.12);--gold:#a86a00;--brand-bg:rgb(var(--brand-rgb,238 29 58) / .1)}
 :root[data-theme=light] html,:root[data-theme=light] body{background:#f3f4f9;color:var(--ink)}
-:root[data-theme=light] body{background:radial-gradient(90% 38% at 85% -8%,rgba(238,29,58,.1),transparent 62%),radial-gradient(80% 36% at -10% 0,rgba(110,90,255,.1),transparent 60%),#f3f4f9}
+:root[data-theme=light] body{background:radial-gradient(90% 38% at 85% -8%,rgb(var(--brand-rgb,238 29 58) / .1),transparent 62%),radial-gradient(80% 36% at -10% 0,rgba(110,90,255,.1),transparent 60%),#f3f4f9}
 :root[data-theme=light] body::before{opacity:.35}
 :root[data-theme=light] .appbar,:root[data-theme=light] .tabs-wrap{background:rgba(255,255,255,.82)}
 :root[data-theme=light] .tabbar{background:rgba(255,255,255,.9)}
 :root[data-theme=light] .tabbar a[aria-current=page]{color:var(--ink)}
 :root[data-theme=light] .match,:root[data-theme=light] .card,:root[data-theme=light] .mcard,:root[data-theme=light] dialog,:root[data-theme=light] .story,:root[data-theme=light] .tk-card,:root[data-theme=light] .team-tile,:root[data-theme=light] .quick-l,:root[data-theme=light] .mini{background:#fff;box-shadow:0 1px 3px rgba(20,24,50,.08)}
-:root[data-theme=light] .mcard:has(.badge.live),:root[data-theme=light] .match,:root[data-theme=light] .mini,:root[data-theme=light] .story.lead{background:linear-gradient(150deg,rgba(238,29,58,.12),#fff 60%)}
+:root[data-theme=light] .mcard:has(.badge.live),:root[data-theme=light] .match,:root[data-theme=light] .mini,:root[data-theme=light] .story.lead{background:linear-gradient(150deg,rgb(var(--brand-rgb,238 29 58) / .12),#fff 60%)}
 :root[data-theme=light] .tile,:root[data-theme=light] .rec{background:rgba(20,24,50,.04)}
 :root[data-theme=light] .story p,:root[data-theme=light] .story-p,:root[data-theme=light] .part-who,:root[data-theme=light] .rec span{color:#3a3f5c}
 :root[data-theme=light] .tabs button,:root[data-theme=light] .fchip,:root[data-theme=light] .chips button,:root[data-theme=light] .btn,:root[data-theme=light] .opt,:root[data-theme=light] .mic,:root[data-theme=light] .acct.signin,:root[data-theme=light] input,:root[data-theme=light] .toss-line,:root[data-theme=light] .seg-b{background:#fff;border-color:var(--edge);color:var(--ink)}
@@ -205,7 +205,7 @@ html[data-text=large]{zoom:1.12}
 .tabbar a{color:#aab0c6;gap:2px;min-height:62px}
 .tabbar a .ico{position:relative;display:grid;place-items:center;width:56px;height:30px;border-radius:15px;transition:background-color .2s ease}
 .tabbar a[aria-current=page]::before{display:none}
-.tabbar a[aria-current=page] .ico{background:rgba(238,29,58,.22)}
+.tabbar a[aria-current=page] .ico{background:rgb(var(--brand-rgb,238 29 58) / .22)}
 .tabbar a[aria-current=page] .ic{color:#ff6b7f}
 .tabbar a[aria-current=page]{font-weight:700}
 .live-dot{position:absolute;top:3px;right:12px;width:8px;height:8px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 2px #0c0e18}

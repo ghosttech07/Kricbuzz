@@ -40,14 +40,14 @@
 
 ## The admin panel
 
-<p align="center"><img src="docs/admin.webp" width="92%" alt="Admin panel with a menu on the left and the coming matches on the right"></p>
+<p align="center"><img src="docs/admin.webp" width="92%" alt="Admin home page with the live match, quick jobs and what needs a look"></p>
 
 Open `/admin` and sign in with the admin email and password. It asks every time.
 
-- **Cricket:** add and remove matches and series, add and remove players in any team, set ranking points.
-- **Content:** write news, hide automatic stories, correct an AI report or have it written again.
+- **Cricket:** add, change and remove matches, add and remove series, add and remove players in any team, set ranking points.
+- **News:** write news, hide automatic stories, correct an AI report or have it written again.
 - **Fans:** how many people are watching, who joined, how predictions are going. Remove a chat message or an account.
-- **App:** switch any part off, such as chat or tickets, and it closes for everyone at once, on the server too.
+- **App:** change the colours of the whole app, put up a notice, change the welcome words, pause the live match or change its speed, and see what was changed lately. Switch any part off, such as chat or tickets, and it closes for everyone at once, on the server too.
 
 It never shows an email, a phone number, a photo or a password.
 

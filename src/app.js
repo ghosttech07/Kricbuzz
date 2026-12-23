@@ -16,13 +16,13 @@ import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
 import { trending, rankings, tourScore, seriesAround, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
-import { addMatch, cutMatch, refreshSeasons, syncSeasons } from './seasons.js';
+import { addMatch, cutMatch, swapMatch, refreshSeasons, syncSeasons } from './seasons.js';
 import { join } from 'node:path';
-import { createContent, SECTIONS } from './content.js';
+import { createContent, SECTIONS, SPEEDS } from './content.js';
 import { buildStory, createStories } from './story.js';
 import { seasonsOf } from './pasttables.js';
 import { testAt, testEdition, testsNow } from './testcricket.js';
-import { onContent, squadOf, BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
+import { LOOK, shades, onContent, squadOf, BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -90,7 +90,8 @@ export async function createApp(o = {}) {
   let season = seasons(); const seasonTimer = setInterval(() => { try { content.load(); season = seasons(); } catch (e) { console.error('season check failed:', e.message); } }, 60000); seasonTimer.unref();
   let seenSeasons = null; const refresh = () => { content.load(); const raw = refreshSeasons(store, seenSeasons); if (raw !== seenSeasons) { seenSeasons = raw; season = JSON.parse(raw); } };
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
-  const sim = new Simulator({ beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  const pace = () => { const { paused, speed } = content.run(); return { paused, factor: SPEEDS[speed] ?? 1 }; };
+  const sim = new Simulator({ pace, beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);
@@ -133,13 +134,13 @@ export async function createApp(o = {}) {
     const fx = fixtureOf(Math.ceil(st.innings / 2));
     return { ...m, seasons: season, content: content.open(), title: `${fx.teams[0].name} vs ${fx.teams[1].name}`, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), venue: fixtureOf(Math.ceil(st.innings / 2)).venue, toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
       score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
-      schedule: { msPerBall: Math.round((o.tickMs ?? Number(process.env.TICK_MS || 2500)) * 1.06), ballsPerMatch: oversLimit * 12, ballsLeft: Math.max(0, oversLimit * 12 - (st.innings % 2 === 0 ? oversLimit * 6 : 0) - st.legal) },
+      schedule: { msPerBall: Math.round((o.tickMs ?? Number(process.env.TICK_MS || 2500)) * pace().factor * 1.06), paused: pace().paused, ballsPerMatch: oversLimit * 12, ballsLeft: Math.max(0, oversLimit * 12 - (st.innings % 2 === 0 ? oversLimit * 6 : 0) - st.legal) },
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
   const chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
-  const LOCK_N = 8, LOCK_MS = 15 * 60000;
+  const LOCK_N = 8, LOCK_MS = 15 * 60000, homes = new Set(), remember = (key) => { homes.delete(key); homes.add(key); if (homes.size > 20000) homes.delete(homes.values().next().value); }; // where each account has signed in from, kept only in memory
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
   const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [bigReads, chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
@@ -165,14 +166,18 @@ export async function createApp(o = {}) {
     const passHash = await hashPassword(password);
     let u; try { u = store.createUser({ email, name, phone: phone.value, passHash }); } // role is always "fan"
     catch (e) { if (!/UNIQUE/.test(e.message)) throw e; return err(res, 409, /phone/.test(e.message) ? 'phone_taken' : 'email_taken', /phone/.test(e.message) ? 'That phone number is already in use' : 'Email already registered'); } // someone took it a moment ago
-    res.status(201).json(session(u));
+    remember(`${email}|${req.from}`); res.status(201).json(session(u));
   }));
   app.post('/api/auth/login', later(async (req, res) => {
     if (window(authHits, `l:${req.from}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
     const { email, password } = credentials(req.body), u = store.userByEmail(email);
     const key = `${email.slice(0, 254)}|${req.from}`, fails = recentFails(key); // per address too, so a stranger guessing cannot lock the owner out
-    if (fails.length >= LOCK_N) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
+    const all = `all|${email.slice(0, 254)}`, spread = homes.has(key) ? [] : recentFails(all); // guesses from many addresses: a new address has to wait, one the owner used before does not
+    const lock = fails.length >= LOCK_N ? fails : spread.length >= LOCK_N * 3 ? spread : null;
+    if (lock) { const wait = Math.ceil((lock[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
+    failHits.set(all, [...recentFails(all), Date.now()]);
     if (!(await guess(failHits, key, fails, async () => (await verifyPassword(password, u ? u.pass_hash : DUMMY_HASH)) && !!u))) return err(res, 401, 'bad_credentials', 'Wrong email or password');
+    failHits.get(all)?.pop(); remember(key);
     res.json(session(u));
   }));
 
@@ -499,6 +504,8 @@ export async function createApp(o = {}) {
     const token = signToken({ panel: true, sub: admin.id, v: admin.tokenV, g: Number(store.getMeta('admin_gen') ?? 0) }, secret, ADMIN_HOURS * 3600);
     res.set('set-cookie', adminCookie(req, token, ADMIN_HOURS * 3600)).json({ ok: true });
   }));
+  /** What was changed in the panel, newest first. No email, phone or member name goes in. */
+  const noteList = () => JSON.parse(store.getMeta('admin_log') ?? '[]'), noted = (text) => store.setMeta('admin_log', JSON.stringify([{ ts: Date.now(), text }, ...noteList()].slice(0, 60)));
   app.use('/api/admin', auth.panel); // everything below needs the panel session
   app.post('/api/admin/logout', (req, res) => { store.setMeta('admin_gen', Number(store.getMeta('admin_gen') ?? 0) + 1); res.set('set-cookie', adminCookie(req, '', 0)).sendStatus(204); });
   const AHEAD = 20, brief = (no) => { const f = fixtureOf(no); return { matchNo: no, competition: f.competition, venue: `${f.venue.name}, ${f.venue.city}`, teams: f.teams.map(({ name, short, logo }) => ({ name, short, logo })), added: !!f.added, booked: store.bookedFor('demo', no) }; };
@@ -507,31 +514,40 @@ export async function createApp(o = {}) {
     res.json({ content: content.open(), seasons: season, uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, wrongTries: wrongToday(),
       counts: { ...store.adminCounts(), joinedToday: store.joinedSince(day), joinedWeek: store.joinedSince(Date.now() - 7 * 86400000) },
       ai: llm?.status?.() ?? [], voice: !!process.env.SARVAM_API_KEY, backup: !!(process.env.BACKUP_REDIS_URL && process.env.DATA_KEY),
-      live: { ...brief(cur), score: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` }, upcoming: Array.from({ length: AHEAD }, (_, i) => brief(cur + 1 + i)), chat: store.recentChat('demo', 30).reverse().map(({ id, name, text, ts }) => ({ id, name, text, ts })) });
+      log: noteList().slice(0, 30), live: { ...brief(cur), run: content.run(), score: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` }, upcoming: Array.from({ length: AHEAD }, (_, i) => brief(cur + 1 + i)), chat: store.recentChat('demo', 30).reverse().map(({ id, name, text, ts }) => ({ id, name, text, ts })) });
   });
-  app.post('/api/admin/bowl', (req, res) => { const n = Math.min(Math.max(Number.parseInt(req.body?.balls ?? 1, 10) || 1, 1), 60); for (let i = 0; i < n; i++) sim.bowl(); res.json({ bowled: n }); });
+  app.post('/api/admin/bowl', (req, res) => { const n = Math.min(Math.max(Number.parseInt(req.body?.balls ?? 1, 10) || 1, 1), 60); for (let i = 0; i < n; i++) sim.bowl(); noted(`Bowled ${n} ${n === 1 ? 'ball' : 'balls'} by hand`); res.json({ bowled: n }); });
   const changed = () => { refresh(); forget(); hub.publish('demo', { type: 'fixtures', matchId: 'demo', seasons: season, content: content.open() }); };
+  const versus = (no) => fixtureOf(no).teams.map((t) => t.name).join(' v ');
+  app.put('/api/admin/matches/:no', (req, res) => {
+    const { home, away, venue } = req.body ?? {}, no = Number(req.params.no), cur = curNo('demo');
+    if (!Number.isInteger(no) || no <= cur || no > cur + AHEAD) return err(res, 409, 'started', 'Only a match that has not started can be changed');
+    if (typeof home !== 'string' || typeof away !== 'string' || home === away || !seriesFor(home, away)) return err(res, 400, 'invalid_teams', 'Choose two different teams from the same competition');
+    if (!VENUES.some((v) => v.name === venue)) return err(res, 400, 'invalid_venue', 'Choose a ground from the list');
+    const was = versus(no), { cancelled } = swapMatch(store, no, { home, away, venue }); changed(); noted(`Changed match ${no}: ${was} is now ${versus(no)}`); res.json({ match: brief(no), cancelled });
+  });
   app.post('/api/admin/matches', (req, res) => {
     const { home, away, venue, at, series } = req.body ?? {}, cur = curNo('demo'), own = content.load().series.find((s) => s.slug === series);
     if (series !== undefined && !own) return err(res, 400, 'invalid_series', 'Choose a series from the list');
     if (typeof home !== 'string' || typeof away !== 'string' || home === away || !(own ? own.teams.includes(home) && own.teams.includes(away) : seriesFor(home, away))) return err(res, 400, 'invalid_teams', 'Choose two different teams from the same competition');
     if (!VENUES.some((v) => v.name === venue)) return err(res, 400, 'invalid_venue', 'Choose a ground from the list');
     if (!Number.isInteger(at) || at <= cur || at > cur + AHEAD) return err(res, 400, 'invalid_place', 'That match has already started. Choose a later place');
-    addMatch(store, { at, home, away, venue, series }); changed(); res.status(201).json({ match: brief(at) });
+    addMatch(store, { at, home, away, venue, series }); changed(); noted(`Added the match ${versus(at)}`); res.status(201).json({ match: brief(at) });
   });
   app.delete('/api/admin/matches/:no', (req, res) => {
     const no = Number(req.params.no), cur = curNo('demo');
     if (!Number.isInteger(no) || no <= cur || no > cur + AHEAD) return err(res, 409, 'started', 'Only a match that has not started can be removed');
-    const { cancelled } = cutMatch(store, no); changed(); res.json({ removed: no, cancelled });
+    const was = versus(no), { cancelled } = cutMatch(store, no); changed(); noted(`Removed the match ${was}`); res.json({ removed: no, cancelled });
   });
   app.delete('/api/admin/chat/:chatId', (req, res) => {
     const id = Number(req.params.chatId); if (!store.deleteChat('demo', id)) return err(res, 404, 'not_found', 'That message is already gone');
-    store.touch(); hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id }); res.json({ removed: id });
+    store.touch(); noted('Removed a chat message'); hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id }); res.json({ removed: id });
   });
   app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }) })); // names only: never an email or a phone number
   app.delete('/api/admin/members/:userId', (req, res) => {
     const id = Number(req.params.userId), u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone');
     const chat = store.deleteUser(id); if (!chat) return err(res, 409, 'admin', 'The admin account cannot be removed');
+    noted('Removed a member');
     for (const c of chat) hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id: c });
     hub.publish('demo', { type: 'leaderboard', matchId: 'demo', entries: store.leaderboard('demo', 10) }); res.json({ removed: id });
   });
@@ -542,21 +558,21 @@ export async function createApp(o = {}) {
   app.get('/api/admin/series', (_req, res) => res.json({ series: content.seriesList(clock()) }));
   /** The rotation changes about twenty matches from now, because tickets are already sold for the ones before. So a series that is on gets its first matches put in between. */
   const bringIn = (s) => { if (!seriesOn(clock()).some((x) => x.slug === s.slug)) return; const cur = curNo('demo'); seasonFixtures([s.slug]).slice(0, 3).forEach((f, i) => addMatch(store, { at: cur + 2 + i * 2, home: f.teams[0].slug, away: f.teams[1].slug, venue: f.venue.name, series: s.slug })); };
-  app.post('/api/admin/series', edit((req, res, b) => { const s = content.addSeries(b, clock()); resync(); bringIn(s); changed(); res.status(201).json({ series: { slug: s.slug, name: s.name } }); }));
+  app.post('/api/admin/series', edit((req, res, b) => { const s = content.addSeries(b, clock()); resync(); bringIn(s); changed(); noted(`Added the series ${s.name}`); res.status(201).json({ series: { slug: s.slug, name: s.name } }); }));
   app.delete('/api/admin/series/:slug', edit((req, res) => {
     const slug = req.params.slug; content.seriesOff(slug, true, clock()); resync(); let removed = 0, cancelled = 0;
     for (let go = 0; go < 60; go++) { const cur = curNo('demo'), no = Array.from({ length: AHEAD }, (_, i) => cur + 1 + i).find((n) => seriesOf(n).slug === slug); if (!no) break; cancelled += cutMatch(store, no).cancelled; removed++; }
-    changed(); res.json({ removed, cancelled });
+    changed(); noted(`Took off the series ${seriesBySlug(slug)?.name ?? slug}`); res.json({ removed, cancelled });
   }));
-  app.post('/api/admin/series/:slug/back', edit((req, res) => { content.seriesOff(req.params.slug, false, clock()); resync(); changed(); res.json({ ok: true }); }));
-  app.post('/api/admin/squads/:slug/players', edit((req, res, b) => { const t = content.addPlayer(req.params.slug, b); changed(); res.status(201).json({ squad: squadOf(t) }); }));
-  app.put('/api/admin/squads/:slug/players/:name', edit((req, res, b) => { const t = content.editPlayer(req.params.slug, req.params.name, b); changed(); res.json({ squad: squadOf(t) }); }));
-  app.delete('/api/admin/squads/:slug/players/:name', edit((req, res) => { const instead = content.cutPlayer(req.params.slug, req.params.name); changed(); res.json({ instead }); }));
+  app.post('/api/admin/series/:slug/back', edit((req, res) => { content.seriesOff(req.params.slug, false, clock()); resync(); changed(); noted(`Put back the series ${seriesBySlug(req.params.slug)?.name ?? req.params.slug}`); res.json({ ok: true }); }));
+  app.post('/api/admin/squads/:slug/players', edit((req, res, b) => { const t = content.addPlayer(req.params.slug, b); changed(); noted(`Added ${String(b.name).trim()} to ${t.name}`); res.status(201).json({ squad: squadOf(t) }); }));
+  app.put('/api/admin/squads/:slug/players/:name', edit((req, res, b) => { const t = content.editPlayer(req.params.slug, req.params.name, b); changed(); noted(`Changed the player ${req.params.name}${b.name === req.params.name ? '' : ` to ${String(b.name).trim()}`}`); res.json({ squad: squadOf(t) }); }));
+  app.delete('/api/admin/squads/:slug/players/:name', edit((req, res) => { const instead = content.cutPlayer(req.params.slug, req.params.name); changed(); noted(`Removed the player ${req.params.name}`); res.json({ instead }); }));
   app.get('/api/admin/news', (_req, res) => { const { news, hiddenNews } = content.load(); res.json({ posts: news, auto: autoNews().filter((a) => a.kind !== 'live').map(({ id, tag, title, summary }) => ({ id, tag, title, summary, hidden: hiddenNews.includes(id) })) }); });
-  app.post('/api/admin/news', edit((req, res, b) => { const post = content.addNews(b, Date.now()); changed(); res.status(201).json({ post }); }));
-  app.put('/api/admin/news/:newsId', edit((req, res, b) => { content.editNews(req.params.newsId, b); changed(); res.json({ ok: true }); }));
-  app.put('/api/admin/news/:newsId/hide', edit((req, res, b) => { content.hideNews(req.params.newsId, b.hidden); changed(); res.json({ ok: true }); }));
-  app.delete('/api/admin/news/:newsId', edit((req, res) => { content.cutNews(req.params.newsId); changed(); res.json({ ok: true }); }));
+  app.post('/api/admin/news', edit((req, res, b) => { const post = content.addNews(b, Date.now()); changed(); noted(`Published the story “${post.title}”`); res.status(201).json({ post }); }));
+  app.put('/api/admin/news/:newsId', edit((req, res, b) => { content.editNews(req.params.newsId, b); changed(); noted(`Changed the story “${String(b.title).trim()}”`); res.json({ ok: true }); }));
+  app.put('/api/admin/news/:newsId/hide', edit((req, res, b) => { content.hideNews(req.params.newsId, b.hidden); changed(); noted(b.hidden ? 'Hid an automatic story' : 'Showed an automatic story again'); res.json({ ok: true }); }));
+  app.delete('/api/admin/news/:newsId', edit((req, res) => { content.cutNews(req.params.newsId); changed(); noted('Removed a story'); res.json({ ok: true }); }));
   app.get('/api/admin/predictions', (_req, res) => { // totals, and the same names and points everyone sees on the leaderboard
     const m = view('demo'), over = (innings, no) => ({ matchNo: Math.ceil(innings / 2), innings, over: no, team: battingTeam(innings).name, counts: { ...Object.fromEntries(BUCKETS.map((k) => [k, 0])), ...store.picks('demo', innings, no) } });
     res.json({ open: m.nextOver === null ? null : over(m.innings, m.nextOver), recent: store.scoredOvers('demo', 10).map((x) => ({ ...over(x.innings, x.over), runs: x.runs, actual: bucketOf(x.runs) })), top: store.leaderboard('demo', 10).map(({ name, points, predictions }) => ({ name, points, predictions })) });
@@ -566,15 +582,27 @@ export async function createApp(o = {}) {
   app.put('/api/admin/rankings/:side/:kind', edit((req, res, b) => {
     const [g, k] = withList(req), women = g === 'women', ok = k === 'teams' ? [...COUNTRIES].some((t) => t.women === women && t.name === b.name) : TEAMS.some((t) => t.women === women && t.players.includes(b.name));
     if (!ok) return err(res, 400, 'invalid_name', k === 'teams' ? 'Choose a team from the list' : 'Choose a player from the list');
-    content.setRank(`${g}.${k}`, b.name, b.rating); changed(); res.json({ list: ranks()[g][k].slice(0, 50) });
+    content.setRank(`${g}.${k}`, b.name, b.rating); changed(); noted(`${b.rating === null ? 'Put back the ranking points of' : 'Set the ranking points of'} ${b.name}`); res.json({ list: ranks()[g][k].slice(0, 50) });
   }));
   const withReport = (req) => { const no = Number(req.params.no), kind = req.params.kind; if (!Number.isInteger(no) || no < 1 || no >= curNo('demo') || !resultNo('demo', no)) none('That match has no report'); if (kind !== 'recap' && !Object.hasOwn(LANGS, kind)) none('Unknown report'); return [no, kind]; };
   const report = async (no, kind, wait) => { const own = content.report(no, kind); if (own) return { text: own, by: 'you' }; const r = kind === 'recap' ? await stories('demo', no, wait) : await recaps.text('demo', no, kind); return { text: r.text, by: r.source === 'ai' ? 'ai' : 'built-in' }; };
   app.get('/api/admin/reports', (_req, res) => res.json({ reports: resultsOf('demo', 20).map((r) => ({ matchNo: r.matchNo, competition: r.competition, result: r.result, teams: r.teams.map(({ name }) => { const t = TEAMS.find((x) => x.name === name); return { name, short: t?.short, logo: t?.logo }; }), by: content.report(r.matchNo, 'recap') ? 'you' : stories.kept('demo', r.matchNo) ? 'ai' : 'built-in' })) }));
   app.get('/api/admin/reports/:no/:kind', edit(async (req, res) => res.json(await report(...withReport(req)))));
-  app.put('/api/admin/reports/:no/:kind', edit((req, res, b) => { const [no, kind] = withReport(req); content.setReport(no, kind, b.text ?? ''); res.json({ ok: true }); }));
-  app.post('/api/admin/reports/:no/:kind/again', edit(async (req, res) => { const [no, kind] = withReport(req); content.setReport(no, kind, null); if (kind === 'recap') stories.forget('demo', no); else recaps.forget('demo', no, kind); res.json(await report(no, kind, 25_000)); }));
-  app.put('/api/admin/sections/:key', edit((req, res, b) => { content.setSection(req.params.key, b.on); changed(); res.json({ ok: true }); }));
+  app.put('/api/admin/reports/:no/:kind', edit((req, res, b) => { const [no, kind] = withReport(req); content.setReport(no, kind, b.text ?? ''); noted(`Wrote the report of ${versus(no)}`); res.json({ ok: true }); }));
+  app.post('/api/admin/reports/:no/:kind/again', edit(async (req, res) => { const [no, kind] = withReport(req); content.setReport(no, kind, null); noted(`Had the report of ${versus(no)} written again`); if (kind === 'recap') stories.forget('demo', no); else recaps.forget('demo', no, kind); res.json(await report(no, kind, 25_000)); }));
+  app.put('/api/admin/sections/:key', edit((req, res, b) => { content.setSection(req.params.key, b.on); changed(); noted(`${b.on ? 'Showed' : 'Hid'} ${SECTIONS[req.params.key].name}`); res.json({ ok: true }); }));
+  app.put('/api/admin/theme', edit((req, res, b) => { const theme = content.setTheme(b); changed(); noted('Changed the theme'); res.json({ theme }); }));
+  app.put('/api/admin/notice', edit((req, res, b) => { content.setNotice(b, Date.now()); changed(); noted('Put up a notice'); res.json({ ok: true }); }));
+  app.put('/api/admin/welcome', edit((req, res, b) => { content.setWelcome(b); changed(); noted('Changed the welcome screen'); res.json({ ok: true }); }));
+  app.put('/api/admin/live', edit((req, res, b) => { const was = content.run(); content.setLive(b); changed(); noted(b.paused !== was.paused ? (b.paused ? 'Paused the live match' : 'Started the live match again') : `Set the match speed to ${b.speed}`); res.json({ ok: true }); }));
+  for (const [k, said] of [['theme', 'Put back the usual theme'], ['notice', 'Took down the notice'], ['welcome', 'Put back the usual welcome screen']]) app.delete(`/api/admin/${k}`, edit((req, res) => { content.clear(k); changed(); noted(said); res.json({ ok: true }); }));
+
+  /** The admin's colours, as a small stylesheet the app loads after its own. Everything in it was checked when it was saved. */
+  app.get('/look.css', (_req, res) => {
+    refresh(); const t = content.load().theme, c = t && t.color !== LOOK.color ? shades(t.color) : null;
+    const set = [...(c ? [`--m-red:${c.main}`, `--m-red-d:${c.dark}`, `--m-deep:${c.deep}`, `--m-tint:${c.tint}`, `--brand:${c.main}`, `--brand-d:${c.deep}`, `--brand-bg:rgb(${c.rgb} / .12)`, `--brand-rgb:${c.rgb}`] : []), ...(t ? [`--m-page:${LOOK.pages[t.page]}`] : [])];
+    res.set('cache-control', 'no-cache').type('text/css').send(set.length ? `:root:root:root:root{${set.join(';')}}` : '/* the usual look */');
+  });
 
   app.get(['/admin', '/admin.html'], (req, res) => res.set({ 'set-cookie': adminCookie(req, '', 0), 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' }).sendFile(join(PUBLIC, 'admin.html'), { cacheControl: false }));
 

@@ -27,16 +27,30 @@ function learn({ content, seasons }) {
   if (content) {
     const key = JSON.stringify(content); S.content = content;
     if (key !== learn.key) {
-      const was = TEAMS.map((t) => [...t.players]); learn.key = key; registerContent(content); S.hidden = content.hidden; localStorage.setItem('kb_hidden', JSON.stringify(S.hidden)); paintNav(); S.testsAt = 0;
+      const was = TEAMS.map((t) => [...t.players]); learn.key = key; registerContent(content); S.hidden = content.hidden; localStorage.setItem('kb_hidden', JSON.stringify(S.hidden)); paintNav(); S.testsAt = 0; applyLook(content);
       const now = new Map(TEAMS.flatMap((t, i) => t.players.map((n, k) => [was[i][k], n]))), next = [...new Set(S.followP.map((n) => now.get(n) ?? n))]; // following carries over to a player's new name
       if (String(next) !== String(S.followP)) { S.followP = next; localStorage.setItem('kb_follow_p', JSON.stringify(next)); }
     }
   }
   registerSeasons(seasons);
 }
+/** The admin's colours, notice and welcome words. The colours are a stylesheet from the server: it is asked for again when they change while the app is open. */
+function applyLook({ theme, notice, welcome }) {
+  const key = JSON.stringify(theme ?? null), link = document.querySelector('#look');
+  if (applyLook.key !== undefined && applyLook.key !== key) { const next = link.cloneNode(); next.href = `/look.css?${Date.now()}`; next.onload = () => { link.remove(); document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--m-red').trim() || '#d3122e'; }; link.after(next); }
+  applyLook.key = key; S.notice = notice ?? null; localStorage.setItem('kb_words', JSON.stringify(welcome ?? null)); welcomeWords();
+}
+function welcomeWords() {
+  const w = JSON.parse(localStorage.getItem('kb_words') || 'null'), t = document.querySelector('#wTitle'), s = document.querySelector('.w-sub'); if (!t || !s) return; // the welcome screen is gone once it has been left
+  welcomeWords.usual ??= [t.textContent, s.textContent]; t.textContent = w?.title ?? welcomeWords.usual[0]; s.textContent = w?.sub ?? welcomeWords.usual[1];
+}
+function noticeCard() {
+  const n = S.notice; if (!n || (n.until && n.until < Date.now()) || localStorage.getItem('kb_notice') === n.id) return null;
+  return h('div', { class: `notice ${n.kind}`, role: 'note' }, icon('bell'), h('p', {}, n.text), h('button', { type: 'button', 'aria-label': 'Close this notice', onclick: (e) => { localStorage.setItem('kb_notice', n.id); e.currentTarget.parentElement.remove(); } }, '×'));
+}
 function applyPrefs() { document.documentElement.dataset.text = S.prefs.text; }
 function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); if (k === 'wk' || k === 'start') syncPush(); }
-applyPrefs(); paintNav();
+applyPrefs(); paintNav(); welcomeWords();
 
 /* ---------- helpers ---------- */
 function h(tag, attrs = {}, ...kids) {
@@ -165,7 +179,7 @@ const unknownTeam = (name) => ({ short: name.slice(0, 2).toUpperCase(), name });
 function matchTeams(m, card) {
   const sides = liveSides(m, card); setBar(sides[0][0], sides[1][0]); setTeams(...sides);
 }
-function liveStatus(m, card) {
+function liveStatus(m, card) { if (S.content?.paused) return 'Play is paused';
   const bat = battingTeam(m.innings), t = card.total, left = Math.max(0, m.oversLimit * 6 - t.legalBalls);
   return m.target != null ? `${bat.name} need ${Math.max(0, m.target - t.runs)} runs from ${plural(left, 'ball')}` : `${bat.name} are batting · Run rate ${Number(t.runRate).toFixed(2)}`;
 }
@@ -300,7 +314,7 @@ const waiting = (what = 'the match') => (S.loadErr && !S.m ? errBox(`Couldn't lo
 function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard({ small: true }) : waiting('the live match')); }
 function renderHomeBody() {
   const body = $('#homeBody'); if (!body) return;
-  const f = S.filter, parts = [];
+  const f = S.filter, parts = [noticeCard()];
   if (f === 'all') parts.push(subHead('Series', h('a', { class: 'link', href: '#/series' }, 'See all')), h('div', { class: 'series-row' }, currentSeries(Date.now(), S.m ? seriesOf(liveNo()).slug : null).map((x) => h('a', { class: 'series-chip', href: `#/series/${x.slug}` }, x.on ? null : h('small', {}, `From ${dayMonth(x.start)}`), x.name)), testsOn(Date.now()).map((x) => h('a', { class: 'series-chip', href: `#/tests/${x.slug}/${x.year}` }, x.name))));
   if (f === 'all' || f === 'live') parts.push(subHead('Live'), h('div', { id: 'liveSlot' }));
   if (f === 'live') parts.push(footNote('One T20 is live at a time. The next one starts soon after it ends.'));
@@ -515,7 +529,7 @@ function connect() {
     else if (m.type === 'toss') { registerToss(m.matchNo, { winner: m.winner, decision: m.decision }); const stars = S.prefs.pl ? playersIn(m.matchNo) : []; if (stars.length) alertUser(stars.length === 1 ? `${stars[0]} is playing now` : `${stars.length} players you follow are playing now`, fixtureOf(m.matchNo).teams.map((t) => t.name).join(' v '), `s${m.matchNo}`); else if (S.prefs.start && minePass(m.matchNo)) alertUser('Match starting', `${fixtureOf(m.matchNo).teams.map((t) => t.name).join(' v ')}`, `s${m.matchNo}`); if (S.m && S.m.matchNo === m.matchNo) { S.m.toss = m; S.m.battingFirst = battingFirst(m.matchNo).name; renderMatch(); } }
     else if (m.type === 'chat') { if (!S.chat.some((c) => c.id === m.id)) { S.chat.push(m); if (S.route.name === 'match' && S.tab === 'chat') appendChat(m); } }
     else if (m.type === 'chat_removed') { S.chat = S.chat.filter((c) => c.id !== m.id); if (S.route.name === 'match' && S.tab === 'chat') { delete $('#panel').dataset.key; renderPanel(); } }
-    else if (m.type === 'fixtures') { const names = JSON.stringify(S.content?.squads); learn(m); if (S.m) S.m.seasons = m.seasons; if (names !== JSON.stringify(S.content?.squads)) { S.results = null; S.past = null; load(); fetchResults(); } if (S.route.name === 'home') renderHomeBody(); else if (!['match', 'result', 'signin', 'account', 'password'].includes(S.route.name)) route(true); else if (S.route.name === 'match') { redoTabs(); renderPanel(); } }
+    else if (m.type === 'fixtures') { const names = JSON.stringify(S.content?.squads); learn(m); if (S.m) S.m.seasons = m.seasons; if (names !== JSON.stringify(S.content?.squads)) { S.results = null; S.past = null; load(); fetchResults(); } if (S.route.name === 'home') renderHomeBody(); else if (!['match', 'result', 'signin', 'account', 'password'].includes(S.route.name)) route(true); else if (S.route.name === 'match') { renderMatch(); if (MORE.includes(S.tab) && gone(S.tab)) selectTab(firstTab()); else renderPanel(); } }
     else if (m.type === 'leaderboard') { S.board = m.entries; if (S.user) loadPreds(); repaint('leaderboard'); }
     else if (m.type === 'summary') { S.summary = m; if (S.route.name === 'match' && S.tab === 'scorecard') renderPanel(); }
   };
@@ -1430,7 +1444,7 @@ function route(keepScroll = false) {
   document.title = `Krikbuzz${titles[r.name]}`;
   const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', tests: 'home', test: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-  const onMatch = ['match', 'result', 'event'].includes(r.name); document.body.classList.toggle('pg', !onMatch); document.body.dataset.page = r.name; $('meta[name=theme-color]').content = '#d3122e'; $('#barTitle').hidden = r.name === 'home'; setTitle('');
+  const onMatch = ['match', 'result', 'event'].includes(r.name); document.body.classList.toggle('pg', !onMatch); document.body.dataset.page = r.name; $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--m-red').trim() || '#d3122e'; $('#barTitle').hidden = r.name === 'home'; setTitle('');
   $('#acct').style.visibility = r.name === 'signin' ? 'hidden' : ''; // that page already has the form
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player', 'series'].includes(r.name);
   if (gone(r.name) && r.name !== 'tickets') $('#view').replaceChildren(emptyCard('This part of Krikbuzz is switched off right now.'), h('a', { class: 'btn more', href: '#/' }, 'Back to matches'));

@@ -1,6 +1,6 @@
 /* Match page (live, result, upcoming): red header, white score card, white tabs, shared tables and charts. */
 :root{--m-red:#d3122e;--m-navy:#2b3a78;--m-ink:#161a30;--m-mute:#5a6079;--m-line:#e6e8f0;--m-chip:#eceef5;--m-shadow:0 1px 2px rgba(22,26,48,.06),0 6px 18px rgba(22,26,48,.06)}
-:root body.mp{background:#f1f3f8;color:var(--m-ink)}
+:root body.mp{background:var(--m-page,#f1f3f8);color:var(--m-ink)}
 
 /* header */
 :root body.mp .appbar{background:var(--m-red);border-bottom:0;-webkit-backdrop-filter:none;backdrop-filter:none}

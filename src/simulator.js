@@ -12,8 +12,8 @@ export function backfill(store, { matches, rng, oversLimit = 5, matchId = 'demo'
 
 /** Drives the always-live demo match. Only the lease holder bowls, so seq stays gap-free across instances. */
 export class Simulator {
-  constructor({ store, rng, tickMs = 2500, oversLimit = 5, matchId = 'demo', owner, onBall, onToss, beforeBall }) {
-    Object.assign(this, { beforeBall, store, rng, tickMs, oversLimit, matchId, owner, onBall, onToss }); this.timer = null; this.running = false;
+  constructor({ store, rng, tickMs = 2500, oversLimit = 5, matchId = 'demo', owner, onBall, onToss, beforeBall, pace = () => ({ paused: false, factor: 1 }) }) {
+    Object.assign(this, { beforeBall, pace, store, rng, tickMs, oversLimit, matchId, owner, onBall, onToss }); this.timer = null; this.running = false;
   }
 
   /** The toss happens when a match starts, never before. A match already underway without one (older data) keeps its order. */
@@ -42,8 +42,9 @@ export class Simulator {
     this.running = true;
     const tick = () => {
       if (!this.running) return;
-      try { if (this.store.takeLease(`sim:${this.matchId}`, this.owner, this.tickMs * 4)) this.bowl(); } catch (e) { console.error('sim error', e); }
-      this.timer = setTimeout(tick, this.tickMs);
+      let run = { paused: false, factor: 1 };
+      try { run = this.pace(); if (this.store.takeLease(`sim:${this.matchId}`, this.owner, this.tickMs * run.factor * 4) && !run.paused) this.bowl(); } catch (e) { console.error('sim error', e); }
+      this.timer = setTimeout(tick, this.tickMs * run.factor);
     };
     tick();
   }

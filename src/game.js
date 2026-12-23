@@ -248,6 +248,16 @@ export function registerContent(c) {
   ORDERS.clear(); ADDED.clear(); for (const forget of onContent) forget();
 }
 export const seriesOf = (matchNo) => seriesBySlug(fixtureOf(matchNo).series);
+/* ---- the look of the app: one main colour the admin picks, and the shades worked out from it ---- */
+export const LOOK = { color: '#d3122e', page: 'cool', pages: { cool: '#f1f3f8', plain: '#f8f8f9', warm: '#f7f3ee' } };
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), hexOf = (c) => '#' + c.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('');
+const towards = (hex, to, by) => hexOf(rgbOf(hex).map((x, i) => x + (rgbOf(to)[i] - x) * by));
+const light = (hex) => { const [r, g, b] = rgbOf(hex).map((x) => { const v = x / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+export const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** The same colour, made darker until white words on it are easy to read. */
+export function readable(hex) { let c = hex.toLowerCase(); for (let i = 0; i < 60 && contrast(c, '#ffffff') < 4.6; i++) c = towards(c, '#000000', 0.04); return c; }
+export const shades = (hex) => ({ main: hex, dark: towards(hex, '#000000', 0.15), deep: towards(hex, '#000000', 0.24), tint: towards(hex, '#ffffff', 0.92), rgb: rgbOf(hex).join(' ') });
+
 /** For the top of the Matches page: the live match's series, then the others being played, then any starting within two weeks. */
 export function currentSeries(now, liveSlug) {
   const y = new Date(now).getUTCFullYear(), on = seriesOn(now), soon = [...calendar(y), ...calendar(y + 1)].filter((x) => x.start > now && x.start - now <= 14 * DAY);
