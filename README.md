@@ -44,7 +44,7 @@
 
 Open `/admin` and sign in with the admin email and password. It asks every time.
 
-- **Cricket:** add and remove matches and series, change player lists, set ranking points.
+- **Cricket:** add and remove matches and series, add and remove players in any team, set ranking points.
 - **Content:** write news, hide automatic stories, correct an AI report or have it written again.
 - **Fans:** how many people are watching, who joined, how predictions are going. Remove a chat message or an account.
 - **App:** switch any part off, such as chat or tickets, and it closes for everyone at once, on the server too.

@@ -237,7 +237,7 @@ const BUILT_IN = SERIES.length, OWN_PLAYERS = new Map(TEAMS.map((t) => [t.slug, 
 /** Things worked out from the teams and kept in memory add a function here that forgets them. */
 export const onContent = [];
 export function registerContent(c) {
-  for (const t of TEAMS) t.players.splice(0, 11, ...(c?.squads?.[t.slug] ?? OWN_PLAYERS.get(t.slug)));
+  for (const t of TEAMS) { t.players.splice(0, 11, ...(c?.squads?.[t.slug] ?? OWN_PLAYERS.get(t.slug))); t.bench = c?.bench?.[t.slug] ?? []; }
   for (const x of CUSTOM) { BY_SLUG.delete(x.slug); LEAGUES.delete(x.name); }
   CUSTOM.length = 0; SERIES.length = BUILT_IN; OFF.clear(); for (const s of c?.off ?? []) OFF.add(s);
   for (const { slug, name, host, teams, start, end } of c?.series ?? []) {
@@ -273,6 +273,10 @@ export const seriesOfTeam = (slug) => SERIES.find((s) => s.teams.some((t) => t.s
 /** Roles by batting position. Positions 7 to 11 are the bowlers the engine uses, so the labels match what happens in the match. */
 const ROLES = ['Opening batter', 'Opening batter', 'Top-order batter', 'Top-order batter', 'Wicketkeeper batter', 'All-rounder', 'Fast bowler', 'Fast bowler', 'Spinner', 'Spinner', 'Fast bowler'];
 export const lineup = (t) => t.players.map((name, i) => ({ name, role: ROLES[i], captain: i === 0, keeper: i === 4 }));
+/** The kinds of player there are. */
+export const PLAYER_ROLES = [...new Set(ROLES)];
+/** Everyone in a team: the eleven the simulator plays, then the players the admin added. */
+export const squadOf = (t) => [...lineup(t), ...(t.bench ?? []).map(({ name, role }) => ({ name, role, captain: false, keeper: false }))];
 
 export const bucketOf = (runs) => (runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+');
 

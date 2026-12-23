@@ -29,7 +29,7 @@ test('opening /admin always asks for the password: the page ends the session thi
 });
 
 test('every new endpoint is closed without the panel session', async () => {
-  for (const [m, p] of [['POST', '/series'], ['DELETE', '/series/ipl'], ['POST', '/series/ipl/back'], ['PUT', '/squads/india'], ['GET', '/news'], ['POST', '/news'], ['PUT', '/news/a'], ['DELETE', '/news/a'], ['GET', '/predictions'], ['GET', '/rankings/men/teams'], ['PUT', '/rankings/men/teams'], ['GET', '/reports'], ['GET', '/reports/1/recap'], ['PUT', '/reports/1/recap'], ['POST', '/reports/1/recap/again'], ['PUT', '/sections/chat']]) {
+  for (const [m, p] of [['POST', '/series'], ['DELETE', '/series/ipl'], ['POST', '/series/ipl/back'], ['POST', '/squads/india/players'], ['PUT', '/squads/india/players/x'], ['DELETE', '/squads/india/players/x'], ['GET', '/news'], ['POST', '/news'], ['PUT', '/news/a'], ['DELETE', '/news/a'], ['GET', '/predictions'], ['GET', '/rankings/men/teams'], ['PUT', '/rankings/men/teams'], ['GET', '/reports'], ['GET', '/reports/1/recap'], ['PUT', '/reports/1/recap'], ['POST', '/reports/1/recap/again'], ['PUT', '/sections/chat']]) {
     assert.equal((await call(`/api/admin${p}`, { method: m, token: fan, body: m === 'GET' ? undefined : {} })).status, 401, `${m} ${p}`);
   }
 });
@@ -63,16 +63,29 @@ test('removing a series takes it off the calendar and out of the coming matches,
   for (const s of all) await adm(`/series/${s}/back`, 'POST');
 });
 
+const sq = (slug, name = '') => `/squads/${slug}/players${name ? `/${encodeURIComponent(name)}` : ''}`;
 test('a player can be replaced: the new name is used everywhere, old scorecards included', async () => {
-  const done = (await call('/api/matches/demo/results')).body.results[0], team = TEAMS.find((t) => t.name === done.teams[0].name), old = team.players[0], names = [...team.players]; names[0] = 'Zed Testplayer';
-  const r = await adm(`/squads/${team.slug}`, 'PUT', { players: names }); assert.equal(r.status, 200, r.text);
-  assert.equal(TEAMS.find((t) => t.slug === team.slug).players[0], 'Zed Testplayer');
+  const done = (await call('/api/matches/demo/results')).body.results[0], team = TEAMS.find((t) => t.name === done.teams[0].name), old = team.players[0], names = ['Zed Testplayer', ...team.players.slice(1)];
+  const r = await adm(sq(team.slug, old), 'PUT', { name: 'Zed Testplayer' }); assert.equal(r.status, 200, r.text); assert.equal(team.players[0], 'Zed Testplayer');
   const p = await call('/api/players/Zed%20Testplayer'); assert.equal(p.status, 200); assert.ok(p.body.batting.innings >= 1, 'keeps the record'); assert.equal((await call(`/api/players/${encodeURIComponent(old)}`)).status, 404);
   const balls = (await call('/api/matches/demo/balls?since=0')).text; assert.ok(!balls.includes(`"batter":"${old}"`)); assert.ok(balls.includes('Zed Testplayer'));
   assert.deepEqual((await call('/api/matches/demo')).body.content.squads[team.slug], names);
-  const other = TEAMS.find((t) => t !== team).players[3];
-  for (const bad of [names.slice(1), [...names.slice(0, 10), other], [...names.slice(0, 10), names[0]], [...names.slice(0, 10), '<img src=x>'], [...names.slice(0, 10), 5], [names[1], names[0], ...names.slice(2)]]) assert.equal((await adm(`/squads/${team.slug}`, 'PUT', { players: bad })).status, 400);
-  assert.equal((await adm('/squads/nope', 'PUT', { players: names })).status, 404);
+  for (const bad of [TEAMS.find((t) => t !== team).players[3], names[1], '<img src=x>', 5, 'ab', '']) assert.equal((await adm(sq(team.slug, names[0]), 'PUT', { name: bad })).status, 400);
+  assert.equal((await adm(sq('nope', names[0]), 'PUT', { name: 'Some One' })).status, 404); assert.equal((await adm(sq(team.slug, 'Not Here'), 'PUT', { name: 'Some One' })).status, 404);
+});
+
+test('players can be added to any team and removed again: they are in the squad, not in matches already played', async () => {
+  const t = TEAMS.find((x) => x.slug === 'india-women'), eleven = [...t.players], add = (name, role = 'Spinner', slug = t.slug) => adm(sq(slug), 'POST', { name, role });
+  assert.equal((await add('Newest Player')).status, 201); assert.equal((await add('Second Newcomer', 'All-rounder')).status, 201); assert.deepEqual(t.players, eleven);
+  const squad = (await call(`/api/teams/${t.slug}`)).body.squad; assert.equal(squad.length, 13); assert.deepEqual(squad[11], { name: 'Newest Player', role: 'Spinner', captain: false, keeper: false });
+  const p = await call('/api/players/Newest%20Player'); assert.equal(p.status, 200); assert.equal(p.body.role, 'Spinner'); assert.equal(p.body.batting.innings, 0); assert.equal((await call('/api/players?names=Newest%20Player')).body.players.length, 1);
+  assert.equal((await call('/api/matches/demo')).body.content.bench[t.slug].length, 2, 'the app hears about them');
+  for (const [n, r] of [['newest player'], [eleven[2]], ['<b>x</b>'], [7], ['Good Name', 'Mascot'], ['Good Name', null]]) assert.equal((await add(n, r)).status, 400, String(n)); assert.equal((await add('Newest Player', 'Spinner', 'india')).status, 400); assert.equal((await add('Good Name', 'Spinner', 'nope')).status, 404);
+  assert.equal((await adm(sq(t.slug, 'Newest Player'), 'PUT', { name: 'Renamed Player', role: 'Fast bowler' })).status, 200); assert.equal((await call('/api/players/Renamed%20Player')).body.role, 'Fast bowler');
+  assert.equal((await adm(sq(t.slug, 'Renamed Player'), 'DELETE')).status, 200); assert.equal((await call('/api/players/Renamed%20Player')).status, 404);
+  const r = await adm(sq(t.slug, eleven[3]), 'DELETE'); assert.equal(r.status, 200, r.text); assert.equal(r.body.instead, 'Second Newcomer'); assert.equal(t.players[3], 'Second Newcomer'); assert.equal((await call(`/api/teams/${t.slug}`)).body.squad.length, 11);
+  assert.equal((await adm(sq(t.slug, eleven[0]), 'DELETE')).status, 409, 'a team keeps at least 11'); assert.equal((await adm(sq(t.slug, 'Not Here'), 'DELETE')).status, 404);
+  for (let i = 0; i < 19; i++) assert.equal((await add(`Reserve ${'abcdefghijklmnopqrs'[i]}`)).status, 201); assert.equal((await add('One Toomany')).status, 409);
 });
 
 test('news: the admin writes, changes and removes stories, and hides automatic ones', async () => {

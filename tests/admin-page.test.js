@@ -114,3 +114,12 @@ test('added and removed matches survive a restart and a new season', () => {
 test('the privacy page says what is taken, what is not, and what the admin can see', () => {
   const p = readFileSync('public/app.js', 'utf8'); for (const s of ['What we do not collect', 'What the admin can see', 'location', 'bank or card']) assert.ok(p.includes(s), s); assert.doesNotMatch(p, /only you can see those\.'/);
 });
+
+test('the admin menu opens over the page wherever it is scrolled, and the header is only the menu button and the logo', () => {
+  const html = readFileSync('public/admin.html', 'utf8'), css = readFileSync('public/admin.css', 'utf8'), js = readFileSync('public/admin.js', 'utf8');
+  const bar = html.match(/<header class="bar">.*?<\/header>/s)[0]; assert.doesNotMatch(bar.replace(/<[^>]+>/g, ''), /\S/, 'no words beside the logo'); assert.match(bar, /id="menu"[^>]*aria-label="Menu"/); assert.match(bar, /logo-word\.webp/);
+  assert.match(css, /@media\(max-width:899px\)\{#nav\{position:fixed;/); assert.match(js, /'Escape'/); assert.match(js, /\$\('#shade'\)\.onclick/);
+  assert.match(js, /onclick: \(\) => go\(k\)/, 'tapping the section that is open takes you back to it'); assert.match(js, /Back to overview/); assert.doesNotMatch(js, /captain|playing (11|XI)/i);
+  for (const [, id] of js.matchAll(/ic\('([a-z]+)'\)/g)) assert.ok(html.includes(`id="i-${id}"`), `icon ${id}`);
+  for (const [, id] of js.matchAll(/\['[a-z]+', '[^']+', [a-z]+, '([a-z]+)'/g)) assert.ok(html.includes(`id="i-${id}"`), `menu icon ${id}`);
+});

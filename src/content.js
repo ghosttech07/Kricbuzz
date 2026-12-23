@@ -1,6 +1,6 @@
 // What the admin changed besides the schedule: extra series, player lists, own news, ranking points, report texts, and the parts of the app that are off.
 // One JSON value in the database, so it is in the backup and every instance reads the same one.
-import { registerContent, seriesBySlug, calendar, seriesOn, slugOf, TEAMS, VENUES, TEST_SERIES } from './game.js';
+import { registerContent, seriesBySlug, calendar, seriesOn, slugOf, lineup, squadOf, PLAYER_ROLES, TEAMS, VENUES, TEST_SERIES } from './game.js';
 
 /** The parts of the app that can be switched off, and the requests that stop with them. */
 export const SECTIONS = {
@@ -14,17 +14,29 @@ export const SECTIONS = {
   recap: { name: 'AI match recap', path: /^\/matches\/[^/]+\/events\/[^/]+\/recap/ },
   voice: { name: 'AI match summary with voice', path: /^\/matches\/[^/]+\/events\/[^/]+\/summary/ },
 };
-const EMPTY = { series: [], off: [], squads: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {} }, DAY = 86400000;
+const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {} }, DAY = 86400000;
 const bad = (message, status = 400, code = 'invalid') => { throw Object.assign(new Error(message), { status, code }); };
 const words = (v, min, max, what) => { const t = typeof v === 'string' ? v.trim().replace(/[^\S\n]+/g, ' ') : ''; if (t.length < min || t.length > max) bad(`${what} needs ${min} to ${max} characters`); return t; };
 export const HOSTS = [...new Set(VENUES.map((v) => v.country))].sort();
 
+const side = (slug) => TEAMS.find((x) => x.slug === slug) ?? bad('Unknown team', 404, 'not_found');
+const roleOf = (r) => (PLAYER_ROLES.includes(r) ? r : bad('Choose what kind of player this is'));
+/** A name nobody else has, in any team. `old` is the player being renamed. */
+function playerName(v, old) {
+  const n = words(v, 3, 30, 'A player name'), low = n.toLowerCase(); if (!/^\p{L}[\p{L}\p{M} .'’-]*$/u.test(n)) bad('Use letters only in player names');
+  const at = TEAMS.find((t) => squadOf(t).some((p) => p.name !== old && p.name.toLowerCase() === low)); if (at) bad(`${n} is already in ${at.name}`); return n;
+}
+
 export function createContent(store) {
+  const take = (d, t, i, name) => { // a new name in one of the first eleven places
+    const from = t.players[i], list = [...t.players]; if (from === name) return; list[i] = name; d.squads[t.slug] = list; store.renamePlayer(from, name);
+    for (const ranks of Object.values(d.ranks)) if (from in ranks) { ranks[name] = ranks[from]; delete ranks[from]; }
+  };
   let raw, data, shown;
   const load = () => {
     const r = store.getMeta('content'); if (data && r === raw) return data;
     raw = r; data = { ...structuredClone(EMPTY), ...JSON.parse(r ?? '{}') };
-    const now = JSON.stringify([data.series, data.off, data.squads]); if (now !== shown) { shown = now; registerContent(data); }
+    const now = JSON.stringify([data.series, data.off, data.squads, data.bench]); if (now !== shown) { shown = now; registerContent(data); }
     return data;
   };
   const save = (fn) => { store.tx(() => { const next = structuredClone(load()); fn(next); store.setMeta('content', JSON.stringify(next)); store.touch(); }); return load(); };
@@ -32,7 +44,7 @@ export function createContent(store) {
   return {
     load, save,
     /** What the browser needs. Never the rest: it is read by everyone. */
-    open: () => { const { series, off, squads, hidden } = load(); return { series, off, squads, hidden }; },
+    open: () => { const { series, off, squads, bench, hidden } = load(); return { series, off, squads, bench, hidden }; },
     closed: (path) => Object.entries(SECTIONS).find(([k, s]) => s.path.test(path) && load().hidden.includes(k))?.[1] ?? null,
     addSeries(b, now) {
       const name = words(b.name, 3, 40, 'The name'); if (!/^[\p{L}\p{N}][\p{L}\p{N} '&.-]*$/u.test(name) || name.toLowerCase() === 'international t20') bad('Use letters and numbers in the name');
@@ -52,18 +64,21 @@ export function createContent(store) {
       const on = seriesOn(now).map((x) => x.slug); if (off && on.length === 1 && on[0] === slug) bad('This is the only series being played. Add another one first', 409, 'last');
       save((d) => { d.off = d.off.filter((x) => x !== slug); if (off) d.off.push(slug); }); return s;
     },
-    setSquad(slug, players) {
-      const t = TEAMS.find((x) => x.slug === slug); if (!t) bad('Unknown team', 404, 'not_found');
-      if (!Array.isArray(players) || players.length !== 11) bad('A team needs 11 players');
-      const next = players.map((p) => words(p, 3, 30, 'A player name')); if (!next.every((n) => /^\p{L}[\p{L}\p{M} .'’-]*$/u.test(n))) bad('Use letters only in player names');
-      const others = new Map(TEAMS.flatMap((x) => x.players.map((n, i) => [n.toLowerCase(), `${x.slug}${i}`])));
-      next.forEach((n, i) => { const o = others.get(n.toLowerCase()); if ((o && o !== `${slug}${i}`) || next.findIndex((x) => x.toLowerCase() === n.toLowerCase()) !== i) bad(`${n} is already in a team`); });
-      const changed = t.players.map((old, i) => [old, next[i]]).filter(([a, b]) => a !== b); if (!changed.length) return t;
-      save((d) => { // the new name takes over the record, so old scorecards and tables still add up
-        for (const [from, to] of changed) { store.renamePlayer(from, to); for (const list of Object.values(d.ranks)) if (from in list) { list[to] = list[from]; delete list[from]; } }
-        d.squads[slug] = next;
-      });
-      return t;
+    addPlayer(slug, b) {
+      const t = side(slug), name = playerName(b.name), role = roleOf(b.role); if (squadOf(t).length >= 30) bad('A team can have up to 30 players', 409, 'full');
+      save((d) => { (d.bench[slug] ??= []).push({ name, role }); }); return t;
+    },
+    /** One of the first eleven keeps the place and the record under the new name, so old scorecards still add up. */
+    editPlayer(slug, old, b) {
+      const t = side(slug), i = t.players.indexOf(old), added = t.bench.some((p) => p.name === old); if (i < 0 && !added) bad('That player is not in the team', 404, 'not_found');
+      const name = playerName(b.name, old), role = added ? roleOf(b.role) : null; save((d) => { if (i >= 0) take(d, t, i, name); else Object.assign(d.bench[slug].find((p) => p.name === old), { name, role }); }); return t;
+    },
+    /** Matches need eleven, so when one of the first eleven goes, an added player takes that place. */
+    cutPlayer(slug, name) {
+      const t = side(slug), i = t.players.indexOf(name), added = t.bench.some((p) => p.name === name); if (i < 0 && !added) bad('That player is not in the team', 404, 'not_found');
+      if (i < 0) { save((d) => { d.bench[slug] = d.bench[slug].filter((p) => p.name !== name); }); return null; }
+      const next = t.bench.find((p) => p.role === lineup(t)[i].role) ?? t.bench[0]; if (!next) bad('A team needs at least 11 players. Add a new player first', 409, 'too_few');
+      save((d) => { d.bench[slug] = d.bench[slug].filter((p) => p.name !== next.name); take(d, t, i, next.name); }); return next.name;
     },
     addNews(b, now) { const p = { id: `post-${now.toString(36)}`, title: words(b.title, 5, 120, 'The headline'), summary: words(b.summary, 10, 1200, 'The story'), ts: now }; save((d) => { d.news = [p, ...d.news].slice(0, 50); }); return p; },
     editNews(id, b) { const title = words(b.title, 5, 120, 'The headline'), summary = words(b.summary, 10, 1200, 'The story'); if (!load().news.some((x) => x.id === id)) bad('That story is already gone', 404, 'not_found'); save((d) => { Object.assign(d.news.find((x) => x.id === id), { title, summary }); }); },

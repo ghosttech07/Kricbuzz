@@ -1,4 +1,4 @@
-import { registerContent, seriesBySlug, TEST_SERIES, testCalendar, bowlingTeam, calendar, seriesOn, currentSeries, teamNow, registerSeasons, SERIES, seriesOf, buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, winProbability, winTimeline, keyMoments, wagonShots, pitchMap, projectedScore, partnerships, shortName, shortHow, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
+import { squadOf, registerContent, seriesBySlug, TEST_SERIES, testCalendar, bowlingTeam, calendar, seriesOn, currentSeries, teamNow, registerSeasons, SERIES, seriesOf, buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, winProbability, winTimeline, keyMoments, wagonShots, pitchMap, projectedScore, partnerships, shortName, shortHow, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
 import { createGraphs } from '/graphs.js';
 import { face as portrait, picture } from '/pictures.js';
 
@@ -1042,7 +1042,7 @@ async function rankingsView(side, kind) {
 }
 /** The Players page and the Teams page: search, the ones you follow, trending, and most searched. */
 async function peopleView(kind) {
-  const v = $('#view'), tok = S.nav, isP = kind === 'player', word = isP ? 'players' : 'teams', all = isP ? TEAMS.flatMap((t) => t.players.map((name) => ({ id: name, name, team: t }))) : TEAMS.map((t) => ({ id: t.slug, name: t.name, team: t }));
+  const v = $('#view'), tok = S.nav, isP = kind === 'player', word = isP ? 'players' : 'teams', all = isP ? TEAMS.flatMap((t) => squadOf(t).map(({ name }) => ({ id: name, name, team: t }))) : TEAMS.map((t) => ({ id: t.slug, name: t.name, team: t }));
   const byId = new Map(all.map((x) => [x.id, x])), is = (id) => (isP ? followingP(id) : following(id)), href = (id) => (isP ? `#/player/${encodeURIComponent(id)}` : `#/team/${id}`);
   let hot = null, mine = [], failed = null;
   const row = (id, sub, onclick) => { const x = byId.get(id); return liRow({ left: logoImg(x.team.logo, 40), title: h('a', { class: 'plink', href: href(id), onclick }, x.name), sub, right: followBtn(x.name, () => is(id), () => (isP ? toggleFollowP(id) : toggleFollow(x.team)), changed) }); };

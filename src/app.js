@@ -22,7 +22,7 @@ import { createContent, SECTIONS } from './content.js';
 import { buildStory, createStories } from './story.js';
 import { seasonsOf } from './pasttables.js';
 import { testAt, testEdition, testsNow } from './testcricket.js';
-import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
+import { squadOf, BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -352,7 +352,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g][k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
   /* most searched and trending. A visitor counts once an hour per name, so nobody can push a name up by tapping it */
   const seenSearch = new Map(), searchHits = new Map(), hot = memo(5000, () => { const r = rows(); return trending(r.bat, r.bowl, allResults()); });
-  const known = { player: (id) => TEAMS.some((t) => t.players.includes(id)), team: (id) => TEAMS.some((t) => t.slug === id) };
+  const known = { player: (id) => TEAMS.some((t) => squadOf(t).some((p) => p.name === id)), team: (id) => TEAMS.some((t) => t.slug === id) };
   app.get('/api/popular', (_req, res) => res.json({ players: { trending: hot().players, searched: store.topSearches('player') }, teams: { trending: hot().teams, searched: store.topSearches('team') } }));
   app.post('/api/popular', (req, res) => {
     const { kind, id } = req.body ?? {}; if (!Object.hasOwn(known, String(kind)) || typeof id !== 'string' || !known[kind](id)) return err(res, 400, 'unknown', 'Unknown player or team');
@@ -509,7 +509,9 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     changed(); res.json({ removed, cancelled });
   }));
   app.post('/api/admin/series/:slug/back', edit((req, res) => { content.seriesOff(req.params.slug, false, clock()); resync(); changed(); res.json({ ok: true }); }));
-  app.put('/api/admin/squads/:slug', edit((req, res, b) => { const t = content.setSquad(req.params.slug, b.players); changed(); res.json({ players: t.players }); }));
+  app.post('/api/admin/squads/:slug/players', edit((req, res, b) => { const t = content.addPlayer(req.params.slug, b); changed(); res.status(201).json({ squad: squadOf(t) }); }));
+  app.put('/api/admin/squads/:slug/players/:name', edit((req, res, b) => { const t = content.editPlayer(req.params.slug, req.params.name, b); changed(); res.json({ squad: squadOf(t) }); }));
+  app.delete('/api/admin/squads/:slug/players/:name', edit((req, res) => { const instead = content.cutPlayer(req.params.slug, req.params.name); changed(); res.json({ instead }); }));
   app.get('/api/admin/news', (_req, res) => { const { news, hiddenNews } = content.load(); res.json({ posts: news, auto: autoNews().filter((a) => a.kind !== 'live').map(({ id, tag, title, summary }) => ({ id, tag, title, summary, hidden: hiddenNews.includes(id) })) }); });
   app.post('/api/admin/news', edit((req, res, b) => { const post = content.addNews(b, Date.now()); changed(); res.status(201).json({ post }); }));
   app.put('/api/admin/news/:newsId', edit((req, res, b) => { content.editNews(req.params.newsId, b); changed(); res.json({ ok: true }); }));

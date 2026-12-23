@@ -1,9 +1,9 @@
 // Standings, leaders, player and team profiles. Pure functions over results and per-innings rows, so they are easy to test.
-import { onContent, TEAMS, SERIES, lineup } from './game.js';
+import { onContent, TEAMS, SERIES, squadOf } from './game.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const teamByName = (n) => TEAMS.find((t) => t.name === n);
-const teamOfPlayer = (n) => TEAMS.find((t) => t.players.includes(n)) ?? null;
+const teamOfPlayer = (n) => TEAMS.find((t) => squadOf(t).some((p) => p.name === n)) ?? null;
 const ballsOf = (overs) => { const [o, b = '0'] = String(overs).split('.'); return Number(o) * 6 + Number(b); };
 const winnerIdx = (res) => { const [a, b] = res.teams; return a.runs > b.runs ? 0 : b.runs > a.runs ? 1 : -1; };
 
@@ -53,7 +53,7 @@ function lastMatch(name, batRows, bowlRows) {
 }
 
 /* Ratings run from 1 to 1000. Totals are divided by innings + 4, so a player has to keep doing it: one big day is not enough. */
-const PLAYERS = new Map(), learn = () => { PLAYERS.clear(); for (const t of TEAMS) for (const n of t.players) PLAYERS.set(n, t); }; learn(); onContent.push(learn);
+const PLAYERS = new Map(), learn = () => { PLAYERS.clear(); for (const t of TEAMS) for (const { name } of squadOf(t)) PLAYERS.set(name, t); }; learn(); onContent.push(learn);
 const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
 const rated = (v, k) => Math.max(1, Math.round(1000 * (1 - Math.exp(-v / k))));
 const NATIONS = new Set(SERIES.filter((s) => !s.hasTable).flatMap((s) => s.teams));
@@ -109,7 +109,7 @@ export function tourScore(teams, results, of) {
 
 export function playerProfile(name, batRows, bowlRows) {
   const team = teamOfPlayer(name); if (!team) return null;
-  const me = lineup(team).find((x) => x.name === name);
+  const me = squadOf(team).find((x) => x.name === name);
   return { name, team: team.name, teamSlug: team.slug, logo: team.logo, role: me.role, captain: me.captain, keeper: me.keeper, batting: battingTotals(batRows, name), bowling: bowlingTotals(bowlRows, name),
     last: lastMatch(name, batRows, bowlRows),
     recent: batRows.filter((x) => x.name === name).sort((a, b) => b.innings - a.innings).slice(0, 5).map((x) => ({ innings: x.innings, runs: x.runs, balls: x.balls, out: !!x.out })) };
@@ -127,7 +127,7 @@ export function teamProfile(slug, results) {
     if (recent.length < 6) recent.push({ matchNo: res.matchNo, competition: res.competition, opponent: o.name, result: out, line: `${res.teams[i].runs}/${res.teams[i].wickets} v ${o.runs}/${o.wickets}` });
   }
   return { team: { name: team.name, short: team.short, slug: team.slug, logo: team.logo, crest: team.crest }, record: rec, form: recent.slice(0, 5).map((x) => x.result), recent,
-    headToHead: [...h2h.values()].sort((a, b) => b.played - a.played), squad: lineup(team) };
+    headToHead: [...h2h.values()].sort((a, b) => b.played - a.played), squad: squadOf(team) };
 }
 
 /** Record lists for one series. Rows are already limited to that series. Rates need a minimum sample so a two-ball cameo cannot top a list. */
