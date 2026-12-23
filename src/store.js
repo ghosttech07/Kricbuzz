@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
 import { DatabaseSync } from 'node:sqlite';
 import { bucketOf, pointsFor, newInnings } from './game.js';
@@ -47,6 +48,7 @@ export class Store {
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash)');
     this.privacy = makePrivacy('krikbuzz-unconfigured-store'); // only until the app calls usePrivacy() with the real key
     this.cache = new Map();
+    if (!this.getMeta('history')) this.setMeta('history', randomUUID()); // tells an open page whether the server still has the match history the page knows
     // Ball history only makes sense against the schedule it was played on. When the schedule changes, start match data fresh once. Users are kept.
     if (this.getMeta('schedule') !== 'v3') {
       this.tx(() => { for (const t of ['balls', 'predictions', 'chat', 'summaries']) this.db.exec(`DELETE FROM ${t}`); this.db.exec("DELETE FROM meta WHERE key LIKE 'state:%' OR key LIKE 'lease:%' OR key LIKE 'toss:%'"); this.setMeta('schedule', 'v3'); });
@@ -108,7 +110,7 @@ export class Store {
   passHash(id) { return this.q('SELECT pass_hash h FROM users WHERE id=?').get(id)?.h ?? null; }
   userByPhone(phone) { return this._user(this.q('SELECT * FROM users WHERE phone_hash=?').get(this.privacy.blind(phone))); }
   userById(id) { return this._user(this.q('SELECT * FROM users WHERE id=?').get(id)); }
-  updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone_enc=?, phone_hash=? WHERE id=?').run(name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); return this.userById(id); }
+  updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone_enc=?, phone_hash=? WHERE id=?').run(name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); this.touch(); return this.userById(id); }
   /* profile photos: sealed like the email and phone, and only ever read back for their owner */
   setPhoto(id, type, bytes) { this.q('INSERT INTO photos(user_id,type,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET type=excluded.type, data=excluded.data, updated_at=excluded.updated_at').run(id, type, this.privacy.seal(Buffer.from(bytes).toString('base64')), Date.now()); }
   photo(id) { const r = this.q('SELECT type,data FROM photos WHERE user_id=?').get(id); return r ? { type: r.type, bytes: Buffer.from(this.privacy.open(r.data), 'base64') } : null; }
@@ -127,18 +129,18 @@ export class Store {
     return { predictions: Number(r.predictions), points: Number(r.points), exact: Number(r.exact) };
   }
   /** Final score line of every innings that has balls. */
-  inningsTotals(id) {
-    return this.q('SELECT b.innings innings, b.batting_team team, b.cum_runs runs, b.cum_wickets wickets, b.cum_legal legalBalls, g.firstSeq firstSeq, g.lastSeq lastSeq FROM (SELECT innings, MIN(seq) firstSeq, MAX(seq) lastSeq FROM balls WHERE match_id=? GROUP BY innings) g JOIN balls b ON b.match_id=? AND b.seq=g.lastSeq ORDER BY g.innings').all(id, id);
+  inningsTotals(id, from = 1, to = 1e9) {
+    return this.q('SELECT b.innings innings, b.batting_team team, b.cum_runs runs, b.cum_wickets wickets, b.cum_legal legalBalls, g.firstSeq firstSeq, g.lastSeq lastSeq FROM (SELECT innings, MIN(seq) firstSeq, MAX(seq) lastSeq FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY innings) g JOIN balls b ON b.match_id=? AND b.seq=g.lastSeq ORDER BY g.innings').all(id, from, to, id);
   }
 
   /** One row per batter per innings, for leaders and profiles. */
-  battingRows(id) {
-    const outs = new Set(this.q('SELECT innings, dismissed FROM balls WHERE match_id=? AND wicket=1').all(id).map((r) => `${r.innings}|${r.dismissed}`));
-    return this.q("SELECT batter name, innings, SUM(runs) runs, SUM(CASE WHEN extra_type='wd' THEN 0 ELSE 1 END) balls, SUM(runs=4) fours, SUM(runs=6) sixes FROM balls WHERE match_id=? GROUP BY batter, innings").all(id)
+  battingRows(id, from = 1, to = 1e9) {
+    const outs = new Set(this.q('SELECT innings, dismissed FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? AND wicket=1').all(id, from, to).map((r) => `${r.innings}|${r.dismissed}`));
+    return this.q("SELECT batter name, innings, SUM(runs) runs, SUM(CASE WHEN extra_type='wd' THEN 0 ELSE 1 END) balls, SUM(runs=4) fours, SUM(runs=6) sixes FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY batter, innings").all(id, from, to)
       .map((r) => ({ name: r.name, innings: Number(r.innings), runs: Number(r.runs), balls: Number(r.balls), fours: Number(r.fours), sixes: Number(r.sixes), out: outs.has(`${r.innings}|${r.name}`) }));
   }
-  bowlingRows(id) {
-    return this.q('SELECT bowler name, innings, SUM(total) runs, SUM(legal) balls, SUM(wicket) wickets FROM balls WHERE match_id=? GROUP BY bowler, innings').all(id)
+  bowlingRows(id, from = 1, to = 1e9) {
+    return this.q('SELECT bowler name, innings, SUM(total) runs, SUM(legal) balls, SUM(wicket) wickets FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY bowler, innings').all(id, from, to)
       .map((r) => ({ name: r.name, innings: Number(r.innings), runs: Number(r.runs), balls: Number(r.balls), wickets: Number(r.wickets) }));
   }
 

@@ -1,25 +1,28 @@
 import { WebSocketServer } from 'ws';
 import { randomUUID } from 'node:crypto';
 
-const CHUNK = 500, MAX_BUFFER = 1 << 20;
+const CHUNK = 500, MAX_BUFFER = 1 << 20, MAX_NOISE = 200;
 
 /** WebSocket fan-out. A socket is either replaying (DB catch-up) or live; the flip happens synchronously after a drain query, so no ball is lost or duplicated. */
 export class Hub {
-  constructor({ store, redisUrl = null, pollMs = 250, redisConnectMs = 3000 }) {
+  constructor({ store, redisUrl = null, pollMs = 250, redisConnectMs = 3000, maxClients = 5000, maxPerAddress = 1000, addressOf = (req) => req.socket?.remoteAddress ?? '' }) {
+    Object.assign(this, { maxClients, maxPerAddress, addressOf }); this.open = 0; this.from = new Map();
     this.redisConnectMs = redisConnectMs;
     this.store = store; this.id = randomUUID(); this.rooms = new Map(); this.redisUrl = redisUrl; this.pub = null; this.sub = null;
     this.wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     // Safety net: the database is the source of truth, so if a pub/sub message is lost (or Redis is down) clients still catch up.
-    this.poll = setInterval(() => { for (const id of this.rooms.keys()) this.catchUp(id); }, pollMs); this.poll.unref();
+    this.poll = setInterval(() => { for (const id of this.rooms.keys()) { try { this.catchUp(id); } catch (e) { console.error('[hub] catch-up failed:', e.message); } } }, pollMs); this.poll.unref();
     this.beat = setInterval(() => {
-      for (const ws of this.wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; try { ws.ping(); } catch {} }
+      for (const ws of this.wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.noise = 0; try { ws.ping(); } catch {} }
     }, 20000); this.beat.unref();
   }
 
   attach(server) {
     server.on('upgrade', (req, socket, head) => {
-      if (new URL(req.url, 'http://x').pathname !== '/ws') return socket.destroy();
+      socket.on('error', () => {});
+      let path = null; try { path = new URL(req.url, 'http://x').pathname; } catch { /* not an address at all */ }
+      if (path !== '/ws') return socket.destroy();
       this.wss.handleUpgrade(req, socket, head, (ws) => this.wss.emit('connection', ws, req));
     });
   }
@@ -42,22 +45,29 @@ export class Hub {
 
   onConnection(ws, req) {
     const q = new URL(req.url, 'http://x').searchParams, matchId = q.get('matchId') || 'demo';
+    ws.on('error', () => {});
     if (!this.store.match(matchId)) return ws.close(4404, 'unknown match');
+    const who = this.addressOf(req), mine = this.from.get(who) ?? 0;
+    if (this.open >= this.maxClients || mine >= this.maxPerAddress) return ws.close(1013, 'too many connections');
+    this.open++; this.from.set(who, mine + 1);
+    ws.on('close', () => { this.open--; const n = this.from.get(who) - 1; if (n > 0) this.from.set(who, n); else this.from.delete(who); });
+    ws.noise = 0; ws.on('message', () => { if (++ws.noise > MAX_NOISE) ws.terminate(); }); // viewers only listen
     const hasSince = q.has('since') && /^\d+$/.test(q.get('since'));
     ws.matchId = matchId; ws.alive = true; ws.replaying = true;
-    ws.lastSeq = hasSince ? Number(q.get('since')) : this.store.lastSeq(matchId);
+    const head = this.store.lastSeq(matchId);
+    ws.lastSeq = hasSince ? Math.min(Number(q.get('since')), head) : head; // a page that is ahead knew an older copy of the match: it goes on from here
     ws.on('pong', () => { ws.alive = true; });
-    ws.on('error', () => {});
     ws.on('close', () => { const r = this.rooms.get(matchId); r?.delete(ws); if (r && !r.size) this.rooms.delete(matchId); });
     if (!this.rooms.has(matchId)) this.rooms.set(matchId, new Set());
     this.rooms.get(matchId).add(ws);
-    ws.send(JSON.stringify({ type: 'hello', matchId, since: ws.lastSeq, lastSeq: this.store.lastSeq(matchId) }));
+    ws.send(JSON.stringify({ type: 'hello', matchId, since: ws.lastSeq, lastSeq: head, history: this.store.getMeta?.('history') ?? null }));
     this.replay(ws).catch(() => ws.terminate());
   }
 
   async replay(ws) {
     for (;;) {
       if (ws.readyState !== 1) return;
+      if (ws.bufferedAmount > MAX_BUFFER) { await new Promise((r) => setTimeout(r, 50)); continue; } // send no faster than the viewer reads
       const rows = this.store.ballsSince(ws.matchId, ws.lastSeq, CHUNK);
       for (const b of rows) { ws.send(JSON.stringify(b)); ws.lastSeq = b.seq; }
       if (rows.length < CHUNK) { ws.replaying = false; return; } // same tick as the final query: atomic hand-over to live
@@ -75,10 +85,10 @@ export class Hub {
     const data = JSON.stringify(msg), isBall = msg.type === 'ball';
     for (const ws of room) {
       if (ws.readyState !== 1) continue;
-      if (ws.bufferedAmount > MAX_BUFFER) { ws.terminate(); continue; } // slow consumer: it will reconnect and replay
+      if (ws.bufferedAmount > MAX_BUFFER) { if (!ws.replaying) ws.terminate(); continue; } // slow consumer: it will reconnect and replay
       if (!isBall) { ws.send(data); continue; }
       if (ws.replaying || msg.seq <= ws.lastSeq) continue; // replay drain covers it / already sent
-      if (msg.seq > ws.lastSeq + 1) { for (const b of this.store.ballsSince(matchId, ws.lastSeq)) { ws.send(JSON.stringify(b)); ws.lastSeq = b.seq; } continue; } // gap guard
+      if (msg.seq > ws.lastSeq + 1) { for (const b of this.store.ballsSince(matchId, ws.lastSeq, CHUNK)) { ws.send(JSON.stringify(b)); ws.lastSeq = b.seq; } continue; } // gap guard; the poll sends the rest
       ws.send(data); ws.lastSeq = msg.seq;
     }
   }
@@ -87,7 +97,7 @@ export class Hub {
     const room = this.rooms.get(matchId); if (!room) return;
     const head = this.store.lastSeq(matchId);
     for (const ws of room) {
-      if (ws.readyState !== 1 || ws.replaying || ws.lastSeq >= head) continue;
+      if (ws.readyState !== 1 || ws.replaying || ws.lastSeq >= head || ws.bufferedAmount > MAX_BUFFER) continue;
       for (const b of this.store.ballsSince(matchId, ws.lastSeq, CHUNK)) { ws.send(JSON.stringify(b)); ws.lastSeq = b.seq; }
     }
   }

@@ -15,6 +15,15 @@ if (played) console.log(`Played ${played} past matches so tables and stats have 
 await ctx.listen(port);
 ctx.start();
 console.log(`Krikbuzz Live on http://localhost:${port}  (demo match "demo", ball every ${ctx.sim.tickMs}ms)`);
-if (backup) setInterval(() => backup.tick(ctx.store), 60_000).unref();
+if (backup) setInterval(() => backup.tick(ctx.store).catch((e) => console.error('[backup]', e.message)), 60_000).unref();
 let stopping = false;
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { if (stopping) return; stopping = true; await backup?.save(ctx.store); backup?.close(); await ctx.close(); process.exit(0); });
+const stop = async (code) => {
+  if (stopping) return; stopping = true;
+  setTimeout(() => process.exit(code || 1), 25_000).unref(); // the host allows 30 seconds
+  try { await backup?.save(ctx.store); backup?.close(); await ctx.close(); } catch (e) { console.error('could not stop cleanly:', e.message); }
+  process.exit(code);
+};
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => stop(0));
+// Last line of defence. A forgotten failure is written down and the app goes on; after an unknown error it saves, stops, and the host starts it again.
+process.on('unhandledRejection', (e) => console.error('unhandled failure:', e));
+process.on('uncaughtException', (e) => { console.error('unexpected error:', e); stop(1); });

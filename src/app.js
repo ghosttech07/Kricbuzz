@@ -22,10 +22,21 @@ import { createContent, SECTIONS } from './content.js';
 import { buildStory, createStories } from './story.js';
 import { seasonsOf } from './pasttables.js';
 import { testAt, testEdition, testsNow } from './testcricket.js';
-import { squadOf, BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
+import { onContent, squadOf, BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+
+/** What a request sends is used as text only when it is text: anything else counts as empty. */
+const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+/** One home or phone line gets a whole block of IPv6 addresses, so the limits count the block, not each address in it. */
+const addressKey = (ip) => {
+  const a = String(ip ?? '').replace(/^::ffff:(?=\d+\.)/i, ''); if (!a.includes(':')) return a;
+  const [l, r] = a.split('::'), head = l ? l.split(':') : [], tail = r ? r.split(':') : [];
+  return `${[...head, ...(r === undefined ? [] : Array(Math.max(0, 8 - head.length - tail.length)).fill('0')), ...tail].slice(0, 4).map((x) => x.toLowerCase().replace(/^0+(?=.)/, '')).join(':')}::/64`;
+};
+/** Express 4 does not notice when a waiting handler fails. This passes the failure on, so one request fails and not the server. */
+const later = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
 export async function createApp(o = {}) {
   const oversLimit = o.oversPerInnings ?? Number(process.env.OVERS_PER_INNINGS || 5);
@@ -45,23 +56,30 @@ export async function createApp(o = {}) {
   const verifyGoogle = o.googleVerify ?? (googleClientId ? googleVerifier(googleClientId) : null);
   const adminEmail = (o.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@krikbuzz.live').toLowerCase();
   const admin = store.userByEmail(adminEmail);
-  if (!admin) store.createUser({ email: adminEmail, name: 'Admin', passHash: hashPassword(adminPass ?? 'Admin@12345'), role: 'admin' });
+  if (!admin) store.createUser({ email: adminEmail, name: 'Admin', passHash: await hashPassword(adminPass ?? 'Admin@12345'), role: 'admin' });
   // a configured password wins over the stored one, so changing it in the environment really changes it. Never touches a fan account
-  else if (adminPass && admin.role === 'admin' && !verifyPassword(adminPass, admin.pass_hash)) store.setPassword(admin.id, hashPassword(adminPass));
+  else if (adminPass && admin.role === 'admin' && !(await verifyPassword(adminPass, admin.pass_hash))) store.setPassword(admin.id, await hashPassword(adminPass));
 
   const llm = o.llm === undefined ? (await import('./llm.js')).makeLlm() : o.llm, ai = createAi({ store, llm });
   const server = http.createServer();
-  const hub = new Hub({ store, redisUrl: o.redisUrl ?? process.env.REDIS_URL ?? null });
+  server.requestTimeout = server.headersTimeout = 30_000; // a request sent a letter at a time is cut off
+  server.keepAliveTimeout = 120_000; // longer than the host's proxy keeps a connection, or it would now and then use one we just closed
+  // Only believe X-Forwarded-For when a proxy we control sits in front: one hop on a host like Render, none on a bare server.
+  // Trusting it blindly lets a client invent an address per request and walk around every per-address limit.
+  const hopsSet = o.trustProxy ?? (process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : production ? 1 : 0), hops = Number.isInteger(hopsSet) && hopsSet > 0 ? hopsSet : 0;
+  const addressOf = (req) => { const via = [...(hops ? String(req.headers?.['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean) : []), req.socket?.remoteAddress ?? '']; return addressKey(via[Math.max(0, via.length - 1 - hops)]); };
+  const hub = new Hub({ store, addressOf, redisUrl: o.redisUrl ?? process.env.REDIS_URL ?? null });
   hub.attach(server);
 
   const commentaryBatch = createCommentaryBatcher();
   const push = createPush({ store, fetchImpl: o.pushFetch });
+  const alert = (a) => push.notify(a).catch((e) => console.error('could not send alerts:', e.message));
   const afterBall = ({ ball, scored, ended }) => {
     const id = ball.matchId;
     hub.publish(id, ball);
-    if (ball.wicket && id === 'demo') push.notify({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}` });
+    if (ball.wicket && id === 'demo') alert({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}` });
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
-const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
+    const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (over) ai.upgradeOver(over).then((lines) => { for (const { seq, text } of lines) { store.setCommentary(id, seq, text); hub.publish(id, { type: 'commentary', matchId: id, seq, text }); } }).catch(() => {});
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
@@ -72,16 +90,13 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   let season = seasons(); const seasonTimer = setInterval(() => { try { content.load(); season = seasons(); } catch (e) { console.error('season check failed:', e.message); } }, 60000); seasonTimer.unref();
   let seenSeasons = null; const refresh = () => { content.load(); const raw = refreshSeasons(store, seenSeasons); if (raw !== seenSeasons) { seenSeasons = raw; season = JSON.parse(raw); } };
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
-  const sim = new Simulator({ beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); push.notify({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  const sim = new Simulator({ beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);
   const err = (res, status, code, message) => res.status(status).json({ error: { code, message } });
   const app = express();
-  // Only believe X-Forwarded-For when a proxy we control sits in front: one hop on a host like Render, none on a bare server.
-  // Trusting it blindly lets a client invent an address per request and walk around every per-address limit.
-  const hops = o.trustProxy ?? (process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : production ? 1 : 0);
-  app.set('trust proxy', Number.isInteger(hops) && hops > 0 ? hops : false); app.disable('x-powered-by');
+  app.set('trust proxy', hops || false); app.disable('x-powered-by'); app.set('query parser', 'simple'); // no nested values from an address
   // Browser protections on every response, including errors and static files.
   const G = 'https://accounts.google.com/gsi/'; // Google's sign-in script, frame and styles: allowed only when a client ID is configured
   const CSP = ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${googleClientId ? ` ${G}style` : ''}`, "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data:",
@@ -92,6 +107,14 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     next();
   });
   server.on('request', app);
+  // On a public server one address gets a generous share a minute. The host's own check is never refused.
+  const apiLimit = o.apiLimit ?? (production ? 6000 : 0); let asked = new Map(), askedFrom = Date.now();
+  app.use('/api', (req, res, next) => {
+    req.from = addressKey(req.ip); if (!apiLimit || req.path === '/health') return next();
+    const now = Date.now(); if (now - askedFrom >= 60000) { asked = new Map(); askedFrom = now; }
+    const n = (asked.get(req.from) ?? 0) + 1; asked.set(req.from, n);
+    return n > apiLimit ? res.set('retry-after', String(Math.ceil((askedFrom + 60000 - now) / 1000))) && err(res, 429, 'rate_limited', 'Too many requests. Try again in a minute') : next();
+  });
   app.use('/api', (req, res, next) => {
     res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS', 'x-content-type-options': 'nosniff' });
     if (/^\/(auth|me|admin)(\/|$)/.test(req.path)) res.set('cache-control', 'no-store');
@@ -115,21 +138,23 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map();
+  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000;
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
-  const DUMMY_HASH = hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
+  const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [bigReads, chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
+  /** Counted as wrong before the check and taken back when right, so many guesses sent at once cannot slip past the count. */
+  const guess = async (map, key, fails, check) => { const t = Date.now(); map.set(key, [...fails, t]); const ok = await check(); if (ok) map.delete(key); return ok; };
+  const DUMMY_HASH = await hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
-  const credentials = (b) => ({ email: String(b?.email ?? '').trim().toLowerCase(), password: String(b?.password ?? ''), name: String(b?.name ?? '').trim() });
+  const credentials = (b) => ({ email: str(b?.email).trim().toLowerCase(), password: str(b?.password), name: str(b?.name).trim() });
   const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, phone: u.phone ?? null, createdAt: u.createdAt ?? u.created_at });
   const session = (user) => ({ token: signToken({ sub: user.id, v: user.tokenV }, secret), user: publicUser(user) });
-  const cleanPhone = (v) => { if (v == null || String(v).trim() === '') return { ok: true, value: null }; const p = String(v).replace(/[\s\-().]/g, ''); return /^\+?\d{7,15}$/.test(p) ? { ok: true, value: p } : { ok: false }; };
-  app.post('/api/auth/signup', (req, res) => {
-    if (window(authHits, `s:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
+  const cleanPhone = (v) => { if (v == null || str(v).trim() === '') return { ok: v == null || typeof v === 'string', value: null }; const p = str(v).replace(/[\s\-().]/g, ''); return /^\+?\d{7,15}$/.test(p) ? { ok: true, value: p } : { ok: false }; };
+  app.post('/api/auth/signup', later(async (req, res) => {
+    if (window(authHits, `s:${req.from}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
     const { email, password, name } = credentials(req.body);
     if (!EMAIL.test(email)) return err(res, 400, 'invalid_email', 'Enter a valid email');
     if (password.length < 8 || password.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
@@ -137,18 +162,19 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const phone = cleanPhone(req.body?.phone); if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
     if (store.userByEmail(email)) return err(res, 409, 'email_taken', 'Email already registered');
     if (phone.value && store.userByPhone(phone.value)) return err(res, 409, 'phone_taken', 'That phone number is already in use');
-    res.status(201).json(session(store.createUser({ email, name, phone: phone.value, passHash: hashPassword(password) }))); // role is always "fan"
-  });
-  app.post('/api/auth/login', (req, res) => {
-    if (window(authHits, `l:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
+    const passHash = await hashPassword(password);
+    let u; try { u = store.createUser({ email, name, phone: phone.value, passHash }); } // role is always "fan"
+    catch (e) { if (!/UNIQUE/.test(e.message)) throw e; return err(res, 409, /phone/.test(e.message) ? 'phone_taken' : 'email_taken', /phone/.test(e.message) ? 'That phone number is already in use' : 'Email already registered'); } // someone took it a moment ago
+    res.status(201).json(session(u));
+  }));
+  app.post('/api/auth/login', later(async (req, res) => {
+    if (window(authHits, `l:${req.from}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
     const { email, password } = credentials(req.body), u = store.userByEmail(email);
-    const fails = recentFails(email);
+    const key = `${email.slice(0, 254)}|${req.from}`, fails = recentFails(key); // per address too, so a stranger guessing cannot lock the owner out
     if (fails.length >= LOCK_N) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
-    const ok = verifyPassword(password, u ? u.pass_hash : DUMMY_HASH);
-    if (!u || !ok) { failHits.set(email, [...fails, Date.now()]); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
-    failHits.delete(email);
+    if (!(await guess(failHits, key, fails, async () => (await verifyPassword(password, u ? u.pass_hash : DUMMY_HASH)) && !!u))) return err(res, 401, 'bad_credentials', 'Wrong email or password');
     res.json(session(u));
-  });
+  }));
 
 
   /* ---- sign in with a one-time code (email or phone) or with Google ---- */
@@ -156,8 +182,8 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   const senderFor = (ch) => (ch === 'email' ? mailer : ch === 'phone' ? smsSender : null);
   const otpAvailable = (ch) => !!senderFor(ch) || !production; // outside production a missing sender prints the code to the server console
   const otpTarget = (ch, raw) => {
-    if (ch === 'email') { const e = String(raw ?? '').trim().toLowerCase(); return e.length <= 254 && EMAIL.test(e) ? e : null; }
-    if (ch === 'phone') { const t = String(raw ?? '').replace(/[\s\-().]/g, ''); return /^\+[1-9]\d{7,14}$/.test(t) ? t : null; }
+    if (ch === 'email') { const e = str(raw).trim().toLowerCase(); return e.length <= 254 && EMAIL.test(e) ? e : null; }
+    if (ch === 'phone') { const t = str(raw).replace(/[\s\-().]/g, ''); return /^\+[1-9]\d{7,14}$/.test(t) ? t : null; }
     return null;
   };
   const maskOf = (ch, t) => (ch === 'email' ? privacy.maskEmail(t) : privacy.maskPhone(t));
@@ -167,13 +193,13 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   const NO_PASSWORD = '!'; // an account made by code or Google has no password, and this value can never verify as one
 
   app.get('/api/auth/config', (_req, res) => res.json({ google: googleClientId, email: otpAvailable('email'), phone: otpAvailable('phone') }));
-  app.post('/api/auth/otp/request', async (req, res) => {
+  app.post('/api/auth/otp/request', later(async (req, res) => {
     const ch = req.body?.channel, t = otpTarget(ch, req.body?.target);
     if (!t) return err(res, 400, 'invalid_target', ch === 'phone' ? 'Enter your number with the country code, like +91 98765 43210' : 'Enter a valid email address');
     if (!otpAvailable(ch)) return err(res, 503, 'otp_unavailable', 'This sign-in option is not available yet');
     const key = otpKey(ch, t), now = Date.now(), prev = store.otpGet(key);
     if (prev && now - prev.sent_at < OTP_COOLDOWN) { const w = Math.ceil((prev.sent_at + OTP_COOLDOWN - now) / 1000); return res.set('retry-after', String(w)) && err(res, 429, 'rate_limited', `Wait ${w}s before asking for another code`); }
-    const wait = window(otpIpHits, `i:${req.ip}`, 20, 600000) || window(otpTargetHits, key, 3, 600000);
+    const wait = window(otpIpHits, `i:${req.from}`, 20, 600000) || window(otpTargetHits, key, 3, 600000);
     if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', 'Too many codes requested. Try again later');
     const code = String(randomInt(0, 1000000)).padStart(6, '0');
     store.otpSave(key, codeHash(key, code), now + OTP_TTL, now);
@@ -182,11 +208,11 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
       if (send) await send({ to: t, code }); else console.log(`[dev only] ${ch} code for ${maskOf(ch, t)}: ${code}`);
     } catch (e) { store.otpDelete(key); console.error('could not send a sign-in code:', e.message); return err(res, 502, 'send_failed', 'Could not send the code. Try again in a moment'); }
     res.status(202).json({ sent: true, to: maskOf(ch, t), expiresIn: OTP_TTL / 1000, resendIn: OTP_COOLDOWN / 1000 }); // the same answer whether or not the address has an account
-  });
+  }));
   app.post('/api/auth/otp/verify', (req, res) => {
-    const ch = req.body?.channel, t = otpTarget(ch, req.body?.target), code = String(req.body?.code ?? '').trim();
+    const ch = req.body?.channel, t = otpTarget(ch, req.body?.target), code = str(req.body?.code).trim();
     if (!t || !/^\d{6}$/.test(code)) return err(res, 400, 'invalid_code', 'Enter the 6-digit code');
-    if (window(otpVerifyHits, `v:${req.ip}`, 40, 600000)) return err(res, 429, 'rate_limited', 'Too many attempts. Try again later');
+    if (window(otpVerifyHits, `v:${req.from}`, 40, 600000)) return err(res, 429, 'rate_limited', 'Too many attempts. Try again later');
     const key = otpKey(ch, t), row = store.otpGet(key), wrong = () => err(res, 401, 'invalid_code', 'That code is wrong or has expired');
     if (!row) return wrong();
     if (row.expires < Date.now()) { store.otpDelete(key); return wrong(); }
@@ -197,23 +223,23 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const user = found ?? store.createUser({ email: ch === 'email' ? t : null, phone: ch === 'phone' ? t : null, name: newName(ch, t), passHash: NO_PASSWORD });
     res.json(session(user));
   });
-  app.post('/api/auth/google', async (req, res) => {
+  app.post('/api/auth/google', later(async (req, res) => {
     if (!verifyGoogle) return err(res, 503, 'google_unavailable', 'Google sign-in is not available yet');
-    const cred = String(req.body?.credential ?? ''); if (!cred || cred.length > 4096) return err(res, 400, 'invalid_credential', 'Missing Google credential');
-    if (window(authHits, `g:${req.ip}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
+    const cred = str(req.body?.credential); if (!cred || cred.length > 4096) return err(res, 400, 'invalid_credential', 'Missing Google credential');
+    if (window(authHits, `g:${req.from}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
     let info; try { info = await verifyGoogle(cred); } catch { return err(res, 401, 'google_rejected', 'Google sign-in could not be verified'); }
     const email = String(info?.email ?? '').trim().toLowerCase();
     if (!EMAIL.test(email) || !info.emailVerified) return err(res, 401, 'google_rejected', 'Google sign-in could not be verified');
     const name = String(info.name ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 50) || newName('email', email);
     const found = store.userByEmail(email); if (found?.role === 'admin') return err(res, 401, 'google_rejected', 'Google sign-in could not be verified'); // the admin signs in with the password only
     res.json(session(found ?? store.createUser({ email, name, passHash: NO_PASSWORD })));
-  });
+  }));
 
   /** Code and Google accounts have no password; an admin password set in the environment would be put back on the next start. */
   const canChange = (u) => !(u.role === 'admin' && adminPass) && store.passHash(u.id) !== NO_PASSWORD;
   app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id), hasPassword: canChange(req.user) }));
   app.patch('/api/me', auth.required, (req, res) => {
-    const name = req.body?.name === undefined ? req.user.name : String(req.body.name).trim();
+    const name = req.body?.name === undefined ? req.user.name : str(req.body.name).trim();
     if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
     const phone = req.body?.phone === undefined ? { ok: true, value: req.user.phone } : cleanPhone(req.body.phone);
     if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
@@ -230,25 +256,35 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
       store.setPhoto(req.user.id, type, req.body); res.json({ ok: true });
     });
   app.delete('/api/me/photo', auth.required, (req, res) => { store.deletePhoto(req.user.id); res.sendStatus(204); });
-  app.post('/api/me/password', auth.required, (req, res) => {
-    const u = req.user, key = `pw:${u.id}`, current = String(req.body?.current ?? ''), next = String(req.body?.next ?? '');
+  app.post('/api/me/password', auth.required, later(async (req, res) => {
+    const u = req.user, key = `pw:${u.id}`, current = str(req.body?.current), next = str(req.body?.next);
     if (!canChange(u)) return err(res, 409, 'no_password', u.role === 'admin' ? 'The admin password is set in the server settings' : 'You sign in with a code or Google, so there is no password to change');
     const fails = recentFails(key);
     if (fails.length >= LOCK_N) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
-    if (current.length > 128 || !verifyPassword(current, store.passHash(u.id))) { failHits.set(key, [...fails, Date.now()]); return err(res, 403, 'wrong_password', 'That is not your current password'); }
+    if (!(await guess(failHits, key, fails, async () => current.length <= 128 && verifyPassword(current, store.passHash(u.id))))) return err(res, 403, 'wrong_password', 'That is not your current password');
     if (next.length < 8 || next.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
     if (next === current) return err(res, 400, 'same_password', 'Choose a password you are not using now');
-    failHits.delete(key);
-    res.json(session(store.setPassword(u.id, hashPassword(next)))); // a fresh token for this device; every older one stops working
-  });
+    res.json(session(store.setPassword(u.id, await hashPassword(next)))); // a fresh token for this device; every older one stops working
+  }));
 
   app.get('/api/matches', (_req, res) => res.json({ matches: store.matches().map((m) => view(m.id)).map(({ scorecard, ...m }) => m) }));
-  const resultsOf = (id, limit = 20) => {
-    const cur = store.getState(id).innings, by = new Map(store.inningsTotals(id).map((t) => [t.innings, t]));
+  /* A finished innings never changes, so its figures are worked out once and kept. Only the innings being played is read again. */
+  const kept = new Map(), unkeep = () => kept.clear(); onContent.push(unkeep);
+  const figures = (id) => {
+    const cur = store.getState(id).innings; let f = kept.get(id);
+    if (!f) kept.set(id, (f = { upto: 0, totals: new Map(), bat: [], bowl: [] }));
+    if (cur - 1 > f.upto) {
+      const span = [id, f.upto + 1, cur - 1]; for (const t of store.inningsTotals(...span)) f.totals.set(t.innings, t);
+      f.bat = f.bat.concat(store.battingRows(...span)); f.bowl = f.bowl.concat(store.bowlingRows(...span)); f.upto = cur - 1;
+    }
+    return { cur, by: f.totals, bat: () => f.bat.concat(store.battingRows(id, cur, cur)), bowl: () => f.bowl.concat(store.bowlingRows(id, cur, cur)) };
+  };
+  const resultsOf = (id, limit = 20, only = null) => {
+    const { cur, by } = figures(id);
     const line = (t) => ({ name: t.team, runs: t.runs, wickets: t.wickets, overs: `${Math.floor(t.legalBalls / 6)}.${t.legalBalls % 6}` });
     const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
     const results = [];
-    for (let no = Math.floor((cur - 1) / 2); no >= 1 && results.length < limit; no--) {
+    for (let no = only === null ? Math.floor((cur - 1) / 2) : Math.min(only, Math.floor((cur - 1) / 2) + 1); no >= (only ?? 1) && results.length < limit; no--) {
       const a = by.get(no * 2 - 1), b = by.get(no * 2); if (!a || !b) continue;
       const result = b.runs > a.runs ? `${b.team} won by ${n(10 - b.wickets, 'wicket')}` : a.runs > b.runs ? `${a.team} won by ${n(a.runs - b.runs, 'run')}` : 'Match tied';
       results.push({ matchNo: no, competition: fixtureOf(no).competition, venue: fixtureOf(no).venue, toss: withText(store.getToss(id, no)), teams: [line(a), line(b)], result, range: [a.firstSeq, b.lastSeq] });
@@ -272,22 +308,22 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/matches/:id/events/:no', withMatch, withEvent, (req, res) => res.json(event(req.params.id, req.matchNo)));
   app.get('/api/matches/:id/events/:no/venue', withMatch, withEvent, (req, res) => { const f = fixtureOf(req.matchNo); res.json(venueRecords(f.venue, f.teams, oversLimit)); });
   /* AI match summary of a finished match: the script, and a voice clip of it */
-  const resultNo = (id, no) => resultsOf(id, 100000).find((r) => r.matchNo === no);
+  const resultNo = (id, no) => resultsOf(id, 1, no)[0];
   const recaps = createRecaps({ store, own: content.report, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, voice: o.voice === undefined ? makeVoice() : o.voice, factsFor: (id, no) => recapFacts(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2)) });
   const stories = createStories({ store, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, build: (id, no) => buildStory(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2), oversLimit) });
   const withRecap = (req, res, next) => {
-    req.lang = String(req.query.lang ?? req.body?.lang ?? 'en');
+    req.lang = str(req.query.lang ?? req.body?.lang ?? 'en');
     if (!Object.hasOwn(LANGS, req.lang)) return err(res, 400, 'invalid_language', `Choose one of: ${Object.keys(LANGS).join(', ')}`);
     if (req.matchNo >= curNo(req.params.id) || !resultNo(req.params.id, req.matchNo)) return err(res, 404, 'not_finished', 'The summary is ready when the match ends');
     next();
   };
-  const recapLimit = (req, res, next) => (window(recapHits, req.ip, 60, 10 * 60000) ? err(res, 429, 'rate_limited', 'Too many summaries. Try again in a few minutes') : next());
-  app.get('/api/matches/:id/events/:no/recap', withMatch, withEvent, withRecap, recapLimit, async (req, res) => { const s = await stories(req.params.id, req.matchNo), mine = content.report(req.matchNo, 'recap'); res.json(mine ? { ...s, text: mine, source: 'admin' } : s); });
-  app.get('/api/matches/:id/events/:no/summary', withMatch, withEvent, withRecap, recapLimit, async (req, res) => {
+  const recapLimit = (req, res, next) => (window(recapHits, req.from, 60, 10 * 60000) ? err(res, 429, 'rate_limited', 'Too many summaries. Try again in a few minutes') : next());
+  app.get('/api/matches/:id/events/:no/recap', withMatch, withEvent, withRecap, recapLimit, later(async (req, res) => { const s = await stories(req.params.id, req.matchNo), mine = content.report(req.matchNo, 'recap'); res.json(mine ? { ...s, text: mine, source: 'admin' } : s); }));
+  app.get('/api/matches/:id/events/:no/summary', withMatch, withEvent, withRecap, recapLimit, later(async (req, res) => {
     const r = await recaps.text(req.params.id, req.matchNo, req.lang);
     res.json({ lang: req.lang, code: LANGS[req.lang].code, ...r, voice: recaps.hasVoice });
-  });
-  app.get('/api/matches/:id/events/:no/summary/audio', withMatch, withEvent, withRecap, recapLimit, async (req, res) => {
+  }));
+  app.get('/api/matches/:id/events/:no/summary/audio', withMatch, withEvent, withRecap, recapLimit, later(async (req, res) => {
     let clip;
     try { clip = await recaps.audio(req.params.id, req.matchNo, req.lang); }
     catch (e) { console.warn(`[voice] ${e.message}`); return err(res, 503, 'no_voice', 'The voice is not available right now'); }
@@ -296,17 +332,17 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (ranges === -1) return res.status(416).set('content-range', `bytes */${clip.length}`).end();
     if (Array.isArray(ranges) && ranges.type === 'bytes' && ranges.length === 1) { const { start, end } = ranges[0]; return res.status(206).set('content-range', `bytes ${start}-${end}/${clip.length}`).end(clip.subarray(start, end + 1)); }
     res.end(clip);
-  });
+  }));
   app.post('/api/matches/:id/events/:no/summary/vote', withMatch, withEvent, withRecap, (req, res) => {
     if (typeof req.body?.up !== 'boolean') return err(res, 400, 'invalid_vote', 'Send up as true or false');
-    if (window(voteHits, req.ip, 20, 60 * 60000)) return err(res, 429, 'rate_limited', 'Too many votes');
+    if (window(voteHits, req.from, 20, 60 * 60000)) return err(res, 429, 'rate_limited', 'Too many votes');
     const key = `recapvote:${req.lang}:${req.body.up ? 'up' : 'down'}`; store.setMeta(key, Number(store.getMeta(key) ?? 0) + 1); // totals only, never who voted
     res.sendStatus(204);
   });
   const memos = [], forget = () => memos.forEach((f) => f()); // after an admin change nothing worked out earlier is served
   const memo = (ms, fn) => { let at = 0, v; memos.push(() => { at = 0; }); return () => { if (Date.now() - at > ms) { v = fn(); at = Date.now(); } return v; }; };
   const allResults = memo(2000, () => resultsOf('demo', 100000));
-  const rows = memo(2000, () => ({ bat: store.battingRows('demo'), bowl: store.bowlingRows('demo') }));
+  const rows = memo(2000, () => { const f = figures('demo'); return { bat: f.bat(), bowl: f.bowl() }; });
   const side = (t) => ({ name: t.name, short: t.short, slug: t.slug, logo: t.logo });
   const seriesResults = (s) => allResults().filter((m) => seriesOf(m.matchNo).slug === s.slug);
   const fullTable = (s, results) => { // every side is listed, including those yet to play
@@ -355,16 +391,16 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   const known = { player: (id) => TEAMS.some((t) => squadOf(t).some((p) => p.name === id)), team: (id) => TEAMS.some((t) => t.slug === id) };
   app.get('/api/popular', (_req, res) => res.json({ players: { trending: hot().players, searched: store.topSearches('player') }, teams: { trending: hot().teams, searched: store.topSearches('team') } }));
   app.post('/api/popular', (req, res) => {
-    const { kind, id } = req.body ?? {}; if (!Object.hasOwn(known, String(kind)) || typeof id !== 'string' || !known[kind](id)) return err(res, 400, 'unknown', 'Unknown player or team');
-    if (window(searchHits, req.ip, 60, 60000)) return err(res, 429, 'rate_limited', 'Too many searches. Try again soon');
-    const now = Date.now(), key = `${req.ip}|${kind}|${id}`;
+    const { kind, id } = req.body ?? {}; if (typeof kind !== 'string' || !Object.hasOwn(known, kind) || typeof id !== 'string' || !known[kind](id)) return err(res, 400, 'unknown', 'Unknown player or team');
+    if (window(searchHits, req.from, 60, 60000)) return err(res, 429, 'rate_limited', 'Too many searches. Try again soon');
+    const now = Date.now(), key = `${req.from}|${kind}|${id}`;
     if (seenSearch.size > 5000) for (const [k, t] of seenSearch) if (now - t > 3600000) seenSearch.delete(k);
     if (now - (seenSearch.get(key) ?? 0) > 3600000 && seenSearch.size < 50000) { seenSearch.set(key, now); store.addSearch(kind, id); }
     res.sendStatus(204);
   });
   app.get('/api/rankings', (_req, res) => { const top = (g) => Object.fromEntries(Object.entries(ranks()[g]).map(([k, list]) => [k, list.slice(0, 50)])); res.json({ men: top('men'), women: top('women'), edited: Object.keys(content.load().ranks).length > 0, simulated: true }); });
   app.get('/api/players', (req, res) => {
-    const names = [...new Set(String(req.query.names ?? '').split(',').filter(Boolean))], n = String(req.query.names ?? '').split(',').length;
+    const names = [...new Set(str(req.query.names).split(',').filter(Boolean))], n = str(req.query.names).split(',').length;
     if (n > 50) return err(res, 400, 'too_many', 'Ask for up to 50 players at a time');
     const r = rows(); res.json({ players: names.map((x) => playerProfile(x, r.bat, r.bowl)).filter(Boolean).map((p) => ({ ...p, ranks: ranksOf(p.name) })) });
   });
@@ -386,6 +422,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (!Number.isInteger(qty) || qty < 1 || qty > 6) return res.status(400).json({ error: 'invalid_quantity', message: 'Choose 1 to 6 tickets' });
     const ev = event(req.params.id, req.matchNo);
     if (ev.status === 'completed') return res.status(409).json({ error: 'match_finished', message: 'This match has finished' });
+    if (window(bookHits, req.user.id, 30, 3600000)) return res.status(429).json({ error: 'rate_limited', message: 'Too many bookings. Try again in an hour' });
     const ref = 'KB-' + [...randomBytes(8)].map((b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
     const t = store.bookTickets({ userId: req.user.id, id: req.params.id, matchNo: req.matchNo, stand: st.id, qty, price: st.price, seats: standSeats(ev.venue, st), ref });
     if (!t) return res.status(409).json({ error: 'not_enough_seats', message: 'Not enough seats left in that stand' });
@@ -395,8 +432,11 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/matches/:id', withMatch, (req, res) => res.json(view(req.params.id)));
   app.get('/api/matches/:id/balls', withMatch, (req, res) => {
     const since = Number(req.query.since ?? 0);
-    if (!Number.isInteger(since) || since < 0) return err(res, 400, 'invalid_since', 'since must be a non-negative integer');
-    const limit = req.query.limit ? Math.min(Number(req.query.limit) || 100000, 100000) : 100000;
+    if (!Number.isSafeInteger(since) || since < 0) return err(res, 400, 'invalid_since', 'since must be a non-negative integer');
+    const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 100000, 1), 100000);
+    // The whole history is many megabytes. Anyone may read it, but not again and again.
+    const wait = Math.min(limit, store.lastSeq(req.params.id) - since) > 5000 ? window(bigReads, req.from, 10, 60000) : 0;
+    if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', `Too many full downloads. Try again in ${wait}s, or ask for fewer balls`);
     res.json({ balls: store.ballsSince(req.params.id, since, limit), lastSeq: store.lastSeq(req.params.id) });
   });
 
@@ -413,25 +453,26 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/matches/:id/leaderboard', withMatch, (req, res) => { const leaderboard = store.leaderboard(req.params.id); res.json({ leaderboard, entries: leaderboard }); });
 
   app.get('/api/matches/:id/chat', withMatch, (req, res) => res.json({ messages: store.recentChat(req.params.id) }));
-  app.post('/api/matches/:id/chat', withMatch, auth.required, async (req, res) => {
-    const text = String(req.body?.text ?? '').trim();
+  app.post('/api/matches/:id/chat', withMatch, auth.required, later(async (req, res) => {
+    const text = str(req.body?.text).trim();
     if (!text || text.length > 280) return err(res, 400, 'invalid_text', 'Message must be 1–280 characters');
     const wait = window(chatHits, req.user.id, 5, 10000);
     if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', `Slow down — try again in ${wait}s`);
     const verdict = await ai.moderate(text);
     if (verdict.blocked) return err(res, 422, 'blocked', 'Message blocked by moderation');
+    if (!store.userById(req.user.id)) return err(res, 401, 'unauthorized', 'Sign in required'); // removed while the message was being checked
     const message = store.addChat(req.params.id, req.user, text);
     hub.publish(req.params.id, message);
     res.status(201).json({ message });
-  });
+  }));
 
-  app.post('/api/matches/:id/ask', withMatch, auth.optional, async (req, res) => {
-    const question = String(req.body?.question ?? '').trim();
+  app.post('/api/matches/:id/ask', withMatch, auth.optional, later(async (req, res) => {
+    const question = str(req.body?.question).trim();
     if (!question || question.length > 300) return err(res, 400, 'invalid_question', 'Ask a question of 1–300 characters');
-    if (window(askHits, req.user?.id ?? req.ip, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many questions');
+    if (window(askHits, req.user?.id ?? req.from, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many questions');
     const r = await ai.ask(req.params.id, question);
     res.json({ answer: r.answer, grounded: r.grounded, source: r.source });
-  });
+  }));
 
   app.get('/api/matches/:id/summary', withMatch, (req, res) => {
     const innings = Number(req.query.innings ?? store.getState(req.params.id).innings - 1);
@@ -448,17 +489,16 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   const ADMIN_TRIES = 5, ADMIN_HOURS = 4;
   const today = () => new Date().toISOString().slice(0, 10), wrongToday = () => { const [d, n] = (store.getMeta('admin_wrong') ?? '').split(':'); return d === today() ? Number(n) : 0; };
   const adminCookie = (req, value, age) => `kb_admin=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
-  app.post('/api/admin/login', (req, res) => {
+  app.post('/api/admin/login', later(async (req, res) => {
     // counted per address, not per email, so a stranger guessing cannot lock the real admin out
-    const now = Date.now(), fails = (adminFails.get(req.ip) ?? []).filter((t) => now - t < LOCK_MS);
+    const now = Date.now(), fails = (adminFails.get(req.from) ?? []).filter((t) => now - t < LOCK_MS);
     if (fails.length >= ADMIN_TRIES) { const wait = Math.ceil((fails[0] + LOCK_MS - now) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'locked', `Too many wrong tries. Try again in ${Math.ceil(wait / 60)} min`); }
     const { email, password } = credentials(req.body), u = store.userByEmail(email), admin = u?.role === 'admin' ? u : null;
-    const ok = password.length <= 128 && verifyPassword(password, admin ? admin.pass_hash : DUMMY_HASH);
-    if (!admin || !ok) { adminFails.set(req.ip, [...fails, now]); store.setMeta('admin_wrong', `${today()}:${wrongToday() + 1}`); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
-    adminFails.delete(req.ip);
+    const ok = await guess(adminFails, req.from, fails, async () => password.length <= 128 && (await verifyPassword(password, admin ? admin.pass_hash : DUMMY_HASH)) && !!admin);
+    if (!ok) { store.setMeta('admin_wrong', `${today()}:${wrongToday() + 1}`); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
     const token = signToken({ panel: true, sub: admin.id, v: admin.tokenV, g: Number(store.getMeta('admin_gen') ?? 0) }, secret, ADMIN_HOURS * 3600);
     res.set('set-cookie', adminCookie(req, token, ADMIN_HOURS * 3600)).json({ ok: true });
-  });
+  }));
   app.use('/api/admin', auth.panel); // everything below needs the panel session
   app.post('/api/admin/logout', (req, res) => { store.setMeta('admin_gen', Number(store.getMeta('admin_gen') ?? 0) + 1); res.set('set-cookie', adminCookie(req, '', 0)).sendStatus(204); });
   const AHEAD = 20, brief = (no) => { const f = fixtureOf(no); return { matchNo: no, competition: f.competition, venue: `${f.venue.name}, ${f.venue.city}`, teams: f.teams.map(({ name, short, logo }) => ({ name, short, logo })), added: !!f.added, booked: store.bookedFor('demo', no) }; };
@@ -488,7 +528,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const id = Number(req.params.chatId); if (!store.deleteChat('demo', id)) return err(res, 404, 'not_found', 'That message is already gone');
     store.touch(); hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id }); res.json({ removed: id });
   });
-  app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: String(req.query.q ?? '').slice(0, 50), before: Number(req.query.before) || null }) })); // names only: never an email or a phone number
+  app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }) })); // names only: never an email or a phone number
   app.delete('/api/admin/members/:userId', (req, res) => {
     const id = Number(req.params.userId), u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone');
     const chat = store.deleteUser(id); if (!chat) return err(res, 409, 'admin', 'The admin account cannot be removed');
@@ -496,7 +536,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     hub.publish('demo', { type: 'leaderboard', matchId: 'demo', entries: store.leaderboard('demo', 10) }); res.json({ removed: id });
   });
   /* the rest of what the admin can change. `edit` turns a refused value into a plain answer */
-  const edit = (fn) => async (req, res) => { try { await fn(req, res, req.body ?? {}); } catch (e) { if (!e.status) throw e; err(res, e.status, e.code, e.message); } };
+  const edit = (fn) => async (req, res, next) => { try { await fn(req, res, req.body ?? {}); } catch (e) { if (!e.status) return next(e); err(res, e.status, e.code, e.message); } };
   const none = (what) => { throw Object.assign(new Error(what), { status: 404, code: 'not_found' }); };
   const resync = () => { if (o.calendar) season = seasons(); };
   app.get('/api/admin/series', (_req, res) => res.json({ series: content.seriesList(clock()) }));
@@ -541,22 +581,22 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/push/key', (_req, res) => res.json({ key: push.publicKey }));
   app.get('/api/push/latest', (_req, res) => res.set('cache-control', 'no-store').json({ alert: push.latest() }));
   app.post('/api/push/subscribe', (req, res) => {
-    if (window(pushHits, req.ip, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many requests');
+    if (window(pushHits, req.from, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many requests');
     const { endpoint, wk, start } = req.body ?? {};
     if (typeof endpoint !== 'string' || !allowedEndpoint(endpoint)) return err(res, 400, 'invalid_endpoint', 'Not a browser push address');
     return push.subscribe(endpoint, { wk, start }) ? res.status(201).json({ subscribed: true }) : err(res, 503, 'full', 'Alerts are full right now');
   });
-  app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(String(req.body?.endpoint ?? '')); res.sendStatus(204); });
+  app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(str(req.body?.endpoint)); res.sendStatus(204); });
 
   app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));
   app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); } }));
-  app.use((e, _req, res, _next) => (e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : e.type === 'entity.too.large' ? err(res, 413, 'too_large', 'Request body is too large') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
+  app.use((e, _req, res, next) => (res.headersSent ? next(e) : e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : e.type === 'entity.too.large' ? err(res, 413, 'too_large', 'Request body is too large') : e.status >= 400 && e.status < 500 ? err(res, e.status, 'bad_request', 'The request could not be read') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
 
   await hub.initRedis();
   return {
     app, server, store, hub, sim, ai,
-    listen: (port, host = '0.0.0.0') => new Promise((r) => server.listen(port, host, r)),
+    listen: (port, host = '0.0.0.0') => new Promise((r, no) => { server.once('error', no); server.listen(port, host, () => { server.off('error', no); r(); }); }),
     start: () => { if (o.autosim !== false) sim.start(); },
-    close: async () => { clearInterval(sweep); clearInterval(seasonTimer); sim.stop(); await hub.close(); await new Promise((r) => server.close(r)); store.close(); },
+    close: async () => { clearInterval(sweep); clearInterval(seasonTimer); sim.stop(); await hub.close(); onContent.splice(onContent.indexOf(unkeep), 1); const cut = setTimeout(() => server.closeAllConnections(), 2000); await new Promise((r) => server.close(r)); clearTimeout(cut); store.close(); },
   };
 }

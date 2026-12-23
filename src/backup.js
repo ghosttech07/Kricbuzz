@@ -22,10 +22,11 @@ function trim(file, keepBalls, photos) {
   } finally { db.close(); }
 }
 
-export function createBackup({ client, key, now = Date.now, idleMs = 60 * 60_000, gapMs = 3 * 60_000, keepBalls = 20_000, max = MAX, log = console.warn }) {
+export function createBackup({ client, key, now = Date.now, idleMs = 60 * 60_000, gapMs = 3 * 60_000, keepBalls = 20_000, max = MAX, waitMs = 15_000, log = console.warn }) {
   const secret = Buffer.from(hkdfSync('sha256', key, 'krikbuzz', 'snapshot', 32));
   let ready = false, savedAt = -Infinity, savedMark = null, busy = null;
 
+  const within = (p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(no, waitMs, new Error('no answer')); })]).finally(() => clearTimeout(t)); };
   const seal = (buf) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', secret, iv), body = Buffer.concat([c.update(gzipSync(buf)), c.final()]); return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64'); };
   const open = (text) => { const b = Buffer.from(text, 'base64'), d = createDecipheriv('aes-256-gcm', secret, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return gunzipSync(Buffer.concat([d.update(b.subarray(28)), d.final()])); };
 
@@ -36,7 +37,7 @@ export function createBackup({ client, key, now = Date.now, idleMs = 60 * 60_000
       let text = '';
       for (const [keep, photos] of [[keepBalls, true], [keepBalls, false]]) { trim(file, keep, photos); text = seal(readFileSync(file)); if (text.length <= max) break; }
       if (text.length > max) { log(`[backup] the database is too big to copy (${Math.round(text.length / 1048576)} MB); keeping the last copy`); return false; }
-      await client.set(NAME, text);
+      await within(client.set(NAME, text));
       savedAt = now(); savedMark = mark; return true;
     } catch (e) { log(`[backup] could not save: ${e.message}`); return false; } finally { rmSync(file, { force: true }); }
   };
@@ -46,7 +47,7 @@ export function createBackup({ client, key, now = Date.now, idleMs = 60 * 60_000
     async restore(path) {
       if (existsSync(path)) { ready = true; return 'local'; }
       try {
-        const text = await client.get(NAME);
+        const text = await within(client.get(NAME));
         if (text) { writeFileSync(`${path}.part`, open(text)); renameSync(`${path}.part`, path); }
         ready = true; return text ? 'restored' : 'empty';
       } catch (e) { log(`[backup] could not read the saved copy (${e.message}); starting fresh and leaving it untouched`); return 'unavailable'; }

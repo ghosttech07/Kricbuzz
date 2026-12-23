@@ -1,9 +1,11 @@
-import { scryptSync, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
+import { scrypt as scryptCb, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
+import { promisify } from 'node:util';
 
-export const hashPassword = (pw) => { const salt = randomBytes(16); return `${salt.toString('hex')}:${scryptSync(pw, salt, 64).toString('hex')}`; };
-export function verifyPassword(pw, stored) {
+const scrypt = promisify(scryptCb); // worked out off the main thread: many sign-ins at once must not hold up the live score
+export const hashPassword = async (pw) => { const salt = randomBytes(16); return `${salt.toString('hex')}:${(await scrypt(pw, salt, 64)).toString('hex')}`; };
+export async function verifyPassword(pw, stored) {
   const [salt, hash] = String(stored).split(':'); if (!salt || !hash) return false;
-  const a = scryptSync(pw, Buffer.from(salt, 'hex'), 64), b = Buffer.from(hash, 'hex');
+  const a = await scrypt(pw, Buffer.from(salt, 'hex'), 64), b = Buffer.from(hash, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
