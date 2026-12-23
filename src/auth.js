@@ -24,10 +24,16 @@ export function authMiddleware(store, secret) {
   const load = (req) => {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? ''); if (!m) return null;
     const p = verifyToken(m[1], secret), u = p && store.userById(p.sub);
-    return u && (p.v ?? 0) === u.tokenV ? u : null; // changing the password raises tokenV, which ends older sessions
+    return u && !p.panel && (p.v ?? 0) === u.tokenV ? u : null; // changing the password raises tokenV, which ends older sessions
+  };
+  /* The admin panel has a session of its own: a cookie scripts cannot read, only sent to /api/admin. No other token opens the panel, and this one opens nothing else. */
+  const panel = (req) => {
+    const c = /(?:^|;\s*)kb_admin=([^;]+)/.exec(req.headers.cookie ?? ''), p = c && verifyToken(c[1], secret), u = p?.panel && store.userById(p.sub);
+    return u && u.role === 'admin' && p.v === u.tokenV && p.g === Number(store.getMeta('admin_gen') ?? 0) && req.headers['x-admin-panel'] === '1' ? u : null; // other sites cannot send that header
   };
   const fail = (res, status, code, message) => res.status(status).json({ error: { code, message } });
   return {
+    panel: (req, res, next) => { req.user = panel(req); return req.user ? next() : fail(res, 401, 'unauthorized', 'Admin sign-in required'); },
     optional: (req, _res, next) => { req.user = load(req); next(); },
     required: (req, res, next) => { req.user = load(req); return req.user ? next() : fail(res, 401, 'unauthorized', 'Sign in required'); },
     admin: (req, res, next) => { req.user = load(req); if (!req.user) return fail(res, 401, 'unauthorized', 'Sign in required'); return req.user.role === 'admin' ? next() : fail(res, 403, 'forbidden', 'Admin only'); },

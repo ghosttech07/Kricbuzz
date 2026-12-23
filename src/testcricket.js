@@ -1,6 +1,6 @@
 // Test cricket: four innings over five days. Each Test is worked out from its name, so everyone sees the same match and nothing is stored.
 // How much of it has been played depends only on the time: 90 overs a day, bowled between 04:00 and 16:00 UTC.
-import { TEAMS, TEST_SERIES, testCalendar, venuesIn, mulberry32, seedText, caughtBy } from './game.js';
+import { onContent, TEAMS, TEST_SERIES, testCalendar, venuesIn, mulberry32, seedText, caughtBy } from './game.js';
 import { tourScore } from './stats.js';
 
 const DAY = 86400000, HOUR = 3600000, PER_DAY = 540, FULL = PER_DAY * 5, FIRST_YEAR = 2020;
@@ -16,7 +16,7 @@ function parse(id) {
   return s && year >= FIRST_YEAR && year <= new Date().getUTCFullYear() + 2 && n >= 1 && n <= s.starts.length ? { s, year, n } : null;
 }
 
-const GAMES = new Map();
+const GAMES = new Map(); onContent.push(() => GAMES.clear());
 function game(id) {
   if (GAMES.has(id)) return GAMES.get(id);
   const { s } = parse(id), rng = mulberry32(seedText(id)), home = team(s.home), away = team(s.away);

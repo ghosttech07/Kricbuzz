@@ -7,7 +7,9 @@
 <title>Krikbuzz: live cricket scores, commentary and Ask AI</title>
 <meta name="description" content="Follow live matches ball by ball, read results, predict the next over, chat with fans and ask the match.">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="preload" href="/logo.webp" as="image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
@@ -58,12 +60,12 @@
 </svg>
 
 <div id="boot" class="boot" role="img" aria-label="Krikbuzz">
-  <div><div class="boot-name">Krik<b>buzz</b></div><div class="boot-bar" aria-hidden="true"></div></div>
+  <div><img class="boot-logo" src="/logo.webp" alt="" width="250" height="320"><div class="boot-bar" aria-hidden="true"></div></div>
 </div>
 
 <section id="welcome" class="welcome out" aria-labelledby="wTitle">
   <div class="welcome-in">
-    <p class="w-brand">Krik<b>buzz</b></p>
+    <img class="w-logo" src="/logo.webp" alt="Krikbuzz" width="250" height="320">
     <h1 id="wTitle">Live cricket, with an AI that knows the match</h1>
     <p class="w-sub">Follow every ball, ask the match anything and predict the next over.</p>
     <div class="w-foot">
@@ -78,7 +80,7 @@
 <header class="appbar">
   <div class="wrap bar">
     <div class="bar-left"><button id="back" class="bar-btn" type="button" aria-label="Back" hidden><svg class="ic"><use href="#i-back"/></svg></button></div>
-    <a class="brand-c" href="#/" aria-label="Krikbuzz, home">Krik<b>buzz</b></a>
+    <a class="brand-c" href="#/" aria-label="Krikbuzz, home"><img src="/logo-word.webp" alt="" width="169" height="34"></a>
     <p id="barTitle" class="bar-title" hidden></p>
     <div class="bar-actions">
       <button id="share" class="bar-btn" type="button" aria-label="Share" title="Share" hidden><svg class="ic"><use href="#i-share"/></svg></button>

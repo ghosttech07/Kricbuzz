@@ -1,9 +1,9 @@
 // Ground records. Every ground and team is fictional, so the "past matches" are a simulated history,
 // played by the same engine as the live match and seeded by the ground's name: stable across restarts.
-import { TEAMS, deliver, newInnings, mulberry32, statsOf } from './game.js';
+import { onContent, TEAMS, deliver, newInnings, mulberry32, statsOf } from './game.js';
 
 const hash = (str) => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
-const CACHE = new Map();
+const CACHE = new Map(); onContent.push(() => CACHE.clear());
 const SEASONS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
 
 function playInnings(bat, bowl, rng, oversLimit, target) {

@@ -25,6 +25,7 @@ await check('GET leaderboard', async () => { const r = await call(`${M}/leaderbo
 await check('POST ask', async () => { const r = await call(`${M}/ask`, { method: 'POST', body: { question: 'What is the score?' } }); return [typeof r.body?.answer === 'string' && r.body.answer.length > 0, r.body?.answer]; });
 await check('Signed-out visitors cannot predict or chat', async () => { const a = await call(`${M}/predictions`, { method: 'POST', body: {} }), b = await call(`${M}/chat`, { method: 'POST', body: { text: 'hi' } }); return [a.status === 401 && b.status === 401, `refused with ${a.status} and ${b.status}`]; });
 await check('simulate refuses signed-out visitors', async () => { const r = await call(`${M}/simulate`, { method: 'POST', body: { balls: 1 } }); return [r.status === 401, `refused with ${r.status}`]; });
+await check('The admin panel refuses visitors', async () => { const a = await call('/api/admin/overview'), b = await call('/api/admin/login', { method: 'POST', body: { email: 'nobody@example.com', password: 'not-the-password' } }); return [a.status === 401 && [401, 429].includes(b.status), `refused with ${a.status} and ${b.status}`]; });
 if (!write) for (const n of ['signup and login', 'POST predictions', 'POST chat', 'simulate refuses fans']) skip(n, 'needs an account; add --signup to make a test one');
 else {
   const who = { email: `check-${Date.now()}@example.com`, password: `Check-${Math.random().toString(36).slice(2)}9`, name: 'Contract check' };

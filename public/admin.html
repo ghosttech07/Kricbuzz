@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#d3122e">
+<title>Krikbuzz admin</title>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+<main id="door" hidden>
+  <form id="login" class="card door" novalidate>
+    <img src="/logo.webp" alt="Krikbuzz" width="149" height="190">
+    <h1>Admin sign in</h1>
+    <label for="email">Admin email</label>
+    <input id="email" type="email" autocomplete="username" maxlength="254" required>
+    <label for="pass">Admin password</label>
+    <div class="pass"><input id="pass" type="password" autocomplete="current-password" maxlength="128" required><button id="eye" type="button" aria-pressed="false">Show</button></div>
+    <p id="why" class="bad" role="alert" hidden></p>
+    <button class="btn main" type="submit">Sign in</button>
+  </form>
+</main>
+<div id="panel" hidden>
+  <header class="bar"><button id="menu" type="button" aria-expanded="false" aria-controls="nav">Menu</button><h1><img src="/logo-word.webp" alt="Krikbuzz" width="169" height="34"><span>Admin</span></h1><a href="/" target="_blank" rel="noopener">Open the app</a><button id="out" type="button">Sign out</button></header>
+  <div class="shell">
+    <nav id="nav" aria-label="Admin sections"></nav>
+    <main id="body" tabindex="-1"></main>
+  </div>
+</div>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/admin.js"></script>
+</body>
+</html>

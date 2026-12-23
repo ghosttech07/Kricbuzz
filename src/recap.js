@@ -66,12 +66,13 @@ function plainScript(raw) {
 }
 
 const MB = 1048576;
-export function createRecaps({ store, factsFor, llm = null, voice = null, perDay = Number(process.env.VOICE_PER_DAY || 150), now = Date.now }) {
+export function createRecaps({ store, factsFor, own = () => null, llm = null, voice = null, perDay = Number(process.env.VOICE_PER_DAY || 150), now = Date.now }) {
   const busy = new Map(), plain = new Map(), clips = new Map();
   let bytes = 0, day = 0, made = 0;
   /** Two people asking for the same thing at once share one paid call. */
   const once = (key, fn) => { if (!busy.has(key)) busy.set(key, fn().finally(() => busy.delete(key))); return busy.get(key); };
   const text = (id, no, lang) => once(`t:${id}:${no}:${lang}`, async () => {
+    const mine = own(no, lang); if (mine) return { text: mine, source: 'admin' };
     const key = `recap:${id}:${no}:${lang}`, saved = store.getMeta(key);
     if (saved) return { text: saved, source: 'ai' };
     const kept = plain.get(key);
@@ -106,5 +107,5 @@ export function createRecaps({ store, factsFor, llm = null, voice = null, perDay
       return c;
     });
   };
-  return { text, audio, hasVoice: !!voice };
+  return { text, audio, hasVoice: !!voice, forget: (id, no, lang) => { store.cutMeta(`recap:${id}:${no}:${lang}`); plain.delete(`recap:${id}:${no}:${lang}`); } };
 }

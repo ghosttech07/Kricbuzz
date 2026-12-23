@@ -107,7 +107,7 @@ export const TEAMS = DEFS.map(([name, short, slug, region, emblem, c1, c2]) => {
 });
 const team = (slug) => TEAMS.find((t) => t.slug === slug);
 /** Fictional grounds, like the squads: nothing here is a real venue, so nothing implies real seats. */
-const VENUES = [
+export const VENUES = [
   ['Marine Drive Stadium', 'Mumbai', 'India', 52000, 'Balanced, true bounce'], ['Gateway Oval', 'Mumbai', 'India', 33000, 'Slow and low, helps spin'],
   ['Ravi Riverside Ground', 'Lahore', 'Pakistan', 27000, 'Dry, helps spin'], ['Harbourview Cricket Ground', 'Sydney', 'Australia', 48000, 'Even, pace and bounce'],
   ['Deccan Academy Ground', 'Hyderabad', 'India', 14000, 'Flat, good for batting'], ['Thames Meadow Park', 'London', 'England', 25000, 'Green, helps seam'],
@@ -147,7 +147,7 @@ const BLOCKS = [
 ];
 /* A series is a league or tournament (with a points table), or a two-team international tour (with a series score and no table). */
 const LEAGUES = new Set(['IPL', 'PSL', 'Big Bash', 'U19 World Cup', 'Domestic T20', "Women's T20 World Cup"]);
-const slugOf = (s) => s.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+export const slugOf = (s) => s.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 const blockKey = (list) => (LEAGUES.has(list[0].competition) ? list[0].competition : `${team(list[0].pair[0]).name} v ${team(list[0].pair[1]).name}`);
 const [IN, AU, EN, SA, PK, NZ] = [['India', 'india'], ['Australia', 'australia'], ['England', 'england'], ['South Africa', 'south-africa'], ['Pakistan', 'pakistan'], ['New Zealand', 'new-zealand']];
 const visit = ([host, a], [, b]) => tour(host, a, b, 3), visitW = ([host, a], [, b]) => tour(host, `${a}-women`, `${b}-women`, 3);
@@ -179,38 +179,81 @@ export const SERIES = ALL_BLOCKS.map((list) => {
   const key = blockKey(list), hasTable = LEAGUES.has(key), teams = [...new Set(list.flatMap((m) => m.pair))].map(team);
   return { slug: slugOf(key), name: hasTable ? key : `${key} T20Is`, hasTable, length: list.length, women: teams[0].women, teams };
 });
-const ORDERS = new Map();
+const ORDERS = new Map(), CUSTOM = [], OFF = new Set();
 /** null: the first running order. 'all': every series once, used as history on a new install. A list of slugs: only those series, taking equal turns. */
 export function seasonFixtures(slugs) {
   if (!slugs) return FIXTURES;
   const key = String(slugs);
   if (!ORDERS.has(key)) {
-    const lists = slugs === 'all' ? ALL_BLOCKS : ALL_BLOCKS.filter((l) => slugs.includes(slugOf(blockKey(l)))), longest = Math.max(...lists.map((l) => l.length));
+    const lists = slugs === 'all' ? ALL_BLOCKS : [...ALL_BLOCKS, ...CUSTOM.map((x) => x.list)].filter((l) => slugs.includes(slugOf(blockKey(l)))), longest = Math.max(...lists.map((l) => l.length));
+    if (!lists.length) return FIXTURES; // a series this copy has not heard of yet
     ORDERS.set(key, runningOrder(slugs === 'all' ? lists : lists.map((l) => Array.from({ length: longest }, (_, i) => l[i % l.length]))));
   }
   return ORDERS.get(key);
 }
-/* Which running order each match number belongs to: [{ from, slugs }], oldest first. The server keeps it and sends it to the browser. */
+/* What was decided about the schedule, oldest first. The server keeps it and sends it to the browser:
+   { from, slugs } a season starts; { add, home, away, venue, series } the admin put a match in at that number; { cut } the admin took one out.
+   Each entry uses the numbers as they were when it was made, so a match is found by undoing them from the newest back. */
 let SEASONS = [{ from: 1, slugs: null }];
 export const registerSeasons = (list) => { SEASONS = list?.length ? list : [{ from: 1, slugs: null }]; };
 /** The schedule never ends: each running order loops until the next season starts. matchNo is 1-based; match n is innings 2n-1 and 2n. */
 export function fixtureOf(matchNo) {
-  const s = SEASONS.findLast((x) => x.from <= matchNo) ?? SEASONS[0], order = seasonFixtures(s.slugs), i = (matchNo - s.from) % order.length;
-  return order[i < 0 ? i + order.length : i];
+  let n = matchNo;
+  for (let k = SEASONS.length - 1; k >= 0; k--) {
+    const x = SEASONS[k];
+    if (x.add) { if (n === x.add) return addedFixture(x); if (n > x.add) n--; } else if (x.cut) { if (n >= x.cut) n++; } else if (n >= x.from) return inOrder(x, n);
+  }
+  return inOrder(SEASONS[0], n);
+}
+const inOrder = (s, n) => { const order = seasonFixtures(s.slugs), i = (n - s.from) % order.length; return order[i < 0 ? i + order.length : i]; };
+const ADDED = new Map();
+function addedFixture({ home, away, venue, series }) {
+  const key = `${home}|${away}|${venue}|${series ?? ''}`;
+  if (!ADDED.has(key)) { const s = (series && seriesBySlug(series)) || seriesFor(home, away) || seriesBySlug(`one-off-${home}-v-${away}`) || SERIES[0]; ADDED.set(key, { competition: s.hasTable || s.custom ? s.name : 'International T20', series: s.slug, teams: [team(home), team(away)], venue: VENUES.find((v) => v.name === venue), added: true }); }
+  return ADDED.get(key);
 }
 const DAY = 86400000, dayOf = (year, md) => Date.UTC(year, Number(md.slice(0, 2)) - 1, Number(md.slice(3)));
 /** Every series that starts in this year, in date order. start and end are UTC times; end is the last moment of the last day. */
-export const calendar = (year) => YEAR.map(({ from, to, slug }) => ({ slug, start: dayOf(year, from), end: dayOf(to < from ? year + 1 : year, to) + DAY - 1 })).sort((a, b) => a.start - b.start || a.end - b.end);
+export const calendar = (year, all = false) => [...YEAR.map(({ from, to, slug }) => ({ slug, start: dayOf(year, from), end: dayOf(to < from ? year + 1 : year, to) + DAY - 1 })),
+  ...CUSTOM.filter((x) => new Date(x.start).getUTCFullYear() === year).map(({ slug, start, end }) => ({ slug, start, end, early: 14 * 3600000 }))].filter((x) => all || !OFF.has(x.slug)).sort((a, b) => a.start - b.start || a.end - b.end);
 /** The series being played at a moment, including one that started last year. */
-export const seriesOn = (ts) => { const y = new Date(ts).getUTCFullYear(); return [...calendar(y - 1), ...calendar(y)].filter((x) => x.start <= ts && ts <= x.end); };
+export const seriesOn = (ts) => { const y = new Date(ts).getUTCFullYear(); return [...calendar(y - 1), ...calendar(y)].filter((x) => x.start - (x.early ?? 0) <= ts && ts <= x.end); }; // days are in UTC, and an added series starts when its first day starts anywhere
 const BY_SLUG = new Map(SERIES.map((s) => [s.slug, s]));
-export const seriesOf = (matchNo) => BY_SLUG.get(fixtureOf(matchNo).series);
+export const COUNTRIES = new Set(SERIES.filter((s) => !s.hasTable).flatMap((s) => s.teams));
+/** The series two sides would meet in: their league, or a single match between two countries. null when they never play each other. */
+export function seriesFor(home, away) {
+  const a = team(home), b = team(away); if (!a || !b || a === b) return null;
+  if (COUNTRIES.has(a) && COUNTRIES.has(b)) return a.women === b.women ? seriesBySlug(`one-off-${a.slug}-v-${b.slug}`) : null;
+  return SERIES.find((s) => s.hasTable && s.teams.includes(a) && s.teams.includes(b)) ?? null;
+}
+export function seriesBySlug(slug) {
+  if (BY_SLUG.has(slug)) return BY_SLUG.get(slug);
+  const m = /^one-off-([a-z-]+)-v-([a-z-]+)$/.exec(slug), a = m && team(m[1]), b = m && team(m[2]);
+  if (!a || !b || a === b || a.women !== b.women || !COUNTRIES.has(a) || !COUNTRIES.has(b)) return null;
+  const s = { slug, name: `${a.name} v ${b.name}`, hasTable: false, length: 1, women: a.women, teams: [a, b] }; BY_SLUG.set(slug, s); return s;
+}
+/* What the admin changed: series added or taken off, and player lists. The server keeps it and sends it to the browser with the schedule. */
+const BUILT_IN = SERIES.length, OWN_PLAYERS = new Map(TEAMS.map((t) => [t.slug, [...t.players]]));
+/** Things worked out from the teams and kept in memory add a function here that forgets them. */
+export const onContent = [];
+export function registerContent(c) {
+  for (const t of TEAMS) t.players.splice(0, 11, ...(c?.squads?.[t.slug] ?? OWN_PLAYERS.get(t.slug)));
+  for (const x of CUSTOM) { BY_SLUG.delete(x.slug); LEAGUES.delete(x.name); }
+  CUSTOM.length = 0; SERIES.length = BUILT_IN; OFF.clear(); for (const s of c?.off ?? []) OFF.add(s);
+  for (const { slug, name, host, teams, start, end } of c?.series ?? []) {
+    const list = teams.length > 2 ? league(name, host, Math.min(teams.length - 1, 5), teams).filter((m) => m.pair[0] !== m.pair[1]) : tour(host, ...teams, 3).map((m) => ({ ...m, competition: name })), sides = teams.map(team);
+    const s = { slug, name, hasTable: teams.length > 2, custom: true, length: list.length, women: sides[0].women, teams: sides };
+    LEAGUES.add(name); CUSTOM.push({ slug, name, list, start, end }); SERIES.push(s); BY_SLUG.set(slug, s);
+  }
+  ORDERS.clear(); ADDED.clear(); for (const forget of onContent) forget();
+}
+export const seriesOf = (matchNo) => seriesBySlug(fixtureOf(matchNo).series);
 /** For the top of the Matches page: the live match's series, then the others being played, then any starting within two weeks. */
 export function currentSeries(now, liveSlug) {
   const y = new Date(now).getUTCFullYear(), on = seriesOn(now), soon = [...calendar(y), ...calendar(y + 1)].filter((x) => x.start > now && x.start - now <= 14 * DAY);
   const list = [...on.map((x) => ({ ...x, on: true })), ...soon.map((x) => ({ ...x, on: false }))];
   if (liveSlug && !on.some((x) => x.slug === liveSlug)) list.unshift({ slug: liveSlug, on: true });
-  return list.sort((a, b) => (b.slug === liveSlug) - (a.slug === liveSlug)).filter((x, i, all) => all.findIndex((o) => o.slug === x.slug) === i).map((x) => ({ ...BY_SLUG.get(x.slug), ...x }));
+  return list.sort((a, b) => (b.slug === liveSlug) - (a.slug === liveSlug)).filter((x, i, all) => all.findIndex((o) => o.slug === x.slug) === i).map((x) => ({ ...seriesBySlug(x.slug), ...x }));
 }
 /** Where a team is: in the live match, in a match coming up, or waiting for its next series. */
 export function teamNow(slug, liveNo, now) {

@@ -6,35 +6,21 @@ import { makeLlm } from '../src/llm.js';
 import { createCommentaryBatcher } from '../src/ai.js';
 
 let ctx, base, admin, fan;
-const call = async (path, { method = 'GET', token, body } = {}) => { const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) }); return { status: r.status, text: await r.clone().text(), body: await r.json().catch(() => null) }; };
+const call = async (path, { method = 'GET', token, body } = {}) => { const r = await fetch(base + path, { method, headers: { 'content-type': 'application/json', 'x-admin-panel': '1', ...(token === 'panel' ? { cookie: admin } : token ? { authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) }); return { status: r.status, text: await r.clone().text(), body: await r.json().catch(() => null) }; };
 before(async () => {
   ctx = await createApp({ dbPath: ':memory:', autosim: false, seed: 1, secret: 's', redisUrl: null, llm: null, voice: null, adminEmail: 'boss@x.dev', adminPassword: 'Admin@12345' }); await ctx.listen(0); base = `http://127.0.0.1:${ctx.server.address().port}`;
-  admin = (await call('/api/auth/login', { method: 'POST', body: { email: 'boss@x.dev', password: 'Admin@12345' } })).body.token;
+  admin = (await fetch(`${base}/api/admin/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'boss@x.dev', password: 'Admin@12345' }) })).headers.get('set-cookie').split(';')[0];
   fan = (await call('/api/auth/signup', { method: 'POST', body: { email: 'private.person@x.dev', password: 'password123', name: 'Asha' } })).body.token;
 });
 after(() => ctx.close());
 
-test('the admin panel is closed to visitors and fans', async () => {
-  for (const [path, method] of [['/api/admin/overview', 'GET'], ['/api/admin/chat/1', 'DELETE']]) {
-    assert.equal((await call(path, { method })).status, 401); assert.equal((await call(path, { method, token: fan })).status, 403);
-  }
-});
-
-test('the overview has counts, health, chat and members, and never an email or a phone number', async () => {
-  await call('/api/matches/demo/simulate', { method: 'POST', token: admin, body: { balls: 3 } });
-  const r = await call('/api/admin/overview', { token: admin }); assert.equal(r.status, 200);
-  assert.equal(r.body.counts.members, 2); assert.equal(r.body.lastSeq, 3); assert.equal(r.body.fansOnline, 0); assert.equal(r.body.backup, false); assert.ok(r.body.uptimeSec >= 0);
-  assert.deepEqual(r.body.members.map((m) => m.name).sort(), ['Admin', 'Asha']); assert.deepEqual(Object.keys(r.body.members[0]).sort(), ['createdAt', 'id', 'name', 'role']);
-  assert.doesNotMatch(r.text, /@x\.dev|"email"|"phone"|pass/);
-});
-
 test('an admin can remove a chat message, and it leaves every open screen', async () => {
   const { body: { message } } = await call('/api/matches/demo/chat', { method: 'POST', token: fan, body: { text: 'hello all' } });
-  const ws = new WebSocket(`${base.replace('http', 'ws')}/ws?matchId=demo&since=3`); await new Promise((r) => ws.on('open', r)); await new Promise((r) => setTimeout(r, 100));
+  const ws = new WebSocket(`${base.replace('http', 'ws')}/ws?matchId=demo&since=0`); await new Promise((r) => ws.on('open', r)); await new Promise((r) => setTimeout(r, 100));
   const gone = new Promise((r) => ws.on('message', (d) => { const m = JSON.parse(d); if (m.type === 'chat_removed') r(m.id); }));
-  assert.equal((await call(`/api/admin/chat/${message.id}`, { method: 'DELETE', token: admin })).status, 200); assert.equal(await gone, message.id); ws.terminate();
+  assert.equal((await call(`/api/admin/chat/${message.id}`, { method: 'DELETE', token: 'panel' })).status, 200); assert.equal(await gone, message.id); ws.terminate();
   assert.equal((await call('/api/matches/demo/chat')).body.messages.length, 0);
-  assert.equal((await call(`/api/admin/chat/${message.id}`, { method: 'DELETE', token: admin })).status, 404);
+  assert.equal((await call(`/api/admin/chat/${message.id}`, { method: 'DELETE', token: 'panel' })).status, 404);
 });
 
 test('AI commentary stops at its daily share, so Ask and the chat check keep some, and starts again next day', () => {

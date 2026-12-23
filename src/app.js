@@ -16,11 +16,13 @@ import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
 import { trending, rankings, tourScore, seriesAround, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
-import { syncSeasons } from './seasons.js';
+import { addMatch, cutMatch, refreshSeasons, syncSeasons } from './seasons.js';
+import { join } from 'node:path';
+import { createContent, SECTIONS } from './content.js';
 import { buildStory, createStories } from './story.js';
 import { seasonsOf } from './pasttables.js';
 import { testAt, testEdition, testsNow } from './testcricket.js';
-import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS } from './game.js';
+import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -63,12 +65,14 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (over) ai.upgradeOver(over).then((lines) => { for (const { seq, text } of lines) { store.setCommentary(id, seq, text); hub.publish(id, { type: 'commentary', matchId: id, seq, text }); } }).catch(() => {});
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
+  const content = createContent(store);
   setTossLoader((n) => store.getToss('demo', n));
   // which series are on comes from the calendar. Checked every minute, on every instance, so a new season reaches them all.
   const seasons = () => (o.calendar ? syncSeasons(store, o.calendar()) : null);
-  let season = seasons(); const seasonTimer = setInterval(() => { try { season = seasons(); } catch (e) { console.error('season check failed:', e.message); } }, 60000); seasonTimer.unref();
+  let season = seasons(); const seasonTimer = setInterval(() => { try { content.load(); season = seasons(); } catch (e) { console.error('season check failed:', e.message); } }, 60000); seasonTimer.unref();
+  let seenSeasons = null; const refresh = () => { content.load(); const raw = refreshSeasons(store, seenSeasons); if (raw !== seenSeasons) { seenSeasons = raw; season = JSON.parse(raw); } };
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
-  const sim = new Simulator({ onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); push.notify({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  const sim = new Simulator({ beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); push.notify({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);
@@ -90,8 +94,10 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   server.on('request', app);
   app.use('/api', (req, res, next) => {
     res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS', 'x-content-type-options': 'nosniff' });
-    if (/^\/(auth|me)(\/|$)/.test(req.path)) res.set('cache-control', 'no-store');
-    return req.method === 'OPTIONS' ? res.sendStatus(204) : next();
+    if (/^\/(auth|me|admin)(\/|$)/.test(req.path)) res.set('cache-control', 'no-store');
+    refresh();
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    const shut = content.closed(req.path); return shut ? err(res, 403, 'switched_off', `${shut.name}: switched off right now`) : next();
   });
   app.use(express.json({ limit: '10kb' }));
   app.get('/shared/game.js', (_req, res) => res.type('application/javascript').sendFile(fileURLToPath(new URL('./game.js', import.meta.url))));
@@ -102,18 +108,18 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (no !== null && store.overStarted(id, st.innings, no)) no = no + 1 < oversLimit ? no + 1 : null;
     const balls = store.ballsOfInnings(id, st.innings);
     const fx = fixtureOf(Math.ceil(st.innings / 2));
-    return { ...m, seasons: season, title: `${fx.teams[0].name} vs ${fx.teams[1].name}`, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), venue: fixtureOf(Math.ceil(st.innings / 2)).venue, toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
+    return { ...m, seasons: season, content: content.open(), title: `${fx.teams[0].name} vs ${fx.teams[1].name}`, competition: fx.competition, teams: fx.teams.map(({ name, short, logo }) => ({ name, short, logo })), matchNo: Math.ceil(st.innings / 2), venue: fixtureOf(Math.ceil(st.innings / 2)).venue, toss: withText(store.getToss(id, Math.ceil(st.innings / 2))), battingFirst: battingFirst(Math.ceil(st.innings / 2)).name, innings: st.innings, battingTeam: battingTeam(st.innings).name, bowlingTeam: bowlingTeam(st.innings).name,
       score: scoreboard(balls), target: st.target, inningsStartSeq: balls[0]?.seq ?? store.lastSeq(id) + 1, nextOver: no, oversLimit, lastSeq: store.lastSeq(id), scorecard: statsOf(balls),
       schedule: { msPerBall: Math.round((o.tickMs ?? Number(process.env.TICK_MS || 2500)) * 1.06), ballsPerMatch: oversLimit * 12, ballsLeft: Math.max(0, oversLimit * 12 - (st.innings % 2 === 0 ? oversLimit * 6 : 0) - st.legal) },
       atCrease: { striker: battingTeam(st.innings).players[st.striker], nonStriker: battingTeam(st.innings).players[st.nonStriker] } };
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map();
+  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000;
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
+  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
   const DUMMY_HASH = hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
@@ -187,7 +193,8 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const want = Buffer.from(row.code_hash), got = Buffer.from(codeHash(key, code));
     if (want.length !== got.length || !timingSafeEqual(want, got)) { if (store.otpBump(key) >= OTP_TRIES) store.otpDelete(key); return wrong(); }
     store.otpDelete(key); // a code works once
-    const user = (ch === 'email' ? store.userByEmail(t) : store.userByPhone(t)) ?? store.createUser({ email: ch === 'email' ? t : null, phone: ch === 'phone' ? t : null, name: newName(ch, t), passHash: NO_PASSWORD });
+    const found = ch === 'email' ? store.userByEmail(t) : store.userByPhone(t); if (found?.role === 'admin') return wrong(); // the admin signs in with the password only
+    const user = found ?? store.createUser({ email: ch === 'email' ? t : null, phone: ch === 'phone' ? t : null, name: newName(ch, t), passHash: NO_PASSWORD });
     res.json(session(user));
   });
   app.post('/api/auth/google', async (req, res) => {
@@ -198,7 +205,8 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const email = String(info?.email ?? '').trim().toLowerCase();
     if (!EMAIL.test(email) || !info.emailVerified) return err(res, 401, 'google_rejected', 'Google sign-in could not be verified');
     const name = String(info.name ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 50) || newName('email', email);
-    res.json(session(store.userByEmail(email) ?? store.createUser({ email, name, passHash: NO_PASSWORD })));
+    const found = store.userByEmail(email); if (found?.role === 'admin') return err(res, 401, 'google_rejected', 'Google sign-in could not be verified'); // the admin signs in with the password only
+    res.json(session(found ?? store.createUser({ email, name, passHash: NO_PASSWORD })));
   });
 
   /** Code and Google accounts have no password; an admin password set in the environment would be put back on the next start. */
@@ -247,7 +255,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     }
     return results;
   };
-  app.get('/api/matches/:id/results', withMatch, (req, res) => res.json({ results: resultsOf(req.params.id), seasons: season }));
+  app.get('/api/matches/:id/results', withMatch, (req, res) => res.json({ results: resultsOf(req.params.id), seasons: season, content: content.open() }));
   /* overview and demo tickets for any match: live, upcoming or finished. No payment is taken; a ticket is a booking reference. */
   const curNo = (id) => Math.ceil(store.getState(id).innings / 2);
   const event = (id, no) => {
@@ -265,7 +273,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/matches/:id/events/:no/venue', withMatch, withEvent, (req, res) => { const f = fixtureOf(req.matchNo); res.json(venueRecords(f.venue, f.teams, oversLimit)); });
   /* AI match summary of a finished match: the script, and a voice clip of it */
   const resultNo = (id, no) => resultsOf(id, 100000).find((r) => r.matchNo === no);
-  const recaps = createRecaps({ store, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, voice: o.voice === undefined ? makeVoice() : o.voice, factsFor: (id, no) => recapFacts(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2)) });
+  const recaps = createRecaps({ store, own: content.report, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, voice: o.voice === undefined ? makeVoice() : o.voice, factsFor: (id, no) => recapFacts(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2)) });
   const stories = createStories({ store, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, build: (id, no) => buildStory(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2), oversLimit) });
   const withRecap = (req, res, next) => {
     req.lang = String(req.query.lang ?? req.body?.lang ?? 'en');
@@ -274,7 +282,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     next();
   };
   const recapLimit = (req, res, next) => (window(recapHits, req.ip, 60, 10 * 60000) ? err(res, 429, 'rate_limited', 'Too many summaries. Try again in a few minutes') : next());
-  app.get('/api/matches/:id/events/:no/recap', withMatch, withEvent, withRecap, recapLimit, async (req, res) => res.json(await stories(req.params.id, req.matchNo)));
+  app.get('/api/matches/:id/events/:no/recap', withMatch, withEvent, withRecap, recapLimit, async (req, res) => { const s = await stories(req.params.id, req.matchNo), mine = content.report(req.matchNo, 'recap'); res.json(mine ? { ...s, text: mine, source: 'admin' } : s); });
   app.get('/api/matches/:id/events/:no/summary', withMatch, withEvent, withRecap, recapLimit, async (req, res) => {
     const r = await recaps.text(req.params.id, req.matchNo, req.lang);
     res.json({ lang: req.lang, code: LANGS[req.lang].code, ...r, voice: recaps.hasVoice });
@@ -295,7 +303,8 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     const key = `recapvote:${req.lang}:${req.body.up ? 'up' : 'down'}`; store.setMeta(key, Number(store.getMeta(key) ?? 0) + 1); // totals only, never who voted
     res.sendStatus(204);
   });
-  const memo = (ms, fn) => { let at = 0, v; return () => { if (Date.now() - at > ms) { v = fn(); at = Date.now(); } return v; }; };
+  const memos = [], forget = () => memos.forEach((f) => f()); // after an admin change nothing worked out earlier is served
+  const memo = (ms, fn) => { let at = 0, v; memos.push(() => { at = 0; }); return () => { if (Date.now() - at > ms) { v = fn(); at = Date.now(); } return v; }; };
   const allResults = memo(2000, () => resultsOf('demo', 100000));
   const rows = memo(2000, () => ({ bat: store.battingRows('demo'), bowl: store.bowlingRows('demo') }));
   const side = (t) => ({ name: t.name, short: t.short, slug: t.slug, logo: t.logo });
@@ -306,7 +315,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   };
   app.get('/api/series', (_req, res) => res.json({ series: SERIES.map((s) => ({ slug: s.slug, name: s.name, hasTable: s.hasTable, teams: s.teams.map(side), played: seriesResults(s).length })) }));
   app.get('/api/series/:slug', (req, res) => {
-    const s = SERIES.find((x) => x.slug === req.params.slug); if (!s) return err(res, 404, 'not_found', 'Unknown series');
+    const s = seriesBySlug(req.params.slug); if (!s) return err(res, 404, 'not_found', 'Unknown series');
     const results = seriesResults(s), r = rows(), here = (x) => seriesOf(Math.ceil(x.innings / 2)).slug === s.slug;
     const no = Number(req.query.match), cur = curNo('demo'); let around = null; // ?match= asks for the series that match belongs to
     if (!s.hasTable && Number.isInteger(no) && no >= 1 && no <= cur + 200 && seriesOf(no).slug === s.slug) {
@@ -332,7 +341,14 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/stats/leaders', (_req, res) => { const r = rows(); res.json(leaders(r.bat, r.bowl)); });
   app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
-  const ranks = memo(5000, () => { const r = rows(); return rankings(r.bat, r.bowl, allResults()); });
+  const ranks = memo(5000, () => {
+    const r = rows(), out = rankings(r.bat, r.bowl, allResults());
+    for (const [key, own] of Object.entries(content.load().ranks)) { // points the admin set take the place of the worked-out ones
+      const [g, k] = key.split('.'), have = new Set(out[g][k].map((x) => x.name)), extra = Object.keys(own).filter((n) => !have.has(n)).map((name) => { const t = TEAMS.find((x) => (k === 'teams' ? x.name === name : x.players.includes(name))); return { name, ...(k === 'teams' ? { slug: t.slug } : { team: t.name }), note: '' }; });
+      out[g][k] = [...out[g][k], ...extra].map((x) => (Object.hasOwn(own, x.name) ? { ...x, rating: own[x.name], set: true } : x)).sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name)).map((x, i) => ({ ...x, rank: i + 1 }));
+    }
+    return out;
+  });
   const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g][k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
   /* most searched and trending. A visitor counts once an hour per name, so nobody can push a name up by tapping it */
   const seenSearch = new Map(), searchHits = new Map(), hot = memo(5000, () => { const r = rows(); return trending(r.bat, r.bowl, allResults()); });
@@ -346,14 +362,14 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     if (now - (seenSearch.get(key) ?? 0) > 3600000 && seenSearch.size < 50000) { seenSearch.set(key, now); store.addSearch(kind, id); }
     res.sendStatus(204);
   });
-  app.get('/api/rankings', (_req, res) => { const top = (g) => Object.fromEntries(Object.entries(ranks()[g]).map(([k, list]) => [k, list.slice(0, 50)])); res.json({ men: top('men'), women: top('women'), simulated: true }); });
+  app.get('/api/rankings', (_req, res) => { const top = (g) => Object.fromEntries(Object.entries(ranks()[g]).map(([k, list]) => [k, list.slice(0, 50)])); res.json({ men: top('men'), women: top('women'), edited: Object.keys(content.load().ranks).length > 0, simulated: true }); });
   app.get('/api/players', (req, res) => {
     const names = [...new Set(String(req.query.names ?? '').split(',').filter(Boolean))], n = String(req.query.names ?? '').split(',').length;
     if (n > 50) return err(res, 400, 'too_many', 'Ask for up to 50 players at a time');
     const r = rows(); res.json({ players: names.map((x) => playerProfile(x, r.bat, r.bowl)).filter(Boolean).map((p) => ({ ...p, ranks: ranksOf(p.name) })) });
   });
   app.get('/api/players/:name', (req, res) => { const r = rows(), p = playerProfile(req.params.name, r.bat, r.bowl); return p ? res.json({ ...p, ranks: ranksOf(p.name) }) : err(res, 404, 'not_found', 'Unknown player'); });
-  app.get('/api/news', (_req, res) => {
+  const autoNews = () => {
     const id = 'demo', cur = curNo(id), st = store.getState(id), balls = store.ballsOfInnings(id, st.innings), sb = scoreboard(balls);
     const results = resultsOf(id, 8).map((r) => {
       const inn = store.ballsSince(id, r.range[0] - 1, r.range[1] - r.range[0] + 1), all = statsOf(inn), top = all.batters[0], bw = all.bowlers[0];
@@ -361,8 +377,9 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     });
     const f = fixtureOf(cur), mk = (no) => { const x = fixtureOf(no); return { matchNo: no, competition: x.competition, venue: x.venue, overs: oversLimit, rawTeams: x.teams, teams: x.teams.map(({ name, short, logo }) => ({ name, short, logo })) }; };
     const live = { matchNo: cur, competition: f.competition, venue: f.venue, teams: f.teams.map(({ name }) => ({ name })), status: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` };
-    res.json({ simulated: true, articles: buildNews({ live, results, upcoming: [1, 2, 3].map((k) => mk(cur + k)) }) });
-  });
+    return buildNews({ live, results, upcoming: [1, 2, 3].map((k) => mk(cur + k)) });
+  };
+  app.get('/api/news', (_req, res) => { const { news, hiddenNews } = content.load(); res.json({ simulated: true, articles: [...news.map((p) => ({ ...p, kind: 'post', tag: 'News', teams: [], competition: '' })), ...autoNews().filter((a) => !hiddenNews.includes(a.id))] }); });
   app.post('/api/matches/:id/events/:no/tickets', withMatch, withEvent, auth.required, (req, res) => {
     const { stand, qty } = req.body ?? {}, st = STANDS.find((s) => s.id === stand);
     if (!st) return res.status(400).json({ error: 'invalid_stand' });
@@ -427,14 +444,97 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     res.json({ balls: Array.from({ length: n }, () => sim.bowl().ball) });
   });
 
-  app.get('/api/admin/overview', auth.admin, (_req, res) => res.set('cache-control', 'no-store').json({
-    uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, counts: store.adminCounts(),
-    ai: llm?.status?.() ?? [], voice: !!process.env.SARVAM_API_KEY, backup: !!(process.env.BACKUP_REDIS_URL && process.env.DATA_KEY),
-    chat: store.recentChat('demo', 30).reverse(), members: store.newestMembers() }));
-  app.delete('/api/admin/chat/:chatId', auth.admin, (req, res) => {
-    const id = Number(req.params.chatId); if (!store.deleteChat('demo', id)) return err(res, 404, 'not_found', 'That message is already gone');
-    hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id }); res.json({ removed: id });
+  /* ---- the admin panel at /admin. It has its own sign-in; see auth.panel ---- */
+  const ADMIN_TRIES = 5, ADMIN_HOURS = 4;
+  const today = () => new Date().toISOString().slice(0, 10), wrongToday = () => { const [d, n] = (store.getMeta('admin_wrong') ?? '').split(':'); return d === today() ? Number(n) : 0; };
+  const adminCookie = (req, value, age) => `kb_admin=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
+  app.post('/api/admin/login', (req, res) => {
+    // counted per address, not per email, so a stranger guessing cannot lock the real admin out
+    const now = Date.now(), fails = (adminFails.get(req.ip) ?? []).filter((t) => now - t < LOCK_MS);
+    if (fails.length >= ADMIN_TRIES) { const wait = Math.ceil((fails[0] + LOCK_MS - now) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'locked', `Too many wrong tries. Try again in ${Math.ceil(wait / 60)} min`); }
+    const { email, password } = credentials(req.body), u = store.userByEmail(email), admin = u?.role === 'admin' ? u : null;
+    const ok = password.length <= 128 && verifyPassword(password, admin ? admin.pass_hash : DUMMY_HASH);
+    if (!admin || !ok) { adminFails.set(req.ip, [...fails, now]); store.setMeta('admin_wrong', `${today()}:${wrongToday() + 1}`); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
+    adminFails.delete(req.ip);
+    const token = signToken({ panel: true, sub: admin.id, v: admin.tokenV, g: Number(store.getMeta('admin_gen') ?? 0) }, secret, ADMIN_HOURS * 3600);
+    res.set('set-cookie', adminCookie(req, token, ADMIN_HOURS * 3600)).json({ ok: true });
   });
+  app.use('/api/admin', auth.panel); // everything below needs the panel session
+  app.post('/api/admin/logout', (req, res) => { store.setMeta('admin_gen', Number(store.getMeta('admin_gen') ?? 0) + 1); res.set('set-cookie', adminCookie(req, '', 0)).sendStatus(204); });
+  const AHEAD = 20, brief = (no) => { const f = fixtureOf(no); return { matchNo: no, competition: f.competition, venue: `${f.venue.name}, ${f.venue.city}`, teams: f.teams.map(({ name, short, logo }) => ({ name, short, logo })), added: !!f.added, booked: store.bookedFor('demo', no) }; };
+  app.get('/api/admin/overview', (_req, res) => {
+    const cur = curNo('demo'), st = store.getState('demo'), sb = scoreboard(store.ballsOfInnings('demo', st.innings)), day = new Date().setHours(0, 0, 0, 0);
+    res.json({ content: content.open(), seasons: season, uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, wrongTries: wrongToday(),
+      counts: { ...store.adminCounts(), joinedToday: store.joinedSince(day), joinedWeek: store.joinedSince(Date.now() - 7 * 86400000) },
+      ai: llm?.status?.() ?? [], voice: !!process.env.SARVAM_API_KEY, backup: !!(process.env.BACKUP_REDIS_URL && process.env.DATA_KEY),
+      live: { ...brief(cur), score: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` }, upcoming: Array.from({ length: AHEAD }, (_, i) => brief(cur + 1 + i)), chat: store.recentChat('demo', 30).reverse().map(({ id, name, text, ts }) => ({ id, name, text, ts })) });
+  });
+  app.post('/api/admin/bowl', (req, res) => { const n = Math.min(Math.max(Number.parseInt(req.body?.balls ?? 1, 10) || 1, 1), 60); for (let i = 0; i < n; i++) sim.bowl(); res.json({ bowled: n }); });
+  const changed = () => { refresh(); forget(); hub.publish('demo', { type: 'fixtures', matchId: 'demo', seasons: season, content: content.open() }); };
+  app.post('/api/admin/matches', (req, res) => {
+    const { home, away, venue, at, series } = req.body ?? {}, cur = curNo('demo'), own = content.load().series.find((s) => s.slug === series);
+    if (series !== undefined && !own) return err(res, 400, 'invalid_series', 'Choose a series from the list');
+    if (typeof home !== 'string' || typeof away !== 'string' || home === away || !(own ? own.teams.includes(home) && own.teams.includes(away) : seriesFor(home, away))) return err(res, 400, 'invalid_teams', 'Choose two different teams from the same competition');
+    if (!VENUES.some((v) => v.name === venue)) return err(res, 400, 'invalid_venue', 'Choose a ground from the list');
+    if (!Number.isInteger(at) || at <= cur || at > cur + AHEAD) return err(res, 400, 'invalid_place', 'That match has already started. Choose a later place');
+    addMatch(store, { at, home, away, venue, series }); changed(); res.status(201).json({ match: brief(at) });
+  });
+  app.delete('/api/admin/matches/:no', (req, res) => {
+    const no = Number(req.params.no), cur = curNo('demo');
+    if (!Number.isInteger(no) || no <= cur || no > cur + AHEAD) return err(res, 409, 'started', 'Only a match that has not started can be removed');
+    const { cancelled } = cutMatch(store, no); changed(); res.json({ removed: no, cancelled });
+  });
+  app.delete('/api/admin/chat/:chatId', (req, res) => {
+    const id = Number(req.params.chatId); if (!store.deleteChat('demo', id)) return err(res, 404, 'not_found', 'That message is already gone');
+    store.touch(); hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id }); res.json({ removed: id });
+  });
+  app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: String(req.query.q ?? '').slice(0, 50), before: Number(req.query.before) || null }) })); // names only: never an email or a phone number
+  app.delete('/api/admin/members/:userId', (req, res) => {
+    const id = Number(req.params.userId), u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone');
+    const chat = store.deleteUser(id); if (!chat) return err(res, 409, 'admin', 'The admin account cannot be removed');
+    for (const c of chat) hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id: c });
+    hub.publish('demo', { type: 'leaderboard', matchId: 'demo', entries: store.leaderboard('demo', 10) }); res.json({ removed: id });
+  });
+  /* the rest of what the admin can change. `edit` turns a refused value into a plain answer */
+  const edit = (fn) => async (req, res) => { try { await fn(req, res, req.body ?? {}); } catch (e) { if (!e.status) throw e; err(res, e.status, e.code, e.message); } };
+  const none = (what) => { throw Object.assign(new Error(what), { status: 404, code: 'not_found' }); };
+  const resync = () => { if (o.calendar) season = seasons(); };
+  app.get('/api/admin/series', (_req, res) => res.json({ series: content.seriesList(clock()) }));
+  /** The rotation changes about twenty matches from now, because tickets are already sold for the ones before. So a series that is on gets its first matches put in between. */
+  const bringIn = (s) => { if (!seriesOn(clock()).some((x) => x.slug === s.slug)) return; const cur = curNo('demo'); seasonFixtures([s.slug]).slice(0, 3).forEach((f, i) => addMatch(store, { at: cur + 2 + i * 2, home: f.teams[0].slug, away: f.teams[1].slug, venue: f.venue.name, series: s.slug })); };
+  app.post('/api/admin/series', edit((req, res, b) => { const s = content.addSeries(b, clock()); resync(); bringIn(s); changed(); res.status(201).json({ series: { slug: s.slug, name: s.name } }); }));
+  app.delete('/api/admin/series/:slug', edit((req, res) => {
+    const slug = req.params.slug; content.seriesOff(slug, true, clock()); resync(); let removed = 0, cancelled = 0;
+    for (let go = 0; go < 60; go++) { const cur = curNo('demo'), no = Array.from({ length: AHEAD }, (_, i) => cur + 1 + i).find((n) => seriesOf(n).slug === slug); if (!no) break; cancelled += cutMatch(store, no).cancelled; removed++; }
+    changed(); res.json({ removed, cancelled });
+  }));
+  app.post('/api/admin/series/:slug/back', edit((req, res) => { content.seriesOff(req.params.slug, false, clock()); resync(); changed(); res.json({ ok: true }); }));
+  app.put('/api/admin/squads/:slug', edit((req, res, b) => { const t = content.setSquad(req.params.slug, b.players); changed(); res.json({ players: t.players }); }));
+  app.get('/api/admin/news', (_req, res) => { const { news, hiddenNews } = content.load(); res.json({ posts: news, auto: autoNews().filter((a) => a.kind !== 'live').map(({ id, tag, title, summary }) => ({ id, tag, title, summary, hidden: hiddenNews.includes(id) })) }); });
+  app.post('/api/admin/news', edit((req, res, b) => { const post = content.addNews(b, Date.now()); changed(); res.status(201).json({ post }); }));
+  app.put('/api/admin/news/:newsId', edit((req, res, b) => { content.editNews(req.params.newsId, b); changed(); res.json({ ok: true }); }));
+  app.put('/api/admin/news/:newsId/hide', edit((req, res, b) => { content.hideNews(req.params.newsId, b.hidden); changed(); res.json({ ok: true }); }));
+  app.delete('/api/admin/news/:newsId', edit((req, res) => { content.cutNews(req.params.newsId); changed(); res.json({ ok: true }); }));
+  app.get('/api/admin/predictions', (_req, res) => { // totals, and the same names and points everyone sees on the leaderboard
+    const m = view('demo'), over = (innings, no) => ({ matchNo: Math.ceil(innings / 2), innings, over: no, team: battingTeam(innings).name, counts: { ...Object.fromEntries(BUCKETS.map((k) => [k, 0])), ...store.picks('demo', innings, no) } });
+    res.json({ open: m.nextOver === null ? null : over(m.innings, m.nextOver), recent: store.scoredOvers('demo', 10).map((x) => ({ ...over(x.innings, x.over), runs: x.runs, actual: bucketOf(x.runs) })), top: store.leaderboard('demo', 10).map(({ name, points, predictions }) => ({ name, points, predictions })) });
+  });
+  const LISTS = ['teams', 'batting', 'bowling', 'allRounders'], withList = (req) => { const { side: g, kind: k } = req.params; if (!['men', 'women'].includes(g) || !LISTS.includes(k)) none('Unknown ranking'); return [g, k]; };
+  app.get('/api/admin/rankings/:side/:kind', edit((req, res) => { const [g, k] = withList(req); res.json({ list: ranks()[g][k].slice(0, 50) }); }));
+  app.put('/api/admin/rankings/:side/:kind', edit((req, res, b) => {
+    const [g, k] = withList(req), women = g === 'women', ok = k === 'teams' ? [...COUNTRIES].some((t) => t.women === women && t.name === b.name) : TEAMS.some((t) => t.women === women && t.players.includes(b.name));
+    if (!ok) return err(res, 400, 'invalid_name', k === 'teams' ? 'Choose a team from the list' : 'Choose a player from the list');
+    content.setRank(`${g}.${k}`, b.name, b.rating); changed(); res.json({ list: ranks()[g][k].slice(0, 50) });
+  }));
+  const withReport = (req) => { const no = Number(req.params.no), kind = req.params.kind; if (!Number.isInteger(no) || no < 1 || no >= curNo('demo') || !resultNo('demo', no)) none('That match has no report'); if (kind !== 'recap' && !Object.hasOwn(LANGS, kind)) none('Unknown report'); return [no, kind]; };
+  const report = async (no, kind, wait) => { const own = content.report(no, kind); if (own) return { text: own, by: 'you' }; const r = kind === 'recap' ? await stories('demo', no, wait) : await recaps.text('demo', no, kind); return { text: r.text, by: r.source === 'ai' ? 'ai' : 'built-in' }; };
+  app.get('/api/admin/reports', (_req, res) => res.json({ reports: resultsOf('demo', 20).map((r) => ({ matchNo: r.matchNo, competition: r.competition, result: r.result, teams: r.teams.map(({ name }) => { const t = TEAMS.find((x) => x.name === name); return { name, short: t?.short, logo: t?.logo }; }), by: content.report(r.matchNo, 'recap') ? 'you' : stories.kept('demo', r.matchNo) ? 'ai' : 'built-in' })) }));
+  app.get('/api/admin/reports/:no/:kind', edit(async (req, res) => res.json(await report(...withReport(req)))));
+  app.put('/api/admin/reports/:no/:kind', edit((req, res, b) => { const [no, kind] = withReport(req); content.setReport(no, kind, b.text ?? ''); res.json({ ok: true }); }));
+  app.post('/api/admin/reports/:no/:kind/again', edit(async (req, res) => { const [no, kind] = withReport(req); content.setReport(no, kind, null); if (kind === 'recap') stories.forget('demo', no); else recaps.forget('demo', no, kind); res.json(await report(no, kind, 25_000)); }));
+  app.put('/api/admin/sections/:key', edit((req, res, b) => { content.setSection(req.params.key, b.on); changed(); res.json({ ok: true }); }));
+
+  app.get(['/admin', '/admin.html'], (req, res) => res.set({ 'set-cookie': adminCookie(req, '', 0), 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' }).sendFile(join(PUBLIC, 'admin.html'), { cacheControl: false }));
 
   app.get('/api/push/key', (_req, res) => res.json({ key: push.publicKey }));
   app.get('/api/push/latest', (_req, res) => res.set('cache-control', 'no-store').json({ alert: push.latest() }));

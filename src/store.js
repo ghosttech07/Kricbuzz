@@ -60,7 +60,7 @@ export class Store {
   close() { this.db.close(); }
   copyTo(file) { this.db.prepare('VACUUM INTO ?').run(file); }
   /** Changes whenever a fan signs up, predicts, chats, books or changes a password: tells the backup there is something worth saving. */
-  peopleMark() { return this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets)||'-'||(SELECT COALESCE(SUM(token_v),0) FROM users)||'-'||(SELECT COUNT(*)||'.'||COALESCE(MAX(updated_at),0) FROM photos) m").get().m; }
+  peopleMark() { return (this.getMeta('admin_edits') ?? '0') + '-' + this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets)||'-'||(SELECT COALESCE(SUM(token_v),0) FROM users)||'-'||(SELECT COUNT(*)||'.'||COALESCE(MAX(updated_at),0) FROM photos) m").get().m; }
 
   /* meta */
   pushSave(endpoint, wk, start) { // capped, so nobody can fill the table with invented addresses
@@ -188,7 +188,19 @@ export class Store {
     });
   }
 
+  cutMeta(k) { this.q('DELETE FROM meta WHERE key=?').run(k); }
+  /** The new name takes over everything the old one did. Saved AI texts that name the old player are dropped and written again when asked for. */
+  renamePlayer(from, to) {
+    this.q('UPDATE balls SET commentary=REPLACE(commentary,?,?) WHERE batter=? OR bowler=? OR dismissed=?').run(from, to, from, from, from);
+    for (const c of ['batter', 'bowler', 'dismissed']) this.q(`UPDATE balls SET ${c}=? WHERE ${c}=?`).run(to, from);
+    this.q('UPDATE summaries SET data=REPLACE(data,?,?)').run(from, to);
+    this.q("DELETE FROM meta WHERE (key LIKE 'recap:%' OR key LIKE 'story4:%') AND instr(value,?)>0").run(from);
+    this.q("UPDATE OR REPLACE searches SET id=? WHERE kind='player' AND id=?").run(to, from);
+  }
   /* predictions */
+  /** How many fans picked each answer, for one over. Totals only. */
+  picks(id, innings, over) { return Object.fromEntries(this.q('SELECT bucket, COUNT(*) n FROM predictions WHERE match_id=? AND innings=? AND over=? GROUP BY bucket').all(id, innings, over).map((r) => [r.bucket, Number(r.n)])); }
+  scoredOvers(id, limit) { return this.q('SELECT p.innings, p.over, (SELECT COALESCE(SUM(b.total),0) FROM balls b WHERE b.match_id=p.match_id AND b.innings=p.innings AND b.over=p.over) runs FROM predictions p WHERE p.match_id=? AND p.scored=1 GROUP BY p.innings, p.over ORDER BY p.innings DESC, p.over DESC LIMIT ?').all(id, limit).map((r) => ({ innings: r.innings, over: r.over, runs: Number(r.runs) })); }
   overStarted(id, innings, over) { return !!this.q('SELECT 1 FROM balls WHERE match_id=? AND innings=? AND over=? LIMIT 1').get(id, innings, over); }
   createPrediction(id, userId, innings, over, bucket) {
     return this.tx(() => {
@@ -226,7 +238,23 @@ export class Store {
   deleteChat(id, chatId) { return this.q('DELETE FROM chat WHERE match_id=? AND id=?').run(id, chatId).changes > 0; }
   /** For the admin panel. Names only: a member's email and phone are for that member alone. */
   adminCounts() { const n = (t) => Number(this.q(`SELECT COUNT(*) n FROM ${t}`).get().n); return { members: n('users'), predictions: n('predictions'), chat: n('chat'), tickets: n('tickets'), balls: n('balls') }; }
-  newestMembers(limit = 30) { return this.q('SELECT id,name,role,created_at createdAt FROM users ORDER BY id DESC LIMIT ?').all(limit); }
+  joinedSince(ts) { return Number(this.q('SELECT COUNT(*) n FROM users WHERE created_at>=?').get(ts).n); }
+  /** Newest first, 30 at a time: `before` is the last id already shown, `q` part of a name. */
+  members({ q = '', before = null, limit = 30 } = {}) { return this.q("SELECT id,name,role,created_at createdAt FROM users WHERE id<? AND name LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT ?").all(before ?? Number.MAX_SAFE_INTEGER, `%${q.replace(/[!%_]/g, '!$&')}%`, limit); }
+  /** Removes a fan and everything they left. Answers with the ids of their chat messages, or null when there is no such fan. */
+  deleteUser(id) {
+    return this.tx(() => {
+      const u = this.userById(id); if (!u || u.role === 'admin') return null;
+      const chat = this.q('SELECT id FROM chat WHERE user_id=?').all(id).map((r) => Number(r.id));
+      for (const t of ['chat', 'predictions', 'tickets', 'photos']) this.q(`DELETE FROM ${t} WHERE user_id=?`).run(id);
+      this.q('DELETE FROM users WHERE id=?').run(id); this.touch(); return chat;
+    });
+  }
+  /** Tells the backup that the admin changed something. */
+  touch() { this.setMeta('admin_edits', Number(this.getMeta('admin_edits') ?? 0) + 1); }
+  bookedFor(id, matchNo) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=?').get(id, matchNo).n); }
+  cancelTickets(id, matchNo) { return Number(this.q('DELETE FROM tickets WHERE match_id=? AND match_no=?').run(id, matchNo).changes); }
+  shiftTickets(id, from, by) { this.q('UPDATE tickets SET match_no=match_no+? WHERE match_id=? AND match_no>=?').run(by, id, from); }
 
   /* summaries + lease */
   saveSummary(id, innings, data) { this.q('INSERT OR REPLACE INTO summaries(match_id,innings,data) VALUES(?,?,?)').run(id, innings, JSON.stringify(data)); }

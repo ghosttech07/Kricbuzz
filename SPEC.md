@@ -7,7 +7,7 @@ Live site: https://krikbuzz-live-zwq7.onrender.com
 ## Objective
 A real-time cricket match centre that fans keep open through a match. Millions open the same screen at the same second, so: every ball reaches every fan in < 1 s, a fan who drops network catches up without missing a ball, and the app feels alive (AI commentary, predictions, chat, "Ask the match").
 
-**Users:** `fan` (watch, predict, chat, ask) and `admin` (drive the simulator, watch the system, remove chat messages).
+**Users:** `fan` (watch, predict, chat, ask) and `admin` (drive the simulator and look after matches, series, players, news, reports, chat, members and what the app shows).
 **Success:** all contract endpoints behave as below, 50 concurrent WS clients receive every ball within 1 s, reconnect replay is gapless and ordered, AI never invents a number.
 
 ### Assumptions (stated, not silently filled)
@@ -66,9 +66,9 @@ A real-time cricket match centre that fans keep open through a match. Millions o
 | P7 | **Series:** current and upcoming ones first, then all by year and month, men's and women's. Test series such as the Ashes have their own pages. |
 | P8 | **Account:** name, phone and email (hidden until the owner taps Show), photo, password, teams and players followed, alerts, demo tickets, ICC-style rankings, terms and privacy. |
 | P9 | **Sign-in** by email and password, Google, email code or phone code. Each of the last three appears only when its keys are set on the server. |
-| P10 | **Admin panel** at `#/admin`: fans watching, totals, whether AI, voice and backup are on, bowl 1, 6 or 30 balls, remove a chat message, newest members by name. It never shows an email or a phone number. |
+| P10 | **Admin panel** at `/admin`, a page of its own that asks for the admin email and password on every visit. Overview (watching now, members, joined today and this week, what is switched on), matches and series (add, remove), player lists, ranking points, news, AI reports, predictions as totals, chat and members (remove), and switches that close a part of the app. It never shows an email, phone number or photo. |
 | P11 | **AI allowance.** Free models allow a fixed number of requests a day, so each company has a spare model and commentary stops at `AI_COMMENTARY_PER_DAY` (600). Every ball always has its built-in line. |
-| P12 | **Privacy.** Email and phone are encrypted in the database, never sent to other users, and nothing more than these is asked for. |
+| P12 | **Privacy.** Email and phone are encrypted in the database, never sent to other users, and nothing more than these is asked for. The Privacy Policy says what is collected, what is not, and what the admin can see. |
 | P14 | **Account backup.** An encrypted copy of the database goes to Upstash Redis within three minutes of a fan doing something, and on shutdown; it comes back when the server starts with an empty disk. It holds every account and the newest 20,000 balls, so it stays under the 10 MB request limit. Next step if the app grows: Postgres. |
 | P15 | **Chat safety without AI.** Threats, hate, sexual messages and abuse in English, Hindi, Telugu, Tamil and Kannada are blocked by built-in rules; AI checks what the rules let through. |
 | P13 | **Design.** Light mode only, red and white, four tabs at the bottom: Matches, News, Play, Account. |

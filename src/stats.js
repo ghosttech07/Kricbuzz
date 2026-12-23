@@ -1,5 +1,5 @@
 // Standings, leaders, player and team profiles. Pure functions over results and per-innings rows, so they are easy to test.
-import { TEAMS, SERIES, lineup } from './game.js';
+import { onContent, TEAMS, SERIES, lineup } from './game.js';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const teamByName = (n) => TEAMS.find((t) => t.name === n);
@@ -53,7 +53,7 @@ function lastMatch(name, batRows, bowlRows) {
 }
 
 /* Ratings run from 1 to 1000. Totals are divided by innings + 4, so a player has to keep doing it: one big day is not enough. */
-const PLAYERS = new Map(TEAMS.flatMap((t) => t.players.map((n) => [n, t])));
+const PLAYERS = new Map(), learn = () => { PLAYERS.clear(); for (const t of TEAMS) for (const n of t.players) PLAYERS.set(n, t); }; learn(); onContent.push(learn);
 const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
 const rated = (v, k) => Math.max(1, Math.round(1000 * (1 - Math.exp(-v / k))));
 const NATIONS = new Set(SERIES.filter((s) => !s.hasTable).flatMap((s) => s.teams));

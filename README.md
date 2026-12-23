@@ -1,18 +1,114 @@
+<div align="center">
+
+<img src="public/logo.webp" alt="Krikbuzz: live cricket scores" width="260">
+
 # Krikbuzz Live
 
-Real-time cricket match centre: live scoreboard, ball-by-ball feed, predictions, leaderboard, fan chat and "Ask the match". See [SPEC.md](SPEC.md) for the PRD.
+**A live cricket match centre with an AI that only says what the scorebook can prove.**
+
+[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Product spec](SPEC.md) · [API](#api) · [Run it yourself](#quick-start)
+
+![Node 24+](https://img.shields.io/badge/Node-24%2B-11713f) ![No build step](https://img.shields.io/badge/build_step-none-d3122e) ![WebSocket](https://img.shields.io/badge/realtime-WebSocket-151a2d) ![PWA](https://img.shields.io/badge/PWA-installable-151a2d)
+
+</div>
+
+<p align="center">
+  <img src="docs/welcome.webp" width="24%" alt="Opening screen with the Krikbuzz logo over a stadium at sunset">
+  <img src="docs/home.webp" width="24%" alt="Matches page with a live score, series and Test matches">
+  <img src="docs/live.webp" width="24%" alt="Live match with the scorecard">
+  <img src="docs/recap.webp" width="24%" alt="AI match recap with pictures from the match">
+</p>
+
+> Every team sheet, player, result and ticket is simulated. The free host sleeps when nobody visits, so the first visit can take about half a minute.
+
+## What it does
+
+| | |
+|---|---|
+| **Live, ball by ball** | Score, commentary, scorecard, partnership and win chance move with every ball. If your connection drops, you get every ball you missed, in order. |
+| **Ask the match** | Type or speak a question. Answers are worked out from the recorded balls, and a question the data cannot answer is refused, not guessed. |
+| **AI match reports** | A written recap with pictures, and a spoken summary in English, Hindi, Telugu, Tamil and Kannada. |
+| **Predict and climb** | Call the runs in the next over, score points, and watch the leaderboard change live. |
+| **Fan chat** | Live chat with a filter that catches abuse in several languages before anyone sees it. |
+| **The full picture** | Graphs, wagon wheel, pitch map, points tables, head to head, Test matches, player and team pages, rankings. |
+| **On your phone** | Installs to the home screen, opens offline, and can send wicket alerts while closed. |
+
+<p align="center">
+  <img src="docs/graphs.webp" width="30%" alt="Runs per over as a bar graph">
+  <img src="docs/news.webp" width="30%" alt="News written from the matches">
+</p>
+
+## The admin panel
+
+<p align="center"><img src="docs/admin.webp" width="92%" alt="Admin panel with a menu on the left and the coming matches on the right"></p>
+
+Open `/admin` and sign in with the admin email and password. It asks every time.
+
+- **Cricket:** add and remove matches and series, change player lists, set ranking points.
+- **Content:** write news, hide automatic stories, correct an AI report or have it written again.
+- **Fans:** how many people are watching, who joined, how predictions are going. Remove a chat message or an account.
+- **App:** switch any part off, such as chat or tickets, and it closes for everyone at once, on the server too.
+
+It never shows an email, a phone number, a photo or a password.
+
+## Quick start
 
 ```
 npm install
-npm start            # http://localhost:3000, demo match id "demo", a ball every 2.5s, loops forever
-npm test             # unit + contract + hub tests
-npm run load -- ws://localhost:3000 50 30     # 50 WS clients for 30s: gaps + latency
+npm start            # http://localhost:3000, a new ball every 2.5 seconds
+npm test             # unit, contract, security and live-connection tests
+npm run check        # tries every line of the required contract on the running app
+npm run load -- ws://localhost:3000 50 30     # 50 live connections for 30 seconds
 ```
-`npm run check` tests every line of the required contract against the running app and prints PASS or FAIL. Add a site address to check a live site: `npm run check -- https://your-site` only looks, and `--signup` after it also makes a test account there.
 
-Node >= 24 (uses built-in `node:sqlite`). No build step.
+Needs Node 24 or newer (it uses the built-in `node:sqlite`). It runs with no keys at all; keys switch on the AI, voice, sign-in codes and backup. `npm run check -- https://your-site` checks a live site by looking only; add `--signup` to also make a test account there.
 
-## Config (env)
+## How it works
+
+```mermaid
+flowchart LR
+  Sim[Match simulator] -->|one ball| DB[(SQLite)]
+  DB --> Hub[WebSocket hub]
+  Hub <-->|optional| R[(Redis pub/sub)]
+  Hub -->|balls, chat, leaderboard| Fan[Fan app]
+  Fan -->|sign in, predict, chat, ask| API[Express API]
+  API --> DB
+  API -->|facts only| AI[Gemini, Groq, OpenRouter]
+  AI -->|checked wording| API
+  Admin[Admin panel] -->|own session| API
+  DB -.->|encrypted copy| B[(Backup)]
+```
+
+**How does a reconnecting fan get missed balls?** The client remembers the last `seq` and connects with `?since=<seq>`. The server pages `seq > since` from the DB in chunks, in order, and the final chunk's query and the switch to "live" happen in the same synchronous tick, so no ball can slip between replay and live. Each socket tracks `lastSeq`: duplicates are dropped and a skipped seq triggers a DB catch-up. (Tested in `tests/contract.test.js`.)
+
+**How is the AI stopped from inventing stats?** (1) Q&A is answered deterministically from SQL-derived facts first. (2) The LLM only ever sees a facts JSON (never raw user text as instructions) and its output is accepted only if every digit, number-word and multi-word name appears in the facts; otherwise we fall back/refuse. (3) Questions the data can't answer (unknown players, forecasts, off-topic) are refused. (4) Commentary is built from the single ball's fields; a template line ships instantly with the ball and an LLM rewrite, if any, arrives later as a `commentary` message after the same validation. The LLM is never on the critical path.
+*Honest note:* with no API key set, commentary and summaries come from templates and chat moderation uses the built-in word filter. The tests use a stand-in model; the real ones were checked by hand.
+
+**What breaks first at 100,000 fans?** One Node process's WebSocket fan-out (CPU for the send loop, memory per socket, kernel fds) and SQLite's single writer. Mitigations in place: frame serialised once per ball, slow consumers dropped (they replay on reconnect), `REDIS_URL` pub/sub to shard sockets across instances, DB lease so one instance simulates. Next: LB across N WS nodes, Postgres, Redis-backed rate limits, CDN-cached snapshot for cold loads, read replicas for replay, and client reconnect jitter (already in the client).
+
+## Security and privacy
+
+- Passwords are hashed with scrypt. Emails and phone numbers are encrypted in the database and are never sent to other people.
+- The admin panel has its own session in a cookie that scripts cannot read. A fan's token, another site or the app's own admin token does not open it, and five wrong tries lock that address out for 15 minutes.
+- Sign-up can only ever make a fan. The one admin account comes from the server settings, and email codes and Google cannot sign in to it.
+- A strict content security policy, limits on how often each action can be used, and no secrets in this repository.
+- Not collected: location, contacts, date of birth, address, bank or card details. The app's Privacy Policy lists what is.
+
+## API
+
+| | |
+|---|---|
+| Accounts | `POST /api/auth/signup` · `POST /api/auth/login` |
+| Match | `GET /api/health` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` · `WS /ws?matchId=&since=` |
+| Fans | `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET, POST .../chat` · `POST .../ask` · `GET .../summary?innings=` |
+| Admin | `POST /api/matches/:id/simulate` with the admin's normal login. Everything under `/api/admin` needs the session from `/admin` |
+
+Errors look like `{ "error": { "code", "message" } }`. Predictions answer 400 if invalid and 409 if locked or repeated. Chat answers 422 if blocked and 429 if too fast. A part that is switched off answers 403 `switched_off`.
+
+## Settings
+
+<details><summary>All environment variables</summary>
+
 | Var | Default | |
 |---|---|---|
 | `PORT` / `DB_PATH` | 3000 / `krikbuzz.db` | |
@@ -29,33 +125,24 @@ Node >= 24 (uses built-in `node:sqlite`). No build step.
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
 | `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis within three minutes of fan activity and on shutdown, and is restored when the disk is empty. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 20,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
 
-Signup always creates a `fan`; the only way to get `admin` is the seeded account.
+</details>
 
-## API
-`GET /api/health` · `POST /api/auth/signup|login` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` · `WS /ws?matchId=&since=` · `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET|POST .../chat` · `POST .../ask` · `GET .../summary?innings=` · `POST .../simulate {balls}` (admin) · `GET /api/admin/overview` · `DELETE /api/admin/chat/:id` (admin).
-Errors: `{ "error": { "code", "message" } }`. Prediction: 400 invalid, 409 locked/duplicate. Chat: 422 blocked, 429 rate-limited.
+Put keys in a `.env` file, which git ignores. See [.env.example](.env.example).
 
-## Walkthrough answers
-**How does a reconnecting fan get missed balls?** The client remembers the last `seq` and connects with `?since=<seq>`. The server pages `seq > since` from the DB in chunks, in order, and the final chunk's query and the switch to "live" happen in the same synchronous tick, so no ball can slip between replay and live. Each socket tracks `lastSeq`: duplicates are dropped and a skipped seq triggers a DB catch-up. (Tested in `tests/contract.test.js`.)
+## Put it online (Render)
 
-**How is the AI stopped from inventing stats?** (1) Q&A is answered deterministically from SQL-derived facts first. (2) The LLM only ever sees a facts JSON (never raw user text as instructions) and its output is accepted only if every digit, number-word and multi-word name appears in the facts; otherwise we fall back/refuse. (3) Questions the data can't answer (unknown players, forecasts, off-topic) are refused. (4) Commentary is built from the single ball's fields; a template line ships instantly with the ball and an LLM rewrite, if any, arrives later as a `commentary` message after the same validation. The LLM is never on the critical path.
-*Honest note:* with no API key set, commentary/summaries are template-generated and moderation is heuristic. The LLM paths are unit-tested with an injected fake LLM, not against a live provider.
-
-**What breaks first at 100,000 fans?** One Node process's WebSocket fan-out (CPU for the send loop, memory per socket, kernel fds) and SQLite's single writer. Mitigations in place: frame serialised once per ball, slow consumers dropped (they replay on reconnect), `REDIS_URL` pub/sub to shard sockets across instances, DB lease so one instance simulates. Next: LB across N WS nodes, Postgres, Redis-backed rate limits, CDN-cached snapshot for cold loads, read replicas for replay, and client reconnect jitter (already in the client).
-
-## Verified
-- `npm test`: unit, contract (incl. WS replay, locking, scoring, rate limit, 422), AI guards, hub resilience.
-- Load (local, 2 instances + Redis, 50 WS clients, 30 s): 0 gaps, p95 6 ms. With Redis killed: 0 gaps, p95 ~250 ms; Redis restarted while running: instances re-subscribe on their own.
-- Live LLM calls verified against real Gemini and Groq keys; the LLM output is still gated by the grounding checks.
-- Live link (Render free plan), 50 WS clients for 40 s: 0 gaps, every client had each ball within 0.1 s of the others, reconnect replay in order.
-- **Not verified:** push and voice on a real phone.
-
-## Deploy (Render)
 1. Push this folder to a GitHub repo. 2. Render, New, Blueprint, pick the repo (it reads `render.yaml`). 3. Fill `ADMIN_PASSWORD` (and the LLM keys, optional). 4. Open `https://<service>.onrender.com/api/health`.
 Free-plan limits: the service sleeps after ~15 min idle (first request wakes it in ~30 s) and the SQLite file is on an ephemeral disk, so users and history reset on each deploy or restart unless `BACKUP_REDIS_URL` is set. With it, accounts come back, though anything done in the last three minutes or while two versions overlap during a deploy can be lost. For anything that must stay up, use a paid plan with a persistent disk mounted at `DB_PATH`.
 
-## Layout
-`src/game.js` pure logic · `src/store.js` SQLite · `src/hub.js` WS · `src/ai.js` AI + guards · `src/simulator.js` · `src/app.js` routes · `public/` client + PWA.
+## Checked
+
+- 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
+- 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
+- **Not checked yet:** alerts and voice on a real phone, and the voice summaries with native speakers.
+
+## Where things are
+
+`src/game.js` rules and schedule · `src/simulator.js` the live match · `src/store.js` database · `src/hub.js` live connections · `src/ai.js` AI and its checks · `src/content.js` what the admin changed · `src/app.js` routes · `public/` the app and the admin page · `tests/`
 
 ## Alerts while the app is closed
 

@@ -21,7 +21,7 @@ test('live and finished matches have the same sections in the same order, and ev
   const list = (n) => app.match(new RegExp(`const ${n} = \\[(.*?)\\]`))[1].replace(/['\s]/g, '').split(',');
   assert.deepEqual(list('TABS'), ['overview', 'summary', 'scorecard', 'commentary', 'stats', 'graphs', 'squads', 'table', 'h2h']); assert.doesNotMatch(app, /PAST_TABS/);
   assert.deepEqual(list('MORE'), ['predict', 'leaderboard', 'chat', 'ask']); for (const t of list('MORE')) assert.ok(body('livePanel').includes(`'${t}'`), t);
-  const sections = (route, hasTable) => new Function('S', 'liveNo', 'seriesOf', `${app.match(/const TABS = .*/)[0]}\n${app.match(/const EVENT_TABS = .*/)[0]}\n${app.match(/const matchNoNow = .*/)[0]}\n${app.match(/const inLeague = .*/)[0]}\n${app.match(/const tabList = .*/)[0]}\nreturn tabList();`)({ route, m: {}, results: [] }, () => 7, () => ({ hasTable }));
+  const sections = (route, hasTable) => new Function('S', 'liveNo', 'seriesOf', 'gone', `${app.match(/const TABS = .*/)[0]}\n${app.match(/const EVENT_TABS = .*/)[0]}\n${app.match(/const matchNoNow = .*/)[0]}\n${app.match(/const inLeague = .*/)[0]}\n${app.match(/const tabList = .*/)[0]}\nreturn tabList();`)({ route, m: {}, results: [] }, () => 7, () => ({ hasTable }), () => false);
   for (const league of [true, false]) { const live = sections({ name: 'match' }, league); assert.deepEqual(live, sections({ name: 'result', no: 3 }, league)); assert.equal(live.length, 8); assert.equal(live.at(-1), league ? 'table' : 'h2h'); }
 });
 
@@ -120,7 +120,7 @@ test('a series opened directly waits for the live match before it lists upcoming
 test('the bottom bar is Matches, News, Play and Account, in that order', () => {
   const html = src('index.html'), bar = html.slice(html.indexOf('class="tabbar"'), html.indexOf('</nav>', html.indexOf('class="tabbar"')));
   assert.deepEqual([...bar.matchAll(/data-nav="(\w+)"/g)].map((m) => m[1]), ['home', 'news', 'play', 'account']);
-  assert.match(src('shell.css'), /\.tabbar ul\{display:grid;grid-template-columns:repeat\(4,1fr\)/);
+  assert.match(src('shell.css'), /\.tabbar ul\{display:grid;grid-auto-flow:column;grid-auto-columns:1fr/);
   assert.match(body('route'), /top = \['home', 'news', 'play', 'account'\]/);
   assert.match(body('route'), /account: 'account'/);
 });
