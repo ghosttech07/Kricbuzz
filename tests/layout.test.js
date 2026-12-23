@@ -24,8 +24,11 @@ test('the match page opens on Summary, Scorecard, Statistics and still has every
   assert.match(app, /live: 'Summary'/); assert.match(app, /stats: 'Statistics'/);
 });
 
-test('the home live card shows the current over without opening the match', () => {
-  assert.match(body('liveCard'), /overStrip\(\)/);
+test('the live match is a normal card in its own Live section, not a banner on top of the matches page', () => {
+  assert.doesNotMatch(body('homeView'), /liveSlot/);
+  assert.match(body('renderHomeBody'), /f === 'all' \|\| f === 'live'\) parts\.push\(subHead\('Live'\), h\('div', \{ id: 'liveSlot' \}\)\)/);
+  assert.match(body('renderHomeLive'), /liveCard\(\{ small: true \}\)/);
+  assert.doesNotMatch(body('liveCard'), /overStrip/);
 });
 
 test('the welcome screen is a headline, one line and Continue: no scoreboard, no feature list', () => {

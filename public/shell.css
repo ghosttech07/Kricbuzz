@@ -305,10 +305,6 @@ html[data-theme=light]{background:#f3f4f9}
 /* the batting score is the one thing the eye should land on */
 .team:not(.off):not(.win):not(.lose) .tscore{font-size:28px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .team:not(.off):not(.win):not(.lose) .tscore small{font-size:14px;font-weight:600;letter-spacing:0}
-.over-strip{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12px;font-weight:700;color:var(--muted)}
-.over-strip>span{flex:none}
-.over-strip .balls{display:flex;gap:6px;flex-wrap:wrap;overflow:visible;min-width:0}
-.over-strip .ball{flex:none;width:auto;min-width:28px;height:28px;padding:0 6px;border-radius:14px;font-size:12px}
 /* a four must be readable on white */
 :root[data-theme=light] .ball.b4{background:#2152d9;border-color:#2152d9;color:#fff}
 /* welcome: headline and one line on the sky, Continue at the foot */

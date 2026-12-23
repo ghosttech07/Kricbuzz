@@ -83,11 +83,11 @@ const pairOf = (label, names, on) => { const btns = names.map((n, k) => h('butto
 const segBar = (label, items) => h('nav', { class: 'segbar', 'aria-label': label }, items.map(([t, href, on]) => h('a', { href, 'aria-current': on ? 'page' : null }, t)));
 const footNote = (t) => h('p', { class: 'foot-note' }, t);
 /** One score card for every match in the app: both teams, the state between them, and one line underneath. */
-function matchCard({ id, href, label, sub, fav, sides, kind, line, extra, small = true }) {
+function matchCard({ id, href, label, sub, fav, sides, kind, line, small = true }) {
   return h('a', { id, class: `score-card mlink${small ? ' sm' : ''}`, href, 'aria-label': label },
     sub ? h('div', { class: 'sc-sub' }, h('span', {}, sub), fav) : null,
     h('div', { class: 'sc-row' }, teamBox(...sides[0]), teamBox(...sides[1]), badgeEl(kind)),
-    h('div', { class: 'sc-line' }, line), extra);
+    h('div', { class: 'sc-line' }, line));
 }
 const placeOf = (no) => { const f = fixtureOf(no); return `${f.competition} · ${f.venue.name}, ${f.venue.city}`; };
 function liveSides(m, card) {
@@ -132,10 +132,9 @@ const badgeEl = (kind) => h('span', { class: `badge ${kind === 'live' ? (S.conn 
 
 /* ---------- home ---------- */
 
-function liveCard({ id, small = false, sub = true, strip = true } = {}) {
+function liveCard({ id, small = false, sub = true } = {}) {
   const m = S.m, no = liveNo();
-  return matchCard({ id, small, href: '#/match/live', label: `${matchLabel(no)}, live. ${liveStatus(m, sc())}. Open match`, sub: sub ? placeOf(no) : null, fav: favTag(no), sides: liveSides(m, sc()), kind: 'live', line: liveStatus(m, sc()),
-    extra: strip ? overStrip() ?? (m.toss ? h('p', { class: 'sc-toss' }, m.toss.text) : null) : null });
+  return matchCard({ id, small, href: '#/match/live', label: `${matchLabel(no)}, live. ${liveStatus(m, sc())}. Open match`, sub: sub ? placeOf(no) : null, fav: favTag(no), sides: liveSides(m, sc()), kind: 'live', line: liveStatus(m, sc()) });
 }
 function resultCard(r, { sub = true } = {}) {
   return matchCard({ href: `#/result/${r.matchNo}/scorecard`, label: `${matchLabel(r.matchNo)}, ${r.result}. Open scorecard`, sub: sub ? placeOf(r.matchNo) : null, fav: favTag(r.matchNo), sides: resultSides(r), kind: 'done', line: r.result });
@@ -152,15 +151,16 @@ function homeView() {
   const v = $('#view'), f = S.filter;
   const chips = h('div', { class: 'segbar', role: 'group', 'aria-label': 'Filter matches' }, [['all', 'All'], ['live', 'Live'], ['results', 'Results'], ['upcoming', 'Upcoming']].map(([k, t]) =>
     h('button', { type: 'button', 'data-f': k, 'aria-pressed': f === k, onclick: () => { S.filter = k; homeView(); $(`.segbar [data-f=${k}]`)?.focus({ preventScroll: true }); } }, t)));
-  v.replaceChildren(h('div', { class: 'home' }, h('h1', { class: 'sr-only' }, 'Matches'), h('div', { id: 'liveSlot' }), chips, h('div', { id: 'homeBody' }), h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.')));
+  v.replaceChildren(h('div', { class: 'home' }, h('h1', { class: 'sr-only' }, 'Matches'), chips, h('div', { id: 'homeBody' }), h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.')));
   renderHomeBody();
 }
-function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard() : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
+function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard({ small: true }) : S.loadErr ? errBox(`Couldn't load the live match: ${S.loadErr}`, load) : skel()); }
 function renderHomeBody() {
   const body = $('#homeBody'); if (!body) return;
   const f = S.filter, parts = [];
-  if (f === 'live') parts.push(footNote('One match is live at a time. The next one starts soon after it ends.'));
   if (f === 'all') parts.push(subHead('Series', h('a', { class: 'link', href: '#/series' }, 'See all')), h('div', { class: 'series-row' }, SERIES.map((x) => h('a', { class: 'series-chip', href: `#/series/${x.slug}` }, x.name))));
+  if (f === 'all' || f === 'live') parts.push(subHead('Live'), h('div', { id: 'liveSlot' }));
+  if (f === 'live') parts.push(footNote('One match is live at a time. The next one starts soon after it ends.'));
   if (f === 'all' || f === 'results') {
     const all = S.results ?? [], list = f === 'all' ? all.slice(0, 5) : all.slice(0, 20);
     parts.push(subHead('Results', all.length ? `${all.length} played` : null),
@@ -498,11 +498,6 @@ const mtable = (cls, label, heads, rows, none) => h('section', { class: 'card' }
 const batTable = (label, list, inn, live) => mtable('bat', label, ['Batter', 'R', 'B', '4s', '6s', 'SR'], list.map((b) => h('tr', { class: b.out ? '' : 'on' }, nameCell(b.name, (inn + 1) % 2, b.out ? shortHow(b.how) : live && b.onStrike ? 'on strike' : 'not out'), [`${b.runs}${b.out ? '' : '*'}`, b.balls, b.fours, b.sixes, b.strikeRate.toFixed(1)].map((v) => h('td', {}, v)))), 'Waiting for the innings to start');
 const bowlTable = (label, list, inn, on) => mtable('bowl', label, ['Bowler', 'O', 'R', 'W', 'Econ'], list.map((x) => h('tr', { class: on(x) ? 'on' : '' }, nameCell(x.name, inn % 2), [x.overs, x.runs, x.wickets, x.economy.toFixed(1)].map((v) => h('td', {}, v)))), 'No balls bowled yet');
 const thisOver = () => { const last = S.inn.at(-1); return { last, balls: last ? S.inn.filter((b) => b.over === last.over) : [] }; };
-/* the current over as small chips, for the home card */
-function overStrip() {
-  const { last, balls } = thisOver(); if (!last) return null;
-  return h('div', { class: 'over-strip' }, h('span', {}, `Over ${last.over + 1}`), h('div', { class: 'balls' }, balls.map(ballEl)));
-}
 function overCard(p) {
   const { last: lastBall, balls: over } = thisOver();
   const slots = Array.from({ length: lastBall ? Math.max(0, 6 - over.filter((b) => b.legal).length) : 6 }, () => h('span', { class: 'ball slot', 'aria-hidden': 'true' }));
@@ -680,7 +675,7 @@ function askPanel(p) {
 /* ---------- the four main pages: news, tickets, ask AI, play ---------- */
 const pageHead = (t) => { setTitle(t); return h('h1', { class: 'sr-only' }, t); };
 function miniScore() {
-  return S.m ? liveCard({ id: 'mini', strip: false, sub: S.route.name === 'news' }) : h('div', { id: 'mini', class: 'skeleton', style: 'height:140px;margin-bottom:14px' });
+  return S.m ? liveCard({ id: 'mini', sub: S.route.name === 'news' }) : h('div', { id: 'mini', class: 'skeleton', style: 'height:140px;margin-bottom:14px' });
 }
 const paintMini = () => { const el = $('#mini'); if (el) el.replaceWith(miniScore()); };
 
@@ -734,7 +729,7 @@ function seriesTable(d) {
 function seriesMatches(d) {
   const next = (S.m ? Array.from({ length: FIXTURES.length }, (_, i) => liveNo() + i) : []).filter((no) => seriesOf(no).slug === d.slug).slice(0, 3), live = S.m && next[0] === liveNo();
   const soon = live ? next.slice(1) : next;
-  return [...seriesScore(d), ...(live ? [subHead('Live'), liveCard({ small: true, sub: false, strip: false })] : []),
+  return [...seriesScore(d), ...(live ? [subHead('Live'), liveCard({ small: true, sub: false })] : []),
     ...(soon.length ? [subHead('Upcoming'), listCard(soon.map((no) => { const f = fixtureOf(no); return liRow({ left: twoLogos(f.teams), title: `${f.teams[0].name} v ${f.teams[1].name}`, sub: `${f.venue.name}, ${f.venue.city}`, right: chev(), href: `#/event/${no}` }); }))] : []),
     subHead('Results', d.results.length ? `${d.played} played` : null), ...(d.results.length ? d.results.map((r) => resultCard(r, { sub: false })) : [emptyCard('No finished matches in this series yet.')])];
 }

@@ -4,7 +4,7 @@ body.mp[data-page=home] .brand-c{display:flex;color:#fff}
 /* red band behind the first card */
 #main{position:relative}#view{position:relative}
 body.pg #main::before{content:"";position:absolute;inset:0 0 auto;height:92px;background:var(--m-red);border-radius:0 0 22px 22px}
-body.pg[data-page=series] #main::before{height:40px}
+body.pg:is([data-page=home],[data-page=series]) #main::before{height:40px}
 body.pg #view{padding:4px 0 32px}
 :root body.mp::before{display:none}
 body.mp .home,body.mp .acc{padding:0}
@@ -48,9 +48,6 @@ body.mp .home,body.mp .acc{padding:0}
 .sc-sub>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :root body.mp .fav-tag{flex:none;margin-left:auto;color:var(--m-red)}
 .sc-line{margin:14px -14px 0;padding:11px 14px;min-height:42px;box-sizing:border-box;border-top:1px solid var(--m-line);text-align:center;font-size:14px;line-height:20px;font-weight:700;color:var(--m-red)}
-.sc-toss{margin:-6px 0 0;padding:0 0 12px;text-align:center;font-size:12px;line-height:16px;color:var(--m-mute)}
-.mlink .over-strip{justify-content:center;margin:0 -14px;padding:10px 14px;border-top:1px solid var(--m-line)}
-body.mp .mlink .over-strip .ball{min-width:28px;height:28px;font-size:12px}
 .sm .tbox img,.sm .tbox .crest{width:40px;height:40px}.sm .tbox-top{min-height:40px}
 .sm .tbox-score b{font-size:20px;line-height:24px}.sm .tbox-score span{font-size:12px;line-height:15px}
 :root body.mp .sm .badge{margin-top:11px;font-size:12px}
