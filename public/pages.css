@@ -4,7 +4,7 @@ body.mp[data-page=home] .brand-c{display:flex;color:#fff}
 /* red band behind the first card */
 #main{position:relative}#view{position:relative}
 body.pg #main::before{content:"";position:absolute;inset:0 0 auto;height:92px;background:var(--m-red);border-radius:0 0 22px 22px}
-body.pg:is([data-page=home],[data-page=series],[data-page=serieslist],[data-page=rankings],[data-page=following],[data-page=tickets]) #main::before{height:40px}
+body.pg:is([data-page=home],[data-page=series],[data-page=serieslist],[data-page=rankings],[data-page=people],[data-page=tickets]) #main::before{height:40px}
 body.pg #view{padding:4px 0 32px}
 :root body.mp::before{display:none}
 body.mp .home,body.mp .acc{padding:0}
@@ -212,6 +212,7 @@ button.li{width:100%;border:0;background:none;font:inherit;text-align:left;curso
 body.mp .rows dt{flex:none}body.mp .rows dd{min-width:0;overflow-wrap:anywhere}
 :root body.mp .legal{padding:4px 16px 16px}.legal h2{margin:16px 0 4px;font-size:15px;line-height:20px;font-weight:700}.legal p{margin:0;max-width:68ch;font-size:14px;line-height:21px;color:var(--m-mute)}
 :root body.mp .error{color:#a3102a}
+:root body.mp .find{margin-bottom:14px;padding:0}:root body.mp .find input{display:block;width:100%;height:52px;padding:0 16px;border:0;border-radius:14px;background:#fff;box-shadow:none;color:var(--m-ink);font-size:16px}.find input:focus-visible{outline:2px solid var(--m-red);outline-offset:-2px}
 /* series dates and state, tour score, following, rankings, profile photo */
 .s-state{flex:none;padding:3px 9px;border-radius:10px;background:var(--m-chip);font-size:12px;line-height:16px;font-weight:600;color:var(--m-mute)}
 .s-state.on{background:var(--m-red);color:#fff}.s-state.soon{background:#fdecef;color:#a3102a}

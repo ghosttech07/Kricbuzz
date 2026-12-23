@@ -13,7 +13,7 @@ import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.
 import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
-import { rankings, tourScore, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
+import { trending, rankings, tourScore, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
 import { syncSeasons } from './seasons.js';
 import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS } from './game.js';
 
@@ -283,6 +283,18 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
   const ranks = memo(5000, () => { const r = rows(); return rankings(r.bat, r.bowl); });
   const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g][k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
+  /* most searched and trending. A visitor counts once an hour per name, so nobody can push a name up by tapping it */
+  const seenSearch = new Map(), searchHits = new Map(), hot = memo(5000, () => { const r = rows(); return trending(r.bat, r.bowl, allResults()); });
+  const known = { player: (id) => TEAMS.some((t) => t.players.includes(id)), team: (id) => TEAMS.some((t) => t.slug === id) };
+  app.get('/api/popular', (_req, res) => res.json({ players: { trending: hot().players, searched: store.topSearches('player') }, teams: { trending: hot().teams, searched: store.topSearches('team') } }));
+  app.post('/api/popular', (req, res) => {
+    const { kind, id } = req.body ?? {}; if (!Object.hasOwn(known, String(kind)) || typeof id !== 'string' || !known[kind](id)) return err(res, 400, 'unknown', 'Unknown player or team');
+    if (window(searchHits, req.ip, 60, 60000)) return err(res, 429, 'rate_limited', 'Too many searches. Try again soon');
+    const now = Date.now(), key = `${req.ip}|${kind}|${id}`;
+    if (seenSearch.size > 5000) for (const [k, t] of seenSearch) if (now - t > 3600000) seenSearch.delete(k);
+    if (now - (seenSearch.get(key) ?? 0) > 3600000 && seenSearch.size < 50000) { seenSearch.set(key, now); store.addSearch(kind, id); }
+    res.sendStatus(204);
+  });
   app.get('/api/rankings', (_req, res) => { const top = (g) => Object.fromEntries(Object.entries(ranks()[g]).map(([k, list]) => [k, list.slice(0, 50)])); res.json({ men: top('men'), women: top('women'), simulated: true }); });
   app.get('/api/players', (req, res) => {
     const names = [...new Set(String(req.query.names ?? '').split(',').filter(Boolean))], n = String(req.query.names ?? '').split(',').length;

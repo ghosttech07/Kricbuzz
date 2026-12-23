@@ -71,6 +71,20 @@ export function rankings(batRows, bowlRows) {
   return { men: side(false), women: side(true) };
 }
 
+/** Who is doing best in the last 20 matches. results: newest first. */
+export function trending(batRows, bowlRows, results, limit = 5) {
+  const last = results.slice(0, 20), from = last.length ? last.at(-1).matchNo * 2 - 1 : Infinity, by = new Map(), sides = new Map();
+  const at = (name) => by.get(name) ?? by.set(name, { runs: 0, wickets: 0 }).get(name);
+  for (const x of batRows) if (x.innings >= from) at(x.name).runs += x.runs;
+  for (const x of bowlRows) if (x.innings >= from) at(x.name).wickets += x.wickets;
+  for (const res of last) { const w = winnerIdx(res); res.teams.forEach((t, i) => { const s = sides.get(t.name) ?? sides.set(t.name, { won: 0, played: 0 }).get(t.name); s.played++; if (w === i) s.won++; }); }
+  const score = ([, t]) => t.runs + t.wickets * 20;
+  return {
+    players: [...by].filter(([name, t]) => PLAYERS.has(name) && score([name, t]) > 0).sort((a, b) => score(b) - score(a) || a[0].localeCompare(b[0])).slice(0, limit).map(([id, t]) => ({ id, note: `${[t.runs ? n(t.runs, 'run') : null, t.wickets ? n(t.wickets, 'wicket') : null].filter(Boolean).join(', ')} lately` })),
+    teams: [...sides].filter(([name, t]) => t.won > 0 && t.played > 1 && teamByName(name)).sort(([x, a], [y, b]) => b.won / b.played - a.won / a.played || b.won - a.won || x.localeCompare(y)).slice(0, limit).map(([name, t]) => ({ id: teamByName(name).slug, note: `Won ${t.won} of last ${t.played}` })),
+  };
+}
+
 /** The tour being played now. A tour has a fixed number of matches and is played again later, so only the newest set counts. results: newest first. */
 export function tourScore(teams, results, of) {
   const played = results.length ? results.length % of || of : 0, won = [0, 0]; let tied = 0;

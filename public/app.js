@@ -49,7 +49,6 @@ const matchLabel = (no) => `${fixtureOf(no).competition} · Match ${no}`;
 const liveNo = () => Math.ceil((S.m?.innings ?? 1) / 2);
 const teamBy = (name) => TEAMS.find((t) => t.name === name);
 const plink = (n) => h('a', { class: 'plink', href: `#/player/${encodeURIComponent(n)}` }, n);
-const tlink = (t) => h('a', { class: 'plink', href: `#/team/${t.slug}` }, t.name);
 const following = (slug) => S.follow.includes(slug);
 const followsMatch = (no) => fixtureOf(no).teams.some((t) => following(t.slug));
 const favTag = (no) => (followsMatch(no) ? h('span', { class: 'fav-tag' }, '★ My team') : null);
@@ -375,7 +374,7 @@ async function load() {
   } catch (e) { S.loadErr = e.message; }
   S.loading = false; S.fresh = 0;
   const err = $('#scoreErr'); if (err) { err.textContent = S.loadErr ? `Couldn't load the match: ${S.loadErr}` : ''; err.hidden = !S.loadErr; }
-  renderHomeBody(); renderMatch(); refreshEta(); refreshNow(); if (S.route.name === 'match') keepChat(); else if (['tickets', 'ask', 'play', 'series', 'following'].includes(S.route.name)) route(true);
+  renderHomeBody(); renderMatch(); refreshEta(); refreshNow(); if (S.route.name === 'match') keepChat(); else if (['tickets', 'ask', 'play', 'series'].includes(S.route.name)) route(true);
 }
 
 /* ---------- websocket with gapless reconnect ---------- */
@@ -813,21 +812,32 @@ async function rankingsView(side, kind) {
   v.replaceChildren(...head, list.length ? listCard(list.map((x) => liRow({ left: [h('span', { class: `rank${x.rank <= 3 ? ' top' : ''}` }, x.rank), logoImg(teamBy(x.team).logo, 34)], title: x.name, sub: `${x.team} · ${x.note}`, right: val(x.rating), href: `#/player/${encodeURIComponent(x.name)}` })))
     : emptyCard(kind === 'allRounders' ? 'No one has both scored runs and taken a wicket yet.' : 'No rankings yet. They appear after the first match.'), footNote('Krikbuzz ratings out of 1,000, worked out from the matches in this app. The players are made up, so these are not ICC rankings.'));
 }
-async function followingView(tab) {
-  const v = $('#view'), tok = S.nav, again = () => followingView(tab), head = [pageHead('Following'), segBar('Following', [['teams', 'Teams'], ['players', 'Players']].map(([k, t]) => [t, `#/following/${k}`, k === tab]))];
-  if (!S.m) return v.replaceChildren(...head, S.loadErr ? errBox(`Couldn't load the match: ${S.loadErr}`, load) : skel());
-  const teamRow = (t) => liRow({ left: logoImg(t.logo, 40), title: tlink(t), sub: nowEl(t.slug), right: followBtn(t.name, () => following(t.slug), () => toggleFollow(t), again) });
-  const mine = TEAMS.filter((t) => following(t.slug));
-  if (tab === 'teams') {
-    const more = [...new Set(currentSeries(Date.now(), seriesOf(liveNo()).slug).flatMap((x) => x.teams))].filter((t) => !following(t.slug));
-    return v.replaceChildren(...head, mine.length ? listCard(mine.map(teamRow)) : emptyCard('You are not following any teams yet.'), ...(more.length ? [subHead('Teams playing now or soon'), listCard(more.map(teamRow))] : []));
-  }
-  v.replaceChildren(...head, skel());
-  let ps, top; try { [ps, top] = await Promise.all([S.followP.length ? api(`/players?names=${encodeURIComponent(S.followP.join(','))}`).then((r) => r.players) : [], api('/rankings')]); } catch (e) { if (tok === S.nav) v.replaceChildren(...head, failBox('your players', again)(e)); return; }
-  if (tok !== S.nav) return;
-  const btn = (n) => followBtn(n, () => followingP(n), () => toggleFollowP(n), again), tips = [...top.men.batting.slice(0, 4), ...top.women.batting.slice(0, 4), ...top.men.bowling.slice(0, 2)].filter((x, i, a) => !followingP(x.name) && a.findIndex((o) => o.name === x.name) === i);
-  v.replaceChildren(...head, ps.length ? listCard(ps.map((p) => liRow({ left: logoImg(p.logo, 40), title: plink(p.name), sub: [nowEl(p.teamSlug), h('br'), lastText(p), rankText(p) ? [h('br'), rankText(p)] : null], right: btn(p.name) }))) : emptyCard('Follow a player to see when they play, how their last match went and where they rank.'),
-    ...(tips.length ? [subHead('Top players', h('a', { class: 'link', href: '#/rankings' }, 'All rankings')), listCard(tips.map((x) => liRow({ left: logoImg(teamBy(x.team).logo, 40), title: plink(x.name), sub: `${x.team} · ${x.note}`, right: btn(x.name) })))] : []));
+/** The Players page and the Teams page: search, the ones you follow, trending, and most searched. */
+async function peopleView(kind) {
+  const v = $('#view'), tok = S.nav, isP = kind === 'player', word = isP ? 'players' : 'teams', all = isP ? TEAMS.flatMap((t) => t.players.map((name) => ({ id: name, name, team: t }))) : TEAMS.map((t) => ({ id: t.slug, name: t.name, team: t }));
+  const byId = new Map(all.map((x) => [x.id, x])), is = (id) => (isP ? followingP(id) : following(id)), href = (id) => (isP ? `#/player/${encodeURIComponent(id)}` : `#/team/${id}`);
+  let hot = null, mine = [], failed = null;
+  const row = (id, sub, onclick) => { const x = byId.get(id); return liRow({ left: logoImg(x.team.logo, 40), title: h('a', { class: 'plink', href: href(id), onclick }, x.name), sub, right: followBtn(x.name, () => is(id), () => (isP ? toggleFollowP(id) : toggleFollow(x.team)), changed) }); };
+  const followed = () => {
+    const ids = (isP ? S.followP : S.follow).filter((id) => byId.has(id)), info = new Map(mine.map((p) => [p.name, p]));
+    return [subHead('Following', plural(ids.length, isP ? 'player' : 'team')), ids.length ? listCard(ids.map((id) => { const p = info.get(id); return row(id, [nowEl(byId.get(id).team.slug), p ? [h('br'), lastText(p), rankText(p) ? [h('br'), rankText(p)] : null] : null]); })) : emptyCard(`You are not following any ${word} yet. Search, or tap Follow below.`)];
+  };
+  const found = (q) => {
+    const hits = all.filter((x) => `${x.name} ${isP ? x.team.name : x.team.short}`.toLowerCase().includes(q)).sort((a, b) => b.name.toLowerCase().startsWith(q) - a.name.toLowerCase().startsWith(q)), count = (id) => () => { api('/popular', { method: 'POST', body: { kind, id } }).catch(() => {}); };
+    return [subHead('Search results', `${hits.length} found`), hits.length ? listCard(hits.slice(0, 20).map((x) => row(x.id, isP ? x.team.name : nowEl(x.id), count(x.id)))) : emptyCard(`No ${word} match that. Check the spelling.`), hits.length > 20 ? footNote('Showing the first 20. Type more to narrow it down.') : null];
+  };
+  const body = h('div'), box = h('input', { type: 'search', placeholder: `Search ${all.length} ${word}`, 'aria-label': `Search ${word}`, maxlength: '40', autocomplete: 'off', oninput: () => draw() });
+  const draw = () => {
+    const q = box.value.trim().toLowerCase(); if (q) return body.replaceChildren(...found(q).filter(Boolean));
+    const lists = failed ? [failBox(`trending ${word}`, get)(failed)] : !hot ? [skel()] : [
+      subHead('Trending', 'Last 20 matches'), hot.trending.length ? listCard(hot.trending.map((x) => row(x.id, isP ? `${byId.get(x.id).team.name} · ${x.note}` : x.note))) : emptyCard('Nothing yet. This fills in as matches finish.'),
+      subHead('Most searched'), hot.searched.length ? listCard(hot.searched.map((x) => row(x.id, `${isP ? `${byId.get(x.id).team.name} · ` : ''}${x.n === 1 ? '1 search' : `${num(x.n)} searches`}`))) : emptyCard(`No searches yet. The ${word} people look up most show here.`)];
+    body.replaceChildren(...followed(), ...lists, h('a', { class: 'btn more', href: isP ? '#/rankings' : '#/series' }, isP ? 'See player rankings' : 'See all series'));
+  };
+  const details = async () => { if (isP && S.followP.length) { try { mine = (await api(`/players?names=${encodeURIComponent(S.followP.join(','))}`)).players; } catch { /* names and match times still show */ } } };
+  async function changed() { draw(); await details(); if (tok === S.nav && !box.value.trim()) draw(); }
+  async function get() { failed = null; try { const [d] = await Promise.all([api('/popular'), details()]); hot = d[word]; } catch (e) { failed = e; } if (tok === S.nav) draw(); }
+  v.replaceChildren(pageHead(isP ? 'Players' : 'Teams'), h('div', { class: 'card find', role: 'search' }, box), body); draw(); get();
 }
 async function playerView(name) {
   const v = $('#view'), tok = S.nav; v.replaceChildren(pageHead('Player'), skel(), skel());
@@ -875,9 +885,9 @@ function moreCard() {
   const row = menuRow;
   return h('div', {}, subHead('Your stuff'), listCard(
     row('ticket', 'Tickets', 'Your bookings, and seats for upcoming matches', '#/tickets'),
-    row('star', 'Teams you follow', S.follow.length ? plural(S.follow.length, 'team') : 'When they play next', '#/following/teams'),
-    row('user', 'Players you follow', S.followP.length ? plural(S.followP.length, 'player') : 'When they play, last match and ranking', '#/following/players'),
-    row('rank', 'Player rankings', 'Men and women', '#/rankings'),
+    row('user', 'Players', null, '#/players'),
+    row('star', 'Teams', null, '#/teams'),
+    row('rank', 'Player rankings', 'ICC-style rankings', '#/rankings'),
     S.user ? row('lock', 'Change password', null, '#/password') : null,
     row('ai', 'Ask AI', 'Questions about the live match', '#/ask')));
 }
@@ -1171,7 +1181,7 @@ function parseRoute() {
   if (a === 'event' && Number(b) > 0) return { name: 'event', no: Number(b), tab: c === 'tickets' ? 'tickets' : 'overview' };
   if (a === 'series' && /^\d{4}$/.test(b ?? '')) return { name: 'serieslist', year: Number(b) };
   if (a === 'rankings') return { name: 'rankings', side: b === 'women' ? 'women' : 'men', kind: RANKS.some(([k]) => k === c) ? c : 'batting' };
-  if (a === 'following') return { name: 'following', tab: b === 'players' ? 'players' : 'teams' };
+  if (a === 'players' || a === 'teams') return { name: 'people', kind: a === 'players' ? 'player' : 'team' };
   if (a === 'series' || a === 'stats') { const d = location.hash.split('/')[4]; return a === 'series' && b ? { name: 'series', slug: b, tab: c || 'overview', key: d } : { name: 'serieslist' }; }
   if (a === 'team' && b) return { name: 'team', slug: b };
   if (a === 'player' && b) { let n = b; try { n = decodeURIComponent(b); } catch {} return { name: 'player', who: n }; }
@@ -1181,14 +1191,14 @@ function parseRoute() {
 }
 function route(keepScroll = false) {
   S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', rankings: ' · Player rankings', following: ' · Following', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', rankings: ' · Player rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
-  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', following: 'account', password: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
+  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const onMatch = ['match', 'result', 'event'].includes(r.name); document.body.classList.toggle('pg', !onMatch); document.body.dataset.page = r.name; $('meta[name=theme-color]').content = '#d3122e'; $('#barTitle').hidden = r.name === 'home'; setTitle('');
   $('#acct').style.visibility = r.name === 'signin' ? 'hidden' : ''; // that page already has the form
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player', 'series'].includes(r.name);
-  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'rankings') rankingsView(r.side, r.kind); else if (r.name === 'following') followingView(r.tab); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
+  if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'rankings') rankingsView(r.side, r.kind); else if (r.name === 'people') peopleView(r.kind); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 }
 $('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };

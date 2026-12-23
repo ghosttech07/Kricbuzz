@@ -77,9 +77,9 @@ test('a photo must really be a picture, and must be sent already shrunk', async 
 });
 
 test('Account has followed teams, followed players, rankings, a notifications switch and a photo with a 20 MB limit', () => {
-  for (const x of ['#/following/teams', '#/following/players', '#/rankings', '#/tickets', '#/ask']) assert.ok(body('moreCard').includes(x), x);
+  for (const x of ['#/teams', '#/players', '#/rankings', '#/tickets', '#/ask']) assert.ok(body('moreCard').includes(x), x);
   assert.match(body('settingsCard'), /setAlerts\(/); assert.match(app, /const PHOTO_MAX = 20 \* 1024 \* 1024/); assert.match(body('pickPhoto'), /file\.size > PHOTO_MAX/);
-  for (const p of ['following', 'rankings']) assert.match(body('parseRoute'), new RegExp(`'${p}'`));
+  for (const p of ['rankings']) assert.match(body('parseRoute'), new RegExp(`'${p}'`));
   assert.match(body('signOut'), /S\.photo = null/);
 });
 
@@ -97,4 +97,32 @@ test('a tour shows the series being played now: wins, matches played out of the 
   assert.deepEqual(go([m(5, 1), m(5, 1), m(5, 1), m(1, 5)]), { won: [0, 1], played: 1, of: 3, line: 'AUS lead by 1 match' }); // the next series starts again
   assert.equal(go([]).line, 'No matches played yet'); assert.equal(go([m(3, 3), m(3, 3), m(3, 3)]).line, 'Series drawn 0–0');
   assert.match(body('seriesScore'), /played/); assert.match(body('seriesScore'), /\.short/);
+});
+
+test('Account says just Players and Teams, with nothing under them', () => {
+  assert.match(body('moreCard'), /row\('user', 'Players', null, '#\/players'\)/); assert.match(body('moreCard'), /row\('star', 'Teams', null, '#\/teams'\)/);
+  assert.match(body('parseRoute'), /'players'/); assert.match(body('parseRoute'), /'teams'/);
+});
+
+test('Players and Teams each have a search, the follow list, trending and most searched', () => {
+  for (const x of ["type: 'search'", "'Following'", "'Trending'", "'Most searched'", 'followBtn(']) assert.ok(body('peopleView').includes(x), x);
+});
+
+test('searches are counted once per visitor, only for real players and teams, and the most searched comes first', async () => {
+  const hit = (kind, id) => call('/api/popular', { method: 'POST', t: null, body: JSON.stringify({ kind, id }) });
+  const [p, q] = TEAMS[0].players;
+  assert.equal((await hit('player', p)).status, 204); await hit('player', p); await hit('team', 'india');
+  for (const [k, id] of [['player', 'Nobody Here'], ['team', 'nope'], ['x', p], ['player', null]]) assert.equal((await hit(k, id)).status, 400);
+  ctx.store.addSearch('player', q); ctx.store.addSearch('player', q);
+  const d = await (await call('/api/popular')).json();
+  assert.deepEqual(d.players.searched.map((x) => [x.id, x.n]), [[q, 2], [p, 1]]); assert.deepEqual(d.teams.searched.map((x) => [x.id, x.n]), [['india', 1]]);
+});
+
+test('trending looks only at the latest matches', async () => {
+  const { trending } = await import('../src/stats.js'); const [a, b] = TEAMS[0].players;
+  const bat = [{ name: a, innings: 1, runs: 90 }, { name: b, innings: 59, runs: 30 }], bowl = [{ name: b, innings: 60, wickets: 1 }];
+  const res = Array.from({ length: 30 }, (_, i) => ({ matchNo: 30 - i, teams: [{ name: 'India', runs: 5 }, { name: 'Australia', runs: i < 20 ? 3 : 9 }] }));
+  const t = trending(bat, bowl, res);
+  assert.deepEqual(t.players.map((x) => [x.id, x.note]), [[b, '30 runs, 1 wicket lately']]);
+  assert.deepEqual(t.teams[0], { id: 'india', note: 'Won 20 of last 20' });
 });

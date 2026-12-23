@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, match_id T
 CREATE TABLE IF NOT EXISTS summaries(match_id TEXT NOT NULL, innings INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(match_id, innings));
 CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL, match_id TEXT NOT NULL, match_no INTEGER NOT NULL, stand TEXT NOT NULL, qty INTEGER NOT NULL, total INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS photos(user_id INTEGER PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS searches(kind TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(kind, id));
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY, wk INTEGER NOT NULL, start INTEGER NOT NULL, sent_at INTEGER NOT NULL DEFAULT 0);
 `;
@@ -112,6 +113,9 @@ export class Store {
   setPhoto(id, type, bytes) { this.q('INSERT INTO photos(user_id,type,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET type=excluded.type, data=excluded.data, updated_at=excluded.updated_at').run(id, type, this.privacy.seal(Buffer.from(bytes).toString('base64')), Date.now()); }
   photo(id) { const r = this.q('SELECT type,data FROM photos WHERE user_id=?').get(id); return r ? { type: r.type, bytes: Buffer.from(this.privacy.open(r.data), 'base64') } : null; }
   deletePhoto(id) { this.q('DELETE FROM photos WHERE user_id=?').run(id); }
+  /* how often each player and team is opened from search. Only totals: never who searched */
+  addSearch(kind, id) { this.q('INSERT INTO searches(kind,id,n) VALUES(?,?,1) ON CONFLICT(kind,id) DO UPDATE SET n=n+1').run(kind, id); }
+  topSearches(kind, limit = 5) { return this.q('SELECT id,n FROM searches WHERE kind=? ORDER BY n DESC, id LIMIT ?').all(kind, limit).map((r) => ({ id: r.id, n: Number(r.n) })); }
   /* one-time codes: only a keyed hash of the code is kept, and rows are removed once used or expired */
   otpGet(key) { return this.q('SELECT * FROM otps WHERE key=?').get(key) ?? null; }
   otpSave(key, codeHash, expires, now) { this.q('INSERT INTO otps(key,code_hash,expires,attempts,sent_at) VALUES(?,?,?,0,?) ON CONFLICT(key) DO UPDATE SET code_hash=excluded.code_hash, expires=excluded.expires, attempts=0, sent_at=excluded.sent_at').run(key, codeHash, expires, now); }
