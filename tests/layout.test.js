@@ -151,3 +151,7 @@ test('with no connection every page says so and offers another try, instead of l
   assert.match(body('miniScore'), /S\.loadErr/); assert.match(body('playView'), /waiting\(/); assert.match(body('renderHomeBody'), /waiting\(/);
   assert.match(body('mountResult'), /if \(!S\.results \|\| \(S\.resErr[^\n]*errBox\([^\n]*mountResult\(no, S\.tab\)/); assert.match(app, /const waiting = /); assert.match(body('mountResult'), /if \(!S\.results \|\| S\.resErr\) await fetchResults\(\)/);
 });
+
+test('password sign-in is always offered, so the admin is not locked out once Google, email or phone sign-in is on', () => {
+  const v = body('signInView'); assert.match(v, /choice\('Use a password'[^\n]*step = 'password'/); assert.match(v, /password: passwordStep/); assert.doesNotMatch(v, /no password to remember/);
+});

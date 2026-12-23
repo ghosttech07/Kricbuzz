@@ -1275,7 +1275,7 @@ async function signInView() {
   const box = h('div'), form = (kids) => h('section', { class: 'card signin-card' }, kids), look = () => h('a', { class: 'btn block', href: '#/' }, 'Look around first');
   const say = h('p', { class: 'error', role: 'alert', hidden: true });
   const fail = (m) => { say.textContent = m; say.hidden = false; };
-  const draw = () => { clearInterval(timer); say.hidden = true; setTitle(step !== 'code' ? 'Sign in' : ch === 'email' ? 'Check your email' : 'Check your phone'); box.replaceChildren(...(step === 'choose' ? choose() : [form((step === 'target' ? targetStep : codeStep)())])); const f = box.querySelector('input'); if (f) f.focus(); };
+  const draw = () => { clearInterval(timer); say.hidden = true; setTitle(step !== 'code' ? 'Sign in' : ch === 'email' ? 'Check your email' : 'Check your phone'); box.replaceChildren(...(step === 'choose' ? choose() : [form({ password: passwordStep, target: targetStep, code: codeStep }[step]())])); const f = box.querySelector('input'); if (f) f.focus(); };
   const choice = (label, sub, ico, on, ok) => h('button', { class: 'signin-opt', type: 'button', disabled: !ok, onclick: on }, h('span', { class: 'signin-ico' }, ico), h('span', {}, h('b', {}, label), h('small', {}, ok ? sub : 'Not available yet')), ok ? h('span', { class: 'chev', 'aria-hidden': 'true' }, '›') : null);
   /* A fresh deploy has no email, SMS or Google keys yet. Without this, nobody could sign in until they are added. */
   function passwordStep() {
@@ -1288,7 +1288,7 @@ async function signInView() {
         e.preventDefault(); say.hidden = true; go.disabled = true; pw.hide(); // back to dots before it is sent
         try { finishSignIn(await api(`/auth/${making ? 'signup' : 'login'}`, { method: 'POST', body: making ? { name: name.value, email: email.value, password: pass.value } : { email: email.value, password: pass.value } })); }
         catch (x) { fail(x.message); go.disabled = false; }
-      } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), pw.box, say, go), swap];
+      } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), pw.box, say, go), swap, cfg.google || cfg.email || cfg.phone ? back('‹ Other ways to sign in', () => { step = 'choose'; draw(); }) : null].filter(Boolean);
   }
   function choose() {
     if (!cfg.google && !cfg.email && !cfg.phone) return [form(passwordStep()), look()];
@@ -1298,9 +1298,10 @@ async function signInView() {
       window.google.accounts.id.initialize({ client_id: cfg.google, callback: async ({ credential }) => { try { finishSignIn(await api('/auth/google', { method: 'POST', body: { credential } })); } catch (e) { fail(e.message); } } });
       window.google.accounts.id.renderButton(g, { theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', width: Math.min(340, box.clientWidth - 40 || 320) });
     }).catch(() => { g.replaceChildren(h('p', { class: 'fine' }, 'Google sign-in could not load. Check your connection.')); });
-    return [h('section', { class: 'card welcome-c' }, h('h1', {}, 'Welcome back'), h('p', {}, 'Sign in to predict overs, chat with fans and keep your tickets. There is no password to remember.')), h('section', { class: 'card' }, googleBtn,
+    return [h('section', { class: 'card welcome-c' }, h('h1', {}, 'Welcome back'), h('p', {}, 'Sign in to predict overs, chat with fans and keep your tickets.')), h('section', { class: 'card' }, googleBtn,
       choice('Continue with email', 'We email you a 6-digit code', icon('mail'), () => { ch = 'email'; step = 'target'; draw(); }, cfg.email),
-      choice('Continue with phone', 'We text you a 6-digit code', icon('phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone)), say, look()];
+      choice('Continue with phone', 'We text you a 6-digit code', icon('phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone),
+      choice('Use a password', 'Sign in with your email and password', icon('login'), () => { step = 'password'; draw(); }, true)), say, look()];
   }
   const back = (txt, on) => h('button', { class: 'btn quiet', type: 'button', onclick: on }, txt);
   function targetStep() {
