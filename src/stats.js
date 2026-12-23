@@ -94,6 +94,11 @@ export function trending(batRows, bowlRows, results, limit = 5) {
 }
 
 /** The tour being played now. A tour has a fixed number of matches and is played again later, so only the newest set counts. results: newest first. */
+/** The finished matches of the series that match `no` belongs to. results: newest first; waiting: how many of its matches come before `no` but are not finished. */
+export function seriesAround(no, results, of, waiting = 0) {
+  const at = results.filter((r) => r.matchNo < no).length + waiting, from = Math.floor(at / of) * of, end = results.length - from;
+  return end <= 0 ? [] : results.slice(Math.max(0, end - of), end);
+}
 export function tourScore(teams, results, of) {
   const played = results.length ? results.length % of || of : 0, won = [0, 0]; let tied = 0;
   for (const res of results.slice(0, played)) { const w = winnerIdx(res); if (w < 0) tied++; else won[teams.findIndex((t) => t.name === res.teams[w].name)]++; }

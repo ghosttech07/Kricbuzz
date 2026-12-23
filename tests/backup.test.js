@@ -46,6 +46,23 @@ test('it saves soon after a fan does something, and otherwise only now and then'
   await b.restore(at('a.db'));
   assert.equal(await b.tick(s), true); t += 60_000;
   assert.equal(await b.tick(s), false, 'nothing new');
-  addFan(s, 'new@example.com'); assert.equal(await b.tick(s), true);
+  addFan(s, 'new@example.com'); assert.equal(await b.tick(s), false, 'three minutes apart at least'); t += 120_000; assert.equal(await b.tick(s), true);
   t += 600_000; assert.equal(await b.tick(s), true); s.close();
+}));
+
+test('the copy stays under the store\'s 10 MB request limit: old balls go first, then photos, and never an account', () => inDir(async (at) => {
+  const client = fake(), a = new Store(at('a.db')); addFan(a, 'asha@example.com'); a.ensureMatch('demo', 'Demo'); a.db.exec('PRAGMA synchronous=OFF');
+  const add = a.db.prepare("INSERT INTO meta(key,value) VALUES(?,?)"); add.run('state:x', '{}');
+  const sim = new (await import('../src/simulator.js')).Simulator({ store: a, rng: Math.random, owner: 'x' }); for (let i = 0; i < 400; i++) sim.bowl();
+  const all = a.lastSeq('demo'); a.setPhoto(1, 'image/png', Buffer.from(Array.from({ length: 60000 }, () => Math.random() * 256)));
+  const b = createBackup({ client, key: 'k', keepBalls: 150, max: 70_000, log: () => {} }); await b.restore(at('a.db')); assert.equal(await b.save(a), true);
+  assert.equal(a.ballsSince('demo', 0).length, all, 'the running app keeps everything'); assert.ok(a.photo(1)); a.close();
+  await createBackup({ client, key: 'k' }).restore(at('b.db')); const s = new Store(at('b.db')); const kept = s.ballsSince('demo', 0);
+  assert.ok(s.userByEmail('asha@example.com')); assert.equal(s.photo(1), null); assert.equal(s.lastSeq('demo'), all); assert.ok(kept.length <= 150 && kept.length > 50); assert.equal(kept[0].innings % 2, 1, 'starts with a whole match');
+  s.close();
+}));
+
+test('a busy hour does not use up the store\'s monthly traffic', () => inDir(async (at) => {
+  let t = 0; const client = fake(), s = new Store(at('a.db')), b = createBackup({ client, key: 'k', now: () => t }); s.db.exec('PRAGMA synchronous=OFF'); await b.restore(at('a.db')); let n = 0;
+  for (let i = 0; i < 60; i++) { addFan(s, `f${i}@example.com`); if (await b.tick(s)) n++; t += 60_000; } assert.ok(n >= 15 && n <= 21, String(n)); s.close();
 }));

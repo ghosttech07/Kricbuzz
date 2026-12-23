@@ -5,10 +5,24 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
 
-const NAME = 'krikbuzz:snapshot', MAX = 18 * 1024 * 1024; // a free 25 MB store has to hold it as base64
+const NAME = 'krikbuzz:snapshot', MAX = 9 * 1024 * 1024; // Upstash refuses a request over 10 MB
 
-export function createBackup({ client, key, now = Date.now, idleMs = 10 * 60_000, log = console.warn }) {
+/** Shrinks a copy, never the running database: only the newest whole matches, and without photos if it is still too big. */
+function trim(file, keepBalls, photos) {
+  const db = new DatabaseSync(file);
+  try {
+    for (const { id } of db.prepare('SELECT DISTINCT match_id id FROM balls').all()) {
+      const at = db.prepare('SELECT innings FROM balls WHERE match_id=? ORDER BY seq DESC LIMIT 1 OFFSET ?').get(id, keepBalls); // the newest innings that no longer fits
+      if (at) db.prepare('DELETE FROM balls WHERE match_id=? AND innings<=?').run(id, at.innings % 2 ? at.innings + 1 : at.innings);
+    }
+    if (!photos) db.exec('DELETE FROM photos');
+    db.exec('VACUUM');
+  } finally { db.close(); }
+}
+
+export function createBackup({ client, key, now = Date.now, idleMs = 60 * 60_000, gapMs = 3 * 60_000, keepBalls = 20_000, max = MAX, log = console.warn }) {
   const secret = Buffer.from(hkdfSync('sha256', key, 'krikbuzz', 'snapshot', 32));
   let ready = false, savedAt = -Infinity, savedMark = null, busy = null;
 
@@ -19,8 +33,9 @@ export function createBackup({ client, key, now = Date.now, idleMs = 10 * 60_000
     const mark = store.peopleMark(), file = join(tmpdir(), `kb-${randomUUID()}.db`);
     try {
       store.copyTo(file);
-      const text = seal(readFileSync(file));
-      if (text.length > MAX) { log(`[backup] the database is too big to copy (${Math.round(text.length / 1048576)} MB); keeping the last copy`); return false; }
+      let text = '';
+      for (const [keep, photos] of [[keepBalls, true], [keepBalls, false]]) { trim(file, keep, photos); text = seal(readFileSync(file)); if (text.length <= max) break; }
+      if (text.length > max) { log(`[backup] the database is too big to copy (${Math.round(text.length / 1048576)} MB); keeping the last copy`); return false; }
       await client.set(NAME, text);
       savedAt = now(); savedMark = mark; return true;
     } catch (e) { log(`[backup] could not save: ${e.message}`); return false; } finally { rmSync(file, { force: true }); }
@@ -37,8 +52,8 @@ export function createBackup({ client, key, now = Date.now, idleMs = 10 * 60_000
       } catch (e) { log(`[backup] could not read the saved copy (${e.message}); starting fresh and leaving it untouched`); return 'unavailable'; }
     },
     async save(store) { if (!ready) return false; await busy; busy = write(store); try { return await busy; } finally { busy = null; } },
-    /** Called every minute: saves if a fan did something, otherwise only every idleMs for the match itself. */
-    async tick(store) { return !busy && (store.peopleMark() !== savedMark || now() - savedAt >= idleMs) ? this.save(store) : false; },
+    /** Called every minute. Saves when a fan did something, at most every gapMs so a free store's monthly traffic lasts; otherwise every idleMs for the match itself. */
+    async tick(store) { return !busy && ((store.peopleMark() !== savedMark && now() - savedAt >= gapMs) || now() - savedAt >= idleMs) ? this.save(store) : false; },
   };
 }
 

@@ -17,11 +17,16 @@ test('Statistics leads with partnerships, the over chart and the two teams, and 
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
 });
 
-test('the match page opens on Summary, Scorecard, Statistics and still has every other section', () => {
-  const tabs = app.match(/const TABS = \[(.*?)\]/)[1].replace(/['\s]/g, '').split(',');
-  assert.deepEqual(tabs.slice(0, 3), ['live', 'scorecard', 'stats']);
-  for (const t of ['commentary', 'overview', 'squads', 'predict', 'leaderboard', 'chat', 'ask']) assert.ok(tabs.includes(t), t);
-  assert.match(app, /live: 'Summary'/); assert.match(app, /stats: 'Statistics'/);
+test('live and finished matches have the same sections in the same order, and everything else on a live match opens from Summary', () => {
+  const list = (n) => app.match(new RegExp(`const ${n} = \\[(.*?)\\]`))[1].replace(/['\s]/g, '').split(',');
+  assert.deepEqual(list('TABS'), ['overview', 'summary', 'scorecard', 'commentary', 'stats', 'graphs', 'squads', 'table', 'h2h']); assert.doesNotMatch(app, /PAST_TABS/);
+  assert.deepEqual(list('MORE'), ['predict', 'leaderboard', 'chat', 'ask']); for (const t of list('MORE')) assert.ok(body('livePanel').includes(`'${t}'`), t);
+  const sections = (route, hasTable) => new Function('S', 'liveNo', 'seriesOf', `${app.match(/const TABS = .*/)[0]}\n${app.match(/const EVENT_TABS = .*/)[0]}\n${app.match(/const matchNoNow = .*/)[0]}\n${app.match(/const inLeague = .*/)[0]}\n${app.match(/const tabList = .*/)[0]}\nreturn tabList();`)({ route, m: {}, results: [] }, () => 7, () => ({ hasTable }));
+  for (const league of [true, false]) { const live = sections({ name: 'match' }, league); assert.deepEqual(live, sections({ name: 'result', no: 3 }, league)); assert.equal(live.length, 8); assert.equal(live.at(-1), league ? 'table' : 'h2h'); }
+});
+
+test('the voice summary and the written recap are in Summary, not in the scorecard', () => {
+  assert.match(body('resultSummary'), /recapPlayer\(r\)/); assert.match(body('resultSummary'), /reportCard\(r\)/); assert.match(body('renderPanel'), /S\.tab === 'summary'\) return resultSummary\(p\)/); assert.equal(app.split('resultSummary(').length, 3);
 });
 
 test('the live match is a normal card in its own Live section, not a banner on top of the matches page', () => {
@@ -88,7 +93,7 @@ test('a new ball leaves Ask, Chat, Squads and Overview alone, but a new match re
   };
   for (const t of ['ask', 'chat']) { assert.equal(run(t, t, 8), 0, t); }
   for (const t of ['squads', 'overview']) { assert.equal(run(t, `${t}7`, 7), 0, t); assert.equal(run(t, `${t}7`, 8), 1, `${t} in a new match`); }
-  assert.equal(run('live', 'live', 7), 1); assert.equal(run('ask', undefined, 7), 1); assert.equal(run('ask', 'ask', 7, false), 1);
+  assert.equal(run('summary', 'summary', 7), 1); assert.equal(run('ask', undefined, 7), 1); assert.equal(run('ask', 'ask', 7, false), 1);
 });
 
 test('tickets keep their reference, and account keeps details, alerts, text size and sign out', () => {
@@ -140,4 +145,9 @@ test('the email and phone number stay hidden on Account until their owner asks t
 test('every icon the pages ask for exists', () => {
   const html = src('index.html'), used = [...app.matchAll(/icon\('([a-z-]+)'\)/g), ...app.matchAll(/row\('([a-z-]+)'/g), ...html.matchAll(/href="#i-([a-z-]+)"/g)].map((m) => m[1]);
   assert.ok(used.length > 10); for (const id of used) assert.ok(html.includes(`id="i-${id}"`), id);
+});
+
+test('with no connection every page says so and offers another try, instead of loading for ever', () => {
+  assert.match(body('miniScore'), /S\.loadErr/); assert.match(body('playView'), /waiting\(/); assert.match(body('renderHomeBody'), /waiting\(/);
+  assert.match(body('mountResult'), /if \(!S\.results \|\| \(S\.resErr[^\n]*errBox\([^\n]*mountResult\(no, S\.tab\)/); assert.match(app, /const waiting = /); assert.match(body('mountResult'), /if \(!S\.results \|\| S\.resErr\) await fetchResults\(\)/);
 });

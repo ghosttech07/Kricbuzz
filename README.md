@@ -8,6 +8,8 @@ npm start            # http://localhost:3000, demo match id "demo", a ball every
 npm test             # unit + contract + hub tests
 npm run load -- ws://localhost:3000 50 30     # 50 WS clients for 30s: gaps + latency
 ```
+`npm run check` tests every line of the required contract against the running app and prints PASS or FAIL. Add a site address to check a live site: `npm run check -- https://your-site` only looks, and `--signup` after it also makes a test account there.
+
 Node >= 24 (uses built-in `node:sqlite`). No build step.
 
 ## Config (env)
@@ -23,13 +25,14 @@ Node >= 24 (uses built-in `node:sqlite`). No build step.
 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM` | off | sends phone sign-in codes by SMS, same rule |
 | `TRUST_PROXY` | `0` (`1` in production) | how many reverse proxies sit in front; client IPs for rate limits come from `X-Forwarded-For` only if this is above 0 |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. To stay inside free quotas, AI commentary is written only while a client is connected (one call covers six balls, so every ball is offered an AI line; a line that fails its checks, or a call that fails, leaves the template line), and a provider that answers 429 is rested for a minute. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
+| `AI_COMMENTARY_PER_DAY` | 600 | most AI calls a day for commentary, so Ask, the chat check and the recaps keep some of the free allowance |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
-| `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis within a minute of fan activity and on shutdown, and is restored when the disk is empty. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
+| `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis within three minutes of fan activity and on shutdown, and is restored when the disk is empty. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 20,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
 
 Signup always creates a `fan`; the only way to get `admin` is the seeded account.
 
 ## API
-`GET /api/health` · `POST /api/auth/signup|login` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` · `WS /ws?matchId=&since=` · `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET|POST .../chat` · `POST .../ask` · `GET .../summary?innings=` · `POST .../simulate {balls}` (admin).
+`GET /api/health` · `POST /api/auth/signup|login` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` · `WS /ws?matchId=&since=` · `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET|POST .../chat` · `POST .../ask` · `GET .../summary?innings=` · `POST .../simulate {balls}` (admin) · `GET /api/admin/overview` · `DELETE /api/admin/chat/:id` (admin).
 Errors: `{ "error": { "code", "message" } }`. Prediction: 400 invalid, 409 locked/duplicate. Chat: 422 blocked, 429 rate-limited.
 
 ## Walkthrough answers
@@ -49,7 +52,7 @@ Errors: `{ "error": { "code", "message" } }`. Prediction: 400 invalid, 409 locke
 
 ## Deploy (Render)
 1. Push this folder to a GitHub repo. 2. Render, New, Blueprint, pick the repo (it reads `render.yaml`). 3. Fill `ADMIN_PASSWORD` (and the LLM keys, optional). 4. Open `https://<service>.onrender.com/api/health`.
-Free-plan limits: the service sleeps after ~15 min idle (first request wakes it in ~30 s) and the SQLite file is on an ephemeral disk, so users and history reset on each deploy or restart unless `BACKUP_REDIS_URL` is set. With it, accounts come back, though anything done in the last minute or while two versions overlap during a deploy can be lost. For anything that must stay up, use a paid plan with a persistent disk mounted at `DB_PATH`.
+Free-plan limits: the service sleeps after ~15 min idle (first request wakes it in ~30 s) and the SQLite file is on an ephemeral disk, so users and history reset on each deploy or restart unless `BACKUP_REDIS_URL` is set. With it, accounts come back, though anything done in the last three minutes or while two versions overlap during a deploy can be lost. For anything that must stay up, use a paid plan with a persistent disk mounted at `DB_PATH`.
 
 ## Layout
 `src/game.js` pure logic · `src/store.js` SQLite · `src/hub.js` WS · `src/ai.js` AI + guards · `src/simulator.js` · `src/app.js` routes · `public/` client + PWA.

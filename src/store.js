@@ -223,6 +223,11 @@ export class Store {
   }
   recentChat(id, limit = 50) { return this.q('SELECT id,user_id userId,name,text,ts FROM chat WHERE match_id=? ORDER BY id DESC LIMIT ?').all(id, limit).reverse(); }
 
+  deleteChat(id, chatId) { return this.q('DELETE FROM chat WHERE match_id=? AND id=?').run(id, chatId).changes > 0; }
+  /** For the admin panel. Names only: a member's email and phone are for that member alone. */
+  adminCounts() { const n = (t) => Number(this.q(`SELECT COUNT(*) n FROM ${t}`).get().n); return { members: n('users'), predictions: n('predictions'), chat: n('chat'), tickets: n('tickets'), balls: n('balls') }; }
+  newestMembers(limit = 30) { return this.q('SELECT id,name,role,created_at createdAt FROM users ORDER BY id DESC LIMIT ?').all(limit); }
+
   /* summaries + lease */
   saveSummary(id, innings, data) { this.q('INSERT OR REPLACE INTO summaries(match_id,innings,data) VALUES(?,?,?)').run(id, innings, JSON.stringify(data)); }
   getSummary(id, innings) { const r = this.q('SELECT data FROM summaries WHERE match_id=? AND innings=?').get(id, innings); return r ? JSON.parse(r.data) : null; }

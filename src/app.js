@@ -15,7 +15,7 @@ import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.
 import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
-import { trending, rankings, tourScore, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
+import { trending, rankings, tourScore, seriesAround, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
 import { syncSeasons } from './seasons.js';
 import { buildStory, createStories } from './story.js';
 import { seasonsOf } from './pasttables.js';
@@ -308,10 +308,15 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.get('/api/series/:slug', (req, res) => {
     const s = SERIES.find((x) => x.slug === req.params.slug); if (!s) return err(res, 404, 'not_found', 'Unknown series');
     const results = seriesResults(s), r = rows(), here = (x) => seriesOf(Math.ceil(x.innings / 2)).slug === s.slug;
+    const no = Number(req.query.match), cur = curNo('demo'); let around = null; // ?match= asks for the series that match belongs to
+    if (!s.hasTable && Number.isInteger(no) && no >= 1 && no <= cur + 200 && seriesOf(no).slug === s.slug) {
+      let waiting = 0; for (let n = cur; n < no; n++) if (seriesOf(n).slug === s.slug && results[0]?.matchNo !== n) waiting++;
+      around = seriesAround(no, results, s.length, waiting);
+    }
     const wins = (name) => results.filter((m) => { const i = m.teams.findIndex((t) => t.name === name); return i >= 0 && m.teams[i].runs > m.teams[1 - i].runs; }).length;
     res.json({ slug: s.slug, name: s.name, hasTable: s.hasTable, teams: s.teams.map(side), results: results.slice(0, 20), played: results.length,
       table: s.hasTable ? fullTable(s, results) : null,
-      tour: s.hasTable ? null : tourScore(s.teams, results, s.length),
+      tour: s.hasTable ? null : tourScore(s.teams, around ?? results, s.length), ...(around ? { around } : {}),
       score: s.hasTable ? null : s.teams.map((t) => ({ ...side(t), won: wins(t.name) })), tied: results.filter((m) => m.teams[0].runs === m.teams[1].runs).length,
       stats: records(r.bat.filter(here), r.bowl.filter(here), results), boundaries: r.bat.filter(here).reduce((n, x) => ({ fours: n.fours + x.fours, sixes: n.sixes + x.sixes }), { fours: 0, sixes: 0 }), simulated: true });
   });
@@ -420,6 +425,15 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   app.post('/api/matches/:id/simulate', withMatch, auth.admin, (req, res) => {
     const n = Math.min(Math.max(Number.parseInt(req.body?.balls ?? 1, 10) || 1, 1), 60);
     res.json({ balls: Array.from({ length: n }, () => sim.bowl().ball) });
+  });
+
+  app.get('/api/admin/overview', auth.admin, (_req, res) => res.set('cache-control', 'no-store').json({
+    uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, counts: store.adminCounts(),
+    ai: llm?.status?.() ?? [], voice: !!process.env.SARVAM_API_KEY, backup: !!(process.env.BACKUP_REDIS_URL && process.env.DATA_KEY),
+    chat: store.recentChat('demo', 30).reverse(), members: store.newestMembers() }));
+  app.delete('/api/admin/chat/:chatId', auth.admin, (req, res) => {
+    const id = Number(req.params.chatId); if (!store.deleteChat('demo', id)) return err(res, 404, 'not_found', 'That message is already gone');
+    hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id }); res.json({ removed: id });
   });
 
   app.get('/api/push/key', (_req, res) => res.json({ key: push.publicKey }));

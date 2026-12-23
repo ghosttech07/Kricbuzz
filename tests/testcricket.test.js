@@ -69,6 +69,6 @@ test('a league has this season\'s table and three earlier ones; a tour between t
 
 test('the points table tab shows only in league matches, and Tests have their own pages', async () => {
   const { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  for (const name of ['TABS', 'PAST_TABS', 'EVENT_TABS']) assert.match(src.match(new RegExp(`const ${name} = \\[(.*?)\\]`))[1], /'table'/);
-  assert.match(src, /table: 'Points table'/); assert.match(src, /filter\(\(t\) => t !== 'table' \|\| inLeague\(\)\)/); assert.match(src, /testView\(/); assert.match(src, /'Other seasons'/);
+  for (const name of ['TABS', 'EVENT_TABS']) assert.match(src.match(new RegExp(`const ${name} = \\[(.*?)\\]`))[1], /'table'/);
+  assert.match(src, /table: 'Points table'/); assert.match(src, /testView\(/); assert.match(src, /'Other seasons'/);
 });

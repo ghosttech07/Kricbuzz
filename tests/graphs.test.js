@@ -35,8 +35,8 @@ test('run rate is runs an over at the end of each over, and at the latest ball',
   assert.deepEqual(rateSteps([]), []);
 });
 
-test('Graphs is a tab right after Statistics, in live and finished matches, and works offline', () => {
+test('Graphs is a tab right after Statistics, and works offline', () => {
   const app = src('app.js');
-  for (const name of ['TABS', 'PAST_TABS']) { const t = app.match(new RegExp(`const ${name} = \\[(.*?)\\]`))[1].replace(/['\s]/g, '').split(','); assert.equal(t[t.indexOf('stats') + 1], 'graphs'); }
+  for (const name of ['TABS']) { const t = app.match(new RegExp(`const ${name} = \\[(.*?)\\]`))[1].replace(/['\s]/g, '').split(','); assert.equal(t[t.indexOf('stats') + 1], 'graphs'); }
   assert.match(app, /graphs: 'Graphs'/); assert.match(src('sw.js'), /'\/graphs\.js'/);
 });

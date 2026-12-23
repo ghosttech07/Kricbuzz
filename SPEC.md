@@ -1,6 +1,6 @@
 # PRD / Spec: Krikbuzz Live — V2
 
-Updated 24 December 2026. V1 was the assignment's required list. V2 adds the product around it. Items marked **(next release)** are built and tested but not on the live site yet.
+Updated 24 December 2026. V1 was the assignment's required list. V2 adds the product around it.
 
 Live site: https://krikbuzz-live-zwq7.onrender.com
 
@@ -52,23 +52,25 @@ A real-time cricket match centre that fans keep open through a match. Millions o
 | `GET /api/matches/:id/leaderboard`, `POST .../chat` `{text}`, `POST .../ask` `{question}` | the table; the message, or 422 if abusive; `{answer}` |
 | `POST /api/matches/:id/simulate` | admin only: 401 signed out, 403 for a fan |
 
-`npm run check` tests each line and prints PASS or FAIL **(next release)**.
+`npm run check` tests each line and prints PASS or FAIL.
 
 ## Product requirements (V2)
 | ID | Requirement |
 |---|---|
-| P1 | **Match page.** Live and finished matches have the same sections in the same order: Overview, Summary, Scorecard, Commentary, Statistics, Graphs, Squads, then Points table in a league or Head to head in a series. A finished match adds the AI voice summary and the AI match recap to Summary. Predict, Leaderboard, Chat and Ask open from Summary during a live match. **(next release)** |
+| P1 | **Match page.** Live and finished matches have the same sections in the same order: Overview, Summary, Scorecard, Commentary, Statistics, Graphs, Squads, then Points table in a league or Head to head in a series. A finished match adds the AI voice summary and the AI match recap to Summary. Predict, Leaderboard, Chat and Ask open from Summary during a live match. |
 | P2 | **AI voice summary** in English, Hindi, Telugu, Tamil and Kannada. Audio only, no text shown. |
 | P3 | **AI match recap** with drawn pictures. Every number and name is checked against the match; built-in wording is used if the check fails. |
 | P4 | **Graphs:** Manhattan, worm and innings progression. |
 | P5 | **Points tables** for leagues and tournaments only, with earlier seasons. Never for a series between two sides. |
-| P6 | **Head to head** for a series between two sides: the score of the series that match belongs to, the last ten meetings and the series' results. **(next release)** |
+| P6 | **Head to head** for a series between two sides: the score of the series that match belongs to, the last ten meetings and the series' results. |
 | P7 | **Series:** current and upcoming ones first, then all by year and month, men's and women's. Test series such as the Ashes have their own pages. |
 | P8 | **Account:** name, phone and email (hidden until the owner taps Show), photo, password, teams and players followed, alerts, demo tickets, ICC-style rankings, terms and privacy. |
 | P9 | **Sign-in** by email and password, Google, email code or phone code. Each of the last three appears only when its keys are set on the server. |
-| P10 | **Admin panel** at `#/admin`: fans watching, totals, whether AI, voice and backup are on, bowl 1, 6 or 30 balls, remove a chat message, newest members by name. It never shows an email or a phone number. **(next release)** |
-| P11 | **AI allowance.** Free models allow a fixed number of requests a day, so each company has a spare model and commentary stops at `AI_COMMENTARY_PER_DAY` (600). Every ball always has its built-in line. **(next release)** |
+| P10 | **Admin panel** at `#/admin`: fans watching, totals, whether AI, voice and backup are on, bowl 1, 6 or 30 balls, remove a chat message, newest members by name. It never shows an email or a phone number. |
+| P11 | **AI allowance.** Free models allow a fixed number of requests a day, so each company has a spare model and commentary stops at `AI_COMMENTARY_PER_DAY` (600). Every ball always has its built-in line. |
 | P12 | **Privacy.** Email and phone are encrypted in the database, never sent to other users, and nothing more than these is asked for. |
+| P14 | **Account backup.** An encrypted copy of the database goes to Upstash Redis within three minutes of a fan doing something, and on shutdown; it comes back when the server starts with an empty disk. It holds every account and the newest 20,000 balls, so it stays under the 10 MB request limit. Next step if the app grows: Postgres. |
+| P15 | **Chat safety without AI.** Threats, hate, sexual messages and abuse in English, Hindi, Telugu, Tamil and Kannada are blocked by built-in rules; AI checks what the rules let through. |
 | P13 | **Design.** Light mode only, red and white, four tabs at the bottom: Matches, News, Play, Account. |
 
 ## Commands
@@ -76,7 +78,7 @@ A real-time cricket match centre that fans keep open through a match. Millions o
 Install: npm install
 Run:     npm start                      # PORT=3000
 Test:    npm test
-Check:   npm run check                  # the required contract, line by line (next release)
+Check:   npm run check                  # the required contract, line by line
 Load:    npm run load -- ws://localhost:3000 50 20   # url, clients, balls
 Env:     PORT TICK_MS(2500) OVERS_PER_INNINGS(5) DB_PATH ADMIN_EMAIL ADMIN_PASSWORD
          TOKEN_SECRET GEMINI_API_KEY|GROQ_API_KEY|OPENROUTER_API_KEY REDIS_URL

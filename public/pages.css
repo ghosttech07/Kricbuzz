@@ -254,7 +254,6 @@ a.inns-b{display:grid;place-items:center;text-decoration:none}
 .recap-bar::-webkit-slider-runnable-track{height:5px;border-radius:3px;background:linear-gradient(to right,var(--m-red) var(--p),#e3e5ee var(--p))}.recap-bar::-moz-range-track{height:5px;border-radius:3px;background:linear-gradient(to right,var(--m-red) var(--p),#e3e5ee var(--p))}
 .recap-bar::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;background:var(--m-red)}.recap-bar::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:var(--m-red)}.recap-bar:disabled::-webkit-slider-thumb{opacity:0}.recap-bar:disabled::-moz-range-thumb{opacity:0}
 .recap-time{display:flex;justify-content:space-between;min-height:18px;font-size:12px;line-height:18px;color:var(--m-mute);font-variant-numeric:tabular-nums}
-.recap-text{margin:10px 0 0;font-size:15px;line-height:1.6;color:var(--m-ink);overflow-wrap:anywhere}.recap-text:empty{display:none}
 .recap-foot{display:flex;align-items:center;justify-content:space-between;margin-top:14px}.recap-foot .btn{display:inline-flex;align-items:center;gap:8px;min-height:44px}.recap-votes{display:flex;gap:8px}
 .recap-vote{display:grid;place-items:center;width:44px;height:44px;border:1px solid #d9dce7;border-radius:50%;background:#fff;color:var(--m-mute);cursor:pointer}.recap-vote .ic{width:20px;height:20px}.recap-vote[aria-pressed=true]{border-color:var(--m-red);background:#fdecef;color:var(--m-red)}
 /* batting card: name over dismissal */
@@ -315,3 +314,8 @@ a.inns-b{display:grid;place-items:center;text-decoration:none}
 .mo-s{display:flex;flex:none;gap:12px;margin:0;text-align:right}.mo-s dd{margin:0;font-size:14px;line-height:19px;font-weight:800;font-variant-numeric:tabular-nums}.mo-tag{flex:none;max-width:40%;text-align:right;font-size:14px;line-height:19px;color:#ffe9a8}.mo-tag small+b{font-size:18px;color:#fff}
 .st-foot{display:flex;align-items:center;gap:14px;margin-top:32px;padding-top:16px;border-top:1px solid var(--m-line)}.st-foot p{flex:1;margin:0;font-size:13px;line-height:19px;color:var(--m-mute)}
 @media(max-width:359px){.t-card~div .mt :nth-child(6){display:none}:root body.mp .t-card~div .mt tr>:nth-child(5):nth-last-child(2){padding-right:14px}.mo-s{gap:8px}.mo-card{gap:9px;padding:10px}}
+/* what else a live match offers, inside Summary */
+.join{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 14px}.join button{display:grid;justify-items:center;gap:4px;min-height:64px;padding:10px 2px;border:0;border-radius:14px;background:#fff;box-shadow:0 1px 4px rgba(20,28,60,.08);font:inherit;font-size:12px;font-weight:700;color:var(--m-ink);cursor:pointer}.join .ic{width:22px;height:22px;color:var(--m-red)}
+.join button:focus-visible{outline:2px solid var(--m-red);outline-offset:2px}.more-head{display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;margin:0 4px 8px}.more-head h2,.h2h-title{margin:0;font-size:17px;line-height:24px;font-weight:800;color:var(--m-ink)}.more-head .link{min-height:44px}.h2h-title{margin:4px 4px 12px}
+/* admin panel */
+.bowl-now{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:14px}.admin .li{align-items:center}.admin .li small{white-space:normal;overflow-wrap:anywhere}.admin .li .btn{width:auto;min-height:44px;padding:0 12px;flex:none}

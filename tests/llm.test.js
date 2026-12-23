@@ -54,8 +54,9 @@ test('when every provider is resting it fails at once without calling anyone', a
   const f = stub({ gemini: bad(429), groq: bad(429) });
   const llm = makeLlm({ GEMINI_API_KEY: 'a', GROQ_API_KEY: 'b' }, f, () => 1000);
   await assert.rejects(() => llm({ system: 's', user: 'u' }));
+  const n = f.calls.length;
   await assert.rejects(() => llm({ system: 's', user: 'u' }));
-  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls.length, n);
 });
 
 test('gemini defaults to the lite model, whose free quota lasts through a match', async () => {

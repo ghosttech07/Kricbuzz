@@ -143,3 +143,18 @@ test('every month in the series list can be minimized, and stays that way next t
   assert.match(body('seriesListView'), /monthBox\(/);
   const m = body('monthBox'); assert.match(m, /h\('details'/); assert.match(m, /h\('summary'/); assert.match(m, /ontoggle/); assert.match(m, /kb_months/);
 });
+
+test('head to head shows the series a match belongs to, not the one being played now', async () => {
+  const { seriesAround } = await import('../src/stats.js');
+  const done = [40, 30, 22, 14, 9, 3].map((matchNo) => ({ matchNo })), nos = (x) => x.map((r) => r.matchNo); // newest first, three to a series
+  assert.deepEqual(nos(seriesAround(9, done, 3)), [14, 9, 3].filter((n) => n <= 14)); assert.deepEqual(nos(seriesAround(3, done, 3)), [14, 9, 3]);
+  assert.deepEqual(nos(seriesAround(30, done, 3)), [40, 30, 22]);
+  assert.deepEqual(nos(seriesAround(50, done, 3)), []); // the first match of the next series
+  assert.deepEqual(nos(seriesAround(50, done.slice(1), 3, 0)), [30, 22]); // the last match of a series still being played
+  assert.deepEqual(nos(seriesAround(60, done.slice(1), 3, 1)), []); // one more is still to come before it, so it starts a new series
+});
+
+test('the series endpoint takes ?match= for a tour, and ignores it when the match is from elsewhere', () => {
+  const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8'), app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(src, /seriesOf\(no\)\.slug === s\.slug\) \{/); assert.match(app, /\/series\/\$\{slug\}\?match=\$\{no\}/);
+});
