@@ -343,6 +343,12 @@ export function mulberry32(seed) {
 }
 
 /** Full scorecard for one innings: batting card, bowling figures, extras, fall of wickets. Pure, so the browser can import it too. */
+/** Simulated like the shot directions: the balls do not record a catcher, so one is worked out from the ball, the same for everyone every time. The keeper takes the most. */
+function caughtBy(b, field) {
+  const rng = mulberry32(hash(`catch|${b.innings}|${b.seq}|${b.dismissed}|${b.bowler}`)), x = rng(), others = field.filter((n, i) => n !== b.bowler && i !== 4);
+  if (x < 0.06) return `c & b ${b.bowler}`;
+  return `c ${x < 0.36 && field[4] !== b.bowler ? field[4] : others[Math.floor(rng() * others.length)]} b ${b.bowler}`;
+}
 export function buildScorecard(balls, innings, crease = {}) {
   const bat = battingTeam(innings), bowl = bowlingTeam(innings);
   const s = statsOf(balls), sb = scoreboard(balls);
@@ -352,7 +358,7 @@ export function buildScorecard(balls, innings, crease = {}) {
   for (const b of balls) {
     runs += b.total;
     if (b.wicket) {
-      const how = b.wicketType === 'caught' ? `c & b ${b.bowler}` : b.wicketType === 'lbw' ? `lbw b ${b.bowler}` : `b ${b.bowler}`;
+      const how = b.wicketType === 'caught' ? caughtBy(b, bowl.players) : b.wicketType === 'lbw' ? `lbw b ${b.bowler}` : `b ${b.bowler}`;
       dismissal.set(b.dismissed, how);
       fallOfWickets.push({ wicket: fallOfWickets.length + 1, runs, batter: b.dismissed, over: `${b.over}.${b.ball}` });
     }
@@ -439,8 +445,13 @@ export function partnerships(balls) {
   return parts;
 }
 /* names short enough for a phone table: "S. Ghosh", "lbw b V. Naidu" */
-export const shortName = (n) => { const [first, ...rest] = n.split(' '); return rest.length ? `${first[0]}. ${rest.join(' ')}` : n; };
-export const shortHow = (how) => how.replace(/\bb (.+)$/, (_, n) => `b ${shortName(n)}`);
+export const shortName = (n) => { const [first, ...rest] = n.split(' '); return rest.length ? `${first[0]} ${rest.join(' ')}` : n; };
+/** 'c Andrews b Boult': surnames, with a first letter only when two players in the fielding side share one. */
+export function shortHow(how, field = []) {
+  const last = (n) => n.split(' ').slice(1).join(' ') || n, name = (n) => (field.filter((x) => last(x) === last(n)).length > 1 ? shortName(n) : last(n));
+  const m = how.match(/^(?:c (?!& b )(.+) )?(c & b|lbw b|b) (.+)$/);
+  return m ? `${m[1] ? `c ${name(m[1])} ` : ''}${m[2]} ${name(m[3])}` : how;
+}
 export function overByOver(balls) {
   const m = new Map();
   for (const b of balls) { const o = m.get(b.over) ?? m.set(b.over, { over: b.over, runs: 0, wickets: 0, legal: 0 }).get(b.over); o.runs += b.total; o.wickets += b.wicket ? 1 : 0; o.legal += b.legal ? 1 : 0; }

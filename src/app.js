@@ -6,6 +6,8 @@ import { Store } from './store.js';
 import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi, createCommentaryBatcher } from './ai.js';
+import { createRecaps, recapFacts, LANGS } from './recap.js';
+import { makeVoice, makeWriter } from './voice.js';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
 import { sendersFromEnv, googleVerifier } from './senders.js';
@@ -42,7 +44,7 @@ export async function createApp(o = {}) {
   // a configured password wins over the stored one, so changing it in the environment really changes it. Never touches a fan account
   else if (adminPass && admin.role === 'admin' && !verifyPassword(adminPass, admin.pass_hash)) store.setPassword(admin.id, hashPassword(adminPass));
 
-  const ai = createAi({ store, llm: o.llm === undefined ? (await import('./llm.js')).makeLlm() : o.llm });
+  const llm = o.llm === undefined ? (await import('./llm.js')).makeLlm() : o.llm, ai = createAi({ store, llm });
   const server = http.createServer();
   const hub = new Hub({ store, redisUrl: o.redisUrl ?? process.env.REDIS_URL ?? null });
   hub.attach(server);
@@ -104,11 +106,11 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map();
+  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000;
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
+  const sweep = setInterval(() => { const now = Date.now(); store.otpPurge(now); for (const m of [chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
   const DUMMY_HASH = hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
@@ -258,6 +260,36 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   };
   app.get('/api/matches/:id/events/:no', withMatch, withEvent, (req, res) => res.json(event(req.params.id, req.matchNo)));
   app.get('/api/matches/:id/events/:no/venue', withMatch, withEvent, (req, res) => { const f = fixtureOf(req.matchNo); res.json(venueRecords(f.venue, f.teams, oversLimit)); });
+  /* AI match summary of a finished match: the script, and a voice clip of it */
+  const resultNo = (id, no) => resultsOf(id, 100000).find((r) => r.matchNo === no);
+  const recaps = createRecaps({ store, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, voice: o.voice === undefined ? makeVoice() : o.voice, factsFor: (id, no) => recapFacts(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2)) });
+  const withRecap = (req, res, next) => {
+    req.lang = String(req.query.lang ?? req.body?.lang ?? 'en');
+    if (!Object.hasOwn(LANGS, req.lang)) return err(res, 400, 'invalid_language', `Choose one of: ${Object.keys(LANGS).join(', ')}`);
+    if (req.matchNo >= curNo(req.params.id) || !resultNo(req.params.id, req.matchNo)) return err(res, 404, 'not_finished', 'The summary is ready when the match ends');
+    next();
+  };
+  const recapLimit = (req, res, next) => (window(recapHits, req.ip, 60, 10 * 60000) ? err(res, 429, 'rate_limited', 'Too many summaries. Try again in a few minutes') : next());
+  app.get('/api/matches/:id/events/:no/summary', withMatch, withEvent, withRecap, recapLimit, async (req, res) => {
+    const r = await recaps.text(req.params.id, req.matchNo, req.lang);
+    res.json({ lang: req.lang, code: LANGS[req.lang].code, ...r, voice: recaps.hasVoice });
+  });
+  app.get('/api/matches/:id/events/:no/summary/audio', withMatch, withEvent, withRecap, recapLimit, async (req, res) => {
+    let clip;
+    try { clip = await recaps.audio(req.params.id, req.matchNo, req.lang); }
+    catch (e) { console.warn(`[voice] ${e.message}`); return err(res, 503, 'no_voice', 'The voice is not available right now'); }
+    res.set({ 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=600' });
+    const ranges = req.range(clip.length); // iPhones only play audio that can be asked for in parts
+    if (ranges === -1) return res.status(416).set('content-range', `bytes */${clip.length}`).end();
+    if (Array.isArray(ranges) && ranges.type === 'bytes' && ranges.length === 1) { const { start, end } = ranges[0]; return res.status(206).set('content-range', `bytes ${start}-${end}/${clip.length}`).end(clip.subarray(start, end + 1)); }
+    res.end(clip);
+  });
+  app.post('/api/matches/:id/events/:no/summary/vote', withMatch, withEvent, withRecap, (req, res) => {
+    if (typeof req.body?.up !== 'boolean') return err(res, 400, 'invalid_vote', 'Send up as true or false');
+    if (window(voteHits, req.ip, 20, 60 * 60000)) return err(res, 429, 'rate_limited', 'Too many votes');
+    const key = `recapvote:${req.lang}:${req.body.up ? 'up' : 'down'}`; store.setMeta(key, Number(store.getMeta(key) ?? 0) + 1); // totals only, never who voted
+    res.sendStatus(204);
+  });
   const memo = (ms, fn) => { let at = 0, v; return () => { if (Date.now() - at > ms) { v = fn(); at = Date.now(); } return v; }; };
   const allResults = memo(2000, () => resultsOf('demo', 100000));
   const rows = memo(2000, () => ({ bat: store.battingRows('demo'), bowl: store.bowlingRows('demo') }));

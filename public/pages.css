@@ -240,3 +240,27 @@ a.inns-b{display:grid;place-items:center;text-decoration:none}
 .acc-av,.acct .av-sm{overflow:hidden}.acc-av img,.av-sm img{width:100%;height:100%;object-fit:cover}
 .photo-row{display:flex;align-items:center;gap:14px;margin-bottom:14px}.photo-row small{display:block;margin-top:6px;font-size:12px;color:var(--m-mute)}.photo-acts{display:flex;gap:8px}
 @media (max-width:374px){.tour-n{gap:12px;font-size:44px;line-height:52px}.tour-side img{width:58px;height:58px}}
+/* AI match summary */
+.score-wrap{margin-bottom:14px;border-radius:14px;background:#fff;box-shadow:var(--m-shadow);overflow:hidden}.score-wrap>.score-card{margin:0;border-radius:0;box-shadow:none}
+.recap-open{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;padding:0 14px;border:0;border-top:1px solid var(--m-line);background:none;font:inherit;font-size:14px;font-weight:700;color:var(--m-ink);cursor:pointer}
+.recap-open .ic{width:18px;height:18px;color:var(--m-red)}.recap-open:hover{background:#fafafd}.recap-open:focus-visible{outline:2px solid var(--m-red);outline-offset:-3px}
+.recap-go{width:8px;height:8px;margin-left:2px;border:solid var(--m-red);border-width:0 2.5px 2.5px 0;transform:translateY(-2px) rotate(45deg)}.recap-open[aria-expanded=true] .recap-go{transform:translateY(2px) rotate(225deg)}
+.recap{padding:12px 16px 16px}.recap-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.recap-lang{position:relative;margin:0;display:flex;align-items:center;color:var(--m-red)}.recap-lang .ic{position:absolute;left:12px;width:18px;height:18px;pointer-events:none}
+.recap-lang select{min-height:44px;padding:0 12px 0 38px;border:1px solid #d9dce7;border-radius:12px;background:#fff;font:inherit;font-size:14px;font-weight:600;color:var(--m-ink)}
+.recap-lang select:focus-visible,.recap-vote:focus-visible,.recap-bar:focus-visible{outline:2px solid var(--m-red);outline-offset:2px}
+.recap-play{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:124px;min-height:44px}.recap-play .ic,.recap-foot .btn .ic{width:18px;height:18px}
+:root body.mp .recap-bar{--p:0%;border:0;padding:0;box-shadow:none;border-radius:0;appearance:none;-webkit-appearance:none;display:block;width:100%;height:24px;margin:0;background:none;cursor:pointer}.recap-bar:disabled{cursor:default}
+.recap-bar::-webkit-slider-runnable-track{height:5px;border-radius:3px;background:linear-gradient(to right,var(--m-red) var(--p),#e3e5ee var(--p))}.recap-bar::-moz-range-track{height:5px;border-radius:3px;background:linear-gradient(to right,var(--m-red) var(--p),#e3e5ee var(--p))}
+.recap-bar::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:50%;background:var(--m-red)}.recap-bar::-moz-range-thumb{width:15px;height:15px;border:0;border-radius:50%;background:var(--m-red)}.recap-bar:disabled::-webkit-slider-thumb{opacity:0}.recap-bar:disabled::-moz-range-thumb{opacity:0}
+.recap-time{display:flex;justify-content:space-between;min-height:18px;font-size:12px;line-height:18px;color:var(--m-mute);font-variant-numeric:tabular-nums}
+.recap-text{margin:10px 0 0;font-size:15px;line-height:1.6;color:var(--m-ink);overflow-wrap:anywhere}.recap-text:empty{display:none}
+.recap-foot{display:flex;align-items:center;justify-content:space-between;margin-top:14px}.recap-foot .btn{display:inline-flex;align-items:center;gap:8px;min-height:44px}.recap-votes{display:flex;gap:8px}
+.recap-vote{display:grid;place-items:center;width:44px;height:44px;border:1px solid #d9dce7;border-radius:50%;background:#fff;color:var(--m-mute);cursor:pointer}.recap-vote .ic{width:20px;height:20px}.recap-vote[aria-pressed=true]{border-color:var(--m-red);background:#fdecef;color:var(--m-red)}
+/* batting card: name over dismissal */
+:root body.mp .mt.bat tbody th,:root body.mp .mt.bat tbody td{padding-top:13px;padding-bottom:13px}.mt.bat .pcell .plink{font-size:15px;line-height:20px;white-space:normal}.mt.bat .pcell small{margin-top:3px;font-size:13px;line-height:17px;font-weight:400}
+.pmark{font-weight:500;color:var(--m-mute)}
+:root body.mp .mt.bat :is(th,td):not(:first-child){padding-left:2px;padding-right:2px}:root body.mp .mt.bat tr>:last-child{padding-right:14px}:root body.mp .mt:is(.bat,.bowl) tr>:first-child{padding-left:14px}
+.mt.bat thead th:nth-child(n+2){width:31px}.mt.bat thead th:last-child{width:60px}@media (min-width:600px){.mt.bat thead th:nth-child(n+2){width:72px}.mt.bat thead th:last-child{width:110px}}
+/* numbers sit beside the name, so a long dismissal runs under them on one line */
+.mt.bat tbody :is(th,td){vertical-align:top}.mt.bat tbody td{line-height:20px}.mt.bat .pcell,.mt.bat .pcell>div{overflow:visible}.mt.bat .pcell .plink{overflow:visible;white-space:nowrap}.mt.bat .pcell small{white-space:nowrap}

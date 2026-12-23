@@ -24,6 +24,8 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: SARVAM_API_KEY      # voice for the AI match summary
+        sync: false
       - key: BACKUP_REDIS_URL    # keeps accounts across deploys (see README)
         sync: false
       # Sign-in options. Each one switches on when its keys are present; leave blank to keep it off.

@@ -1,4 +1,4 @@
-import { calendar, seriesOn, currentSeries, teamNow, registerSeasons, SERIES, seriesOf, buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, winProbability, winTimeline, keyMoments, wagonShots, pitchMap, projectedScore, partnerships, shortName, shortHow, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
+import { bowlingTeam, calendar, seriesOn, currentSeries, teamNow, registerSeasons, SERIES, seriesOf, buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, winProbability, winTimeline, keyMoments, wagonShots, pitchMap, projectedScore, partnerships, shortName, shortHow, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
 
 const MATCH = 'demo';
 const TABS = ['live', 'scorecard', 'stats', 'commentary', 'overview', 'squads', 'predict', 'leaderboard', 'chat', 'ask'];
@@ -161,7 +161,73 @@ function liveCard({ id, small = false, sub = true } = {}) {
   return matchCard({ id, small, href: '#/match/live', label: `${matchLabel(no)}, live. ${liveStatus(m, sc())}. Open match`, sub: sub ? placeOf(no) : null, fav: favTag(no), sides: liveSides(m, sc()), kind: 'live', line: liveStatus(m, sc()) });
 }
 function resultCard(r, { sub = true } = {}) {
-  return matchCard({ href: `#/result/${r.matchNo}/scorecard`, label: `${matchLabel(r.matchNo)}, ${r.result}. Open scorecard`, sub: sub ? placeOf(r.matchNo) : null, fav: favTag(r.matchNo), sides: resultSides(r), kind: 'done', line: r.result });
+  return h('div', { class: 'score-wrap' }, matchCard({ href: `#/result/${r.matchNo}/scorecard`, label: `${matchLabel(r.matchNo)}, ${r.result}. Open scorecard`, sub: sub ? placeOf(r.matchNo) : null, fav: favTag(r.matchNo), sides: resultSides(r), kind: 'done', line: r.result }), recapRow(r));
+}
+
+/* ---------- AI match summary ---------- */
+const RECAP_LANGS = [['en', 'English', 'en-IN'], ['hi', 'हिन्दी', 'hi-IN'], ['te', 'తెలుగు', 'te-IN'], ['ta', 'தமிழ்', 'ta-IN'], ['kn', 'ಕನ್ನಡ', 'kn-IN']];
+const recaps = new Map(); // one player per match, so a refresh of the list does not cut off what is playing
+let stopRecap = () => {};
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/** Under a finished match in a list: one line that opens the player. */
+function recapRow(r) {
+  const key = `row${r.matchNo}`;
+  if (recaps.has(key)) return recaps.get(key);
+  const slot = h('div', { id: `recap-${r.matchNo}`, hidden: true });
+  const btn = h('button', { type: 'button', class: 'recap-open', 'aria-expanded': false, 'aria-controls': slot.id, 'aria-label': `AI match summary, ${r.teams.map((t) => t.name).join(' v ')}`, onclick: () => {
+    const open = slot.hidden; slot.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+    if (open && !slot.firstChild) slot.append(recapPlayer(r)); else if (!open) stopRecap();
+  } }, icon('ai'), h('span', {}, 'AI match summary'), h('i', { class: 'recap-go', 'aria-hidden': 'true' }));
+  const el = h('div', { class: 'recap-row' }, btn, slot); recaps.set(key, el); return el;
+}
+function recapPlayer(r) {
+  if (recaps.has(r.matchNo)) return recaps.get(r.matchNo);
+  const path = `/matches/${MATCH}/events/${r.matchNo}/summary`, audio = new Audio(); audio.preload = 'none';
+  let lang = localStorage.getItem('kb_lang'), info = null, loaded = null, speaking = false, turn = 0;
+  if (!RECAP_LANGS.some(([k]) => k === lang)) lang = 'en';
+  const bar = h('input', { type: 'range', class: 'recap-bar', min: 0, max: 100, step: 0.1, value: 0, disabled: true, 'aria-label': 'Position in the summary', oninput: () => { if (audio.duration) audio.currentTime = (bar.value / 100) * audio.duration; } });
+  const at = h('span', {}, '0:00'), len = h('span', {}, ''), out = h('p', { class: 'recap-text', 'aria-live': 'polite' }), play = h('button', { type: 'button', class: 'btn primary recap-play' });
+  const face = (mode) => { play.replaceChildren(...(mode === 'wait' ? ['Preparing…'] : mode === 'on' ? [icon('pause'), speaking ? 'Stop' : 'Pause'] : [icon('play'), 'Listen'])); play.setAttribute('aria-busy', String(mode === 'wait')); };
+  const paint = () => { const d = audio.duration, p = Number.isFinite(d) && d ? (audio.currentTime / d) * 100 : 0; bar.value = p; bar.style.setProperty('--p', `${p}%`); bar.setAttribute('aria-valuetext', mmss(audio.currentTime)); at.textContent = mmss(audio.currentTime); len.textContent = Number.isFinite(d) ? mmss(d) : ''; bar.disabled = !Number.isFinite(d); };
+  const stop = () => { turn++; audio.pause(); if (speaking) { speaking = false; speechSynthesis.cancel(); } face('off'); };
+  const load = async () => { if (info?.lang === lang) return info; const want = lang, got = await api(`${path}?lang=${want}`); if (want === lang) { info = got; out.lang = got.code; out.textContent = got.text; } return got; };
+  /** No server voice: use the phone or computer's own, if it has one for this language. */
+  const device = (got) => {
+    const v = 'speechSynthesis' in window ? speechSynthesis.getVoices().find((x) => x.lang.replace('_', '-').startsWith(lang)) : null;
+    if (!v) { face('off'); toast('The voice is not available right now. You can read the summary.'); return; }
+    const u = new SpeechSynthesisUtterance(got.text); u.voice = v; u.lang = v.lang; u.onend = u.onerror = () => { if (speaking) { speaking = false; face('off'); } };
+    speaking = true; speechSynthesis.cancel(); speechSynthesis.speak(u); face('on');
+  };
+  play.addEventListener('click', async () => {
+    if (play.getAttribute('aria-busy') === 'true') return;
+    if (speaking || (loaded && !audio.paused)) return stop();
+    stopRecap(); stopRecap = stop; const mine = ++turn; face('wait');
+    // Started inside the click itself: phones refuse sound that begins later.
+    if (loaded !== lang) { audio.src = `/api${path}/audio?lang=${lang}`; loaded = lang; }
+    const sound = audio.play().then(() => true, () => false);
+    let got; try { got = await load(); } catch (e) { if (mine === turn) { stop(); loaded = null; toast(e.message); } return; }
+    const ok = await sound; if (mine !== turn) return;
+    if (ok) face('on'); else { loaded = null; device(got); }
+  });
+  for (const e of ['timeupdate', 'loadedmetadata', 'durationchange']) audio.addEventListener(e, paint);
+  audio.addEventListener('ended', () => { audio.currentTime = 0; stop(); paint(); });
+  const pick = h('select', { 'aria-label': 'Summary language', onchange: () => { stop(); lang = pick.value; localStorage.setItem('kb_lang', lang); loaded = null; audio.removeAttribute('src'); audio.load(); paint(); vote(null); out.textContent = 'Changing language…'; load().catch((e) => { out.textContent = ''; toast(e.message); }); } }, RECAP_LANGS.map(([k, n, code]) => h('option', { value: k, lang: code, selected: k === lang }, n)));
+  const thumb = (up) => h('button', { type: 'button', class: 'recap-vote', 'aria-pressed': false, 'aria-label': up ? 'Good summary' : 'Bad summary', onclick: async () => {
+    if (thumbs.some((b) => b.getAttribute('aria-pressed') === 'true')) return;
+    vote(up); try { await api(`${path}/vote`, { method: 'POST', body: { lang, up } }); toast('Thanks for telling us'); } catch (e) { vote(null); toast(e.message); }
+  } }, icon(up ? 'up' : 'down'));
+  const thumbs = [thumb(true), thumb(false)], vote = (v) => thumbs.forEach((b, i) => b.setAttribute('aria-pressed', String(v === (i === 0))));
+  const send = async () => {
+    try { const { text } = await load(), url = `${location.origin}/#/result/${r.matchNo}/scorecard`;
+      if (navigator.share) return await navigator.share({ title: 'AI match summary', text, url }); await navigator.clipboard.writeText(`${text} ${url}`); toast('Summary copied'); }
+    catch (e) { if (e.name !== 'AbortError') toast('Could not share from here'); }
+  };
+  face('off'); paint();
+  const el = h('div', { class: 'recap' },
+    h('div', { class: 'recap-top' }, h('label', { class: 'recap-lang' }, icon('lang'), pick), play),
+    bar, h('div', { class: 'recap-time' }, at, len), out,
+    h('div', { class: 'recap-foot' }, h('button', { type: 'button', class: 'btn', onclick: send }, icon('share'), 'Share'), h('span', { class: 'recap-votes' }, thumbs)));
+  recaps.set(r.matchNo, el); return el;
 }
 function upcomingCard(no) {
   const [a, b] = fixtureOf(no).teams; // who bats first is decided by the toss, so it is not shown yet
@@ -516,11 +582,11 @@ function statsPanel(p) {
 }
 /* ---------- the two tables every match screen shares ---------- */
 const avatar = (n, side) => h('span', { class: `pav s${side}`, 'aria-hidden': 'true' }, n.split(' ').map((w) => w[0]).slice(0, 2).join(''));
-const nameCell = (n, side, sub) => h('th', { scope: 'row' }, h('div', { class: 'pcell' }, avatar(n, side), h('div', {}, h('a', { class: 'plink', href: `#/player/${encodeURIComponent(n)}`, 'aria-label': n }, shortName(n)), sub ? h('small', {}, sub) : null)));
+const markOf = (n, team) => { const x = lineup(team).find((p) => p.name === n); return x ? (x.captain ? '(c)' : x.keeper ? '(wk)' : null) : null; };
+const nameCell = (n, sub, mark) => h('th', { scope: 'row' }, h('div', { class: 'pcell' }, h('div', {}, h('a', { class: 'plink', href: `#/player/${encodeURIComponent(n)}`, 'aria-label': mark ? `${n}, ${mark === '(c)' ? 'captain' : 'wicketkeeper'}` : n }, shortName(n), mark ? h('span', { class: 'pmark' }, `\u00a0${mark}`) : null), sub ? h('small', {}, sub) : null)));
 const mtable = (cls, label, heads, rows, none) => h('section', { class: 'card' }, h('table', { class: `mt ${cls}`, 'aria-label': label }, h('thead', {}, h('tr', {}, heads.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: heads.length, class: 'empty' }, none)))));
-/* first side to bat is navy, the second is red, on every screen */
-const batTable = (label, list, inn, live) => mtable('bat', label, ['Batter', 'R', 'B', '4s', '6s', 'SR'], list.map((b) => h('tr', { class: b.out ? '' : 'on' }, nameCell(b.name, (inn + 1) % 2, b.out ? shortHow(b.how) : live && b.onStrike ? 'on strike' : 'not out'), [`${b.runs}${b.out ? '' : '*'}`, b.balls, b.fours, b.sixes, b.strikeRate.toFixed(1)].map((v) => h('td', {}, v)))), 'Waiting for the innings to start');
-const bowlTable = (label, list, inn, on) => mtable('bowl', label, ['Bowler', 'O', 'R', 'W', 'Econ'], list.map((x) => h('tr', { class: on(x) ? 'on' : '' }, nameCell(x.name, inn % 2), [x.overs, x.runs, x.wickets, x.economy.toFixed(1)].map((v) => h('td', {}, v)))), 'No balls bowled yet');
+const batTable = (label, list, inn, live) => mtable('bat', label, ['Batter', 'R', 'B', '4s', '6s', 'SR'], list.map((b) => h('tr', { class: b.out ? '' : 'on' }, nameCell(b.name, b.out ? shortHow(b.how, bowlingTeam(inn).players) : live && b.onStrike ? 'on strike' : 'not out', markOf(b.name, battingTeam(inn))), [`${b.runs}${b.out ? '' : '*'}`, b.balls, b.fours, b.sixes, b.strikeRate.toFixed(1)].map((v) => h('td', {}, v)))), 'Waiting for the innings to start');
+const bowlTable = (label, list, inn, on) => mtable('bowl', label, ['Bowler', 'O', 'R', 'W', 'Econ'], list.map((x) => h('tr', { class: on(x) ? 'on' : '' }, nameCell(x.name), [x.overs, x.runs, x.wickets, x.economy.toFixed(1)].map((v) => h('td', {}, v)))), 'No balls bowled yet');
 const thisOver = () => { const last = S.inn.at(-1); return { last, balls: last ? S.inn.filter((b) => b.over === last.over) : [] }; };
 function overCard(p) {
   const { last: lastBall, balls: over } = thisOver();
@@ -593,6 +659,7 @@ function resultSummary(p) {
   const parts = [`${r.result}.`, `${a.name} made ${a.runs}/${a.wickets}${top1 ? `, with ${top1.name} top-scoring on ${top1.runs} off ${top1.balls}` : ''}.`,
     win ? (chased ? `${b.name} got there with ${plural(10 - b.wickets, 'wicket')} in hand${top2 ? `, ${top2.name} making ${top2.runs} off ${top2.balls}` : ''}.` : `${b.name} finished on ${b.runs}/${b.wickets}, ${a.runs - b.runs} short.`) : `${b.name} matched the total with ${b.runs}/${b.wickets}.`,
     bw && bw.wickets ? `${bw.name} had the best figures, ${bw.wickets}/${bw.runs}.` : null, ov && ov.wickets >= 2 ? `Over ${ov.over + 1} of the chase, which cost ${plural(ov.wickets, 'wicket')}, was the turning point.` : null].filter(Boolean);
+  p.append(card('AI match summary', recapPlayer(r)));
   p.append(card('Player of the match', h('div', { class: 'card-b potm' }, h('span', { class: 'potm-av' }, initial(pm.name)), h('div', {}, h('b', {}, plink(pm.name)), h('span', {}, pm.line || 'Best all-round contribution')))));
   p.append(matchStory(balls[0], balls[1], r.teams.map((t) => TEAMS.find((x) => x.name === t.name) ?? { name: t.name, short: t.name.slice(0, 3).toUpperCase() }), S.m?.oversLimit ?? 5));
   p.append(card('How the match was won', h('div', { class: 'card-b' }, h('p', { class: 'story-p' }, parts.join(' ')))));
@@ -1196,7 +1263,7 @@ function parseRoute() {
   return { name: 'home' };
 }
 function route(keepScroll = false) {
-  S.route = parseRoute(); S.nav++; S.editing = false;
+  stopRecap(); recaps.clear(); S.route = parseRoute(); S.nav++; S.editing = false;
   const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', rankings: ' · ICC rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
   const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
