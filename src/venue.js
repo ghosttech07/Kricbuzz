@@ -17,7 +17,7 @@ function playInnings(bat, bowl, rng, oversLimit, target) {
   return { balls, runs: st.runs, wickets: st.wickets, legal: st.legal };
 }
 
-function playMatch(a, b, rng, oversLimit, season) {
+export function playMatch(a, b, rng, oversLimit, season) {
   const aFirst = rng() < 0.5, [t1, t2] = aFirst ? [a, b] : [b, a];
   const i1 = playInnings(t1, t2, rng, oversLimit, null), i2 = playInnings(t2, t1, rng, oversLimit, i1.runs + 1);
   const chased = i2.runs > i1.runs, tied = i2.runs === i1.runs;

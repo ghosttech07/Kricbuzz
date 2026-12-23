@@ -95,6 +95,7 @@ const DEFS = [
   ['New Zealand Women', 'NZW', 'new-zealand-women', 'nzW', 'fern', '#232a33', '#d9f0e3'],
 ];
 const hash = (str) => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+export const seedText = hash;
 const used = new Set();
 export const TEAMS = DEFS.map(([name, short, slug, region, emblem, c1, c2]) => {
   const rng = mulberry32(hash(slug)), { f, l } = POOLS[region], players = [];
@@ -116,6 +117,7 @@ const VENUES = [
   ['Yarra Park Oval', 'Melbourne', 'Australia', 52000, 'Big square boundaries'], ['Torrens Gardens', 'Adelaide', 'Australia', 30000, 'Short square, long straight'],
   ['Table Bay Ground', 'Cape Town', 'South Africa', 25000, 'Swing in the air'], ['Highveld Park', 'Johannesburg', 'South Africa', 28000, 'High and fast'],
 ].map(([name, city, country, capacity, pitch]) => ({ name, city, country, capacity, pitch }));
+export const venuesIn = (country) => VENUES.filter((v) => v.country === country);
 /** Demo ticket stands: price per seat (demo currency) and the share of the ground each one holds. */
 export const STANDS = [
   { id: 'pavilion', name: 'Pavilion Club', price: 90, share: 0.1 }, { id: 'premium', name: 'Premium Stand', price: 45, share: 0.25 },
@@ -216,6 +218,13 @@ export function teamNow(slug, liveNo, now) {
   const y = new Date(now).getUTCFullYear(), next = [...calendar(y), ...calendar(y + 1)].find((x) => x.start > now && BY_SLUG.get(x.slug).teams.some((t) => t.slug === slug));
   return { live: false, matchNo: null, series: null, next: next ? { ...next, name: BY_SLUG.get(next.slug).name } : null };
 }
+/** Test series: five-day matches between two countries. Each date is the first day of one Test; the dates repeat every year. */
+export const TEST_SERIES = [
+  { slug: 'the-ashes', name: 'The Ashes', host: 'Australia', home: 'australia', away: 'england', starts: ['11-27', '12-04', '12-11', '12-18', '12-26'] },
+  { slug: 'south-africa-v-pakistan-tests', name: 'South Africa v Pakistan Tests', host: 'South Africa', home: 'south-africa', away: 'pakistan', starts: ['12-06', '12-14', '12-22'] },
+  { slug: 'new-zealand-v-india-tests', name: 'New Zealand v India Tests', host: 'New Zealand', home: 'new-zealand', away: 'india', starts: ['11-28', '12-06'] },
+];
+export const testCalendar = (year) => TEST_SERIES.map((s) => ({ slug: s.slug, name: s.name, home: s.home, away: s.away, year, test: true, start: dayOf(year, s.starts[0]), end: dayOf(year, s.starts.at(-1)) + 5 * DAY - 1 }));
 export const seriesOfTeam = (slug) => SERIES.find((s) => s.teams.some((t) => t.slug === slug)) ?? null;
 
 /** Roles by batting position. Positions 7 to 11 are the bowlers the engine uses, so the labels match what happens in the match. */
@@ -344,7 +353,7 @@ export function mulberry32(seed) {
 
 /** Full scorecard for one innings: batting card, bowling figures, extras, fall of wickets. Pure, so the browser can import it too. */
 /** Simulated like the shot directions: the balls do not record a catcher, so one is worked out from the ball, the same for everyone every time. The keeper takes the most. */
-function caughtBy(b, field) {
+export function caughtBy(b, field) {
   const rng = mulberry32(hash(`catch|${b.innings}|${b.seq}|${b.dismissed}|${b.bowler}`)), x = rng(), others = field.filter((n, i) => n !== b.bowler && i !== 4);
   if (x < 0.06) return `c & b ${b.bowler}`;
   return `c ${x < 0.36 && field[4] !== b.bowler ? field[4] : others[Math.floor(rng() * others.length)]} b ${b.bowler}`;

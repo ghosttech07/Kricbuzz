@@ -17,6 +17,9 @@ import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
 import { trending, rankings, tourScore, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
 import { syncSeasons } from './seasons.js';
+import { buildStory, createStories } from './story.js';
+import { seasonsOf } from './pasttables.js';
+import { testAt, testEdition, testsNow } from './testcricket.js';
 import { BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS } from './game.js';
 
 const PUBLIC = fileURLToPath(new URL('../public', import.meta.url));
@@ -263,6 +266,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
   /* AI match summary of a finished match: the script, and a voice clip of it */
   const resultNo = (id, no) => resultsOf(id, 100000).find((r) => r.matchNo === no);
   const recaps = createRecaps({ store, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, voice: o.voice === undefined ? makeVoice() : o.voice, factsFor: (id, no) => recapFacts(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2)) });
+  const stories = createStories({ store, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, build: (id, no) => buildStory(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2), oversLimit) });
   const withRecap = (req, res, next) => {
     req.lang = String(req.query.lang ?? req.body?.lang ?? 'en');
     if (!Object.hasOwn(LANGS, req.lang)) return err(res, 400, 'invalid_language', `Choose one of: ${Object.keys(LANGS).join(', ')}`);
@@ -270,6 +274,7 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
     next();
   };
   const recapLimit = (req, res, next) => (window(recapHits, req.ip, 60, 10 * 60000) ? err(res, 429, 'rate_limited', 'Too many summaries. Try again in a few minutes') : next());
+  app.get('/api/matches/:id/events/:no/recap', withMatch, withEvent, withRecap, recapLimit, async (req, res) => res.json(await stories(req.params.id, req.matchNo)));
   app.get('/api/matches/:id/events/:no/summary', withMatch, withEvent, withRecap, recapLimit, async (req, res) => {
     const r = await recaps.text(req.params.id, req.matchNo, req.lang);
     res.json({ lang: req.lang, code: LANGS[req.lang].code, ...r, voice: recaps.hasVoice });
@@ -310,6 +315,15 @@ const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
       score: s.hasTable ? null : s.teams.map((t) => ({ ...side(t), won: wins(t.name) })), tied: results.filter((m) => m.teams[0].runs === m.teams[1].runs).length,
       stats: records(r.bat.filter(here), r.bowl.filter(here), results), boundaries: r.bat.filter(here).reduce((n, x) => ({ fours: n.fours + x.fours, sixes: n.sixes + x.sixes }), { fours: 0, sixes: 0 }), simulated: true });
   });
+  const clock = () => (o.calendar ? o.calendar() : Date.now());
+  /* this season's table and the ones before it. Only a league or a tournament has them, never a tour between two countries */
+  app.get('/api/series/:slug/table', (req, res) => {
+    const s = SERIES.find((x) => x.slug === req.params.slug); if (!s?.hasTable) return err(res, 404, 'not_found', 'This series has no points table');
+    res.json({ slug: s.slug, name: s.name, table: fullTable(s, seriesResults(s)), ...seasonsOf(s.slug, clock(), oversLimit), simulated: true });
+  });
+  app.get('/api/tests', (_req, res) => res.json({ series: testsNow(clock()) }));
+  app.get('/api/tests/:id', (req, res) => { const m = testAt(req.params.id, clock()); return m ? res.json({ ...m, simulated: true }) : err(res, 404, 'not_found', 'Unknown Test'); });
+  app.get('/api/tests/:slug/:year', (req, res) => { const e = /^\d{4}$/.test(req.params.year) && testEdition(req.params.slug, Number(req.params.year), clock()); return e ? res.json(e) : err(res, 404, 'not_found', 'Unknown Test series'); });
   app.get('/api/stats/leaders', (_req, res) => { const r = rows(); res.json(leaders(r.bat, r.bowl)); });
   app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
