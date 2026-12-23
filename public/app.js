@@ -823,14 +823,18 @@ async function signInView() {
   function passwordStep() {
     let making = false;
     const name = h('input', { id: 'pName', autocomplete: 'name', maxlength: '50' }), email = h('input', { id: 'pEmail', type: 'email', autocomplete: 'email', maxlength: '254' }), pass = h('input', { id: 'pPass', type: 'password', autocomplete: 'current-password', maxlength: '128' });
+    const eye = h('button', { class: 'eye', type: 'button', 'aria-label': 'Show password', onclick: () => {
+      const shown = pass.type === 'password'; pass.type = shown ? 'text' : 'password';
+      eye.setAttribute('aria-label', shown ? 'Hide password' : 'Show password'); eye.replaceChildren(svgIcon(shown ? 'i-eye-off' : 'i-eye'));
+    } }, svgIcon('i-eye'));
     const nameRow = h('div', { hidden: true }, h('label', { for: 'pName' }, 'Name'), name), title = h('h1', {}, 'Sign in'), go = h('button', { class: 'btn primary block', type: 'submit' }, 'Sign in');
     const swap = h('button', { class: 'btn quiet', type: 'button', onclick: () => { making = !making; nameRow.hidden = !making; say.hidden = true; pass.autocomplete = making ? 'new-password' : 'current-password'; title.textContent = go.textContent = making ? 'Create account' : 'Sign in'; swap.textContent = making ? 'I already have an account' : 'Create a new account'; } }, 'Create a new account');
     return [title, h('p', { class: 'p-lead' }, 'Use your email and a password of at least 8 characters.'),
       h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => {
-        e.preventDefault(); say.hidden = true; go.disabled = true;
+        e.preventDefault(); say.hidden = true; go.disabled = true; if (pass.type === 'text') eye.click(); // back to dots before it is sent
         try { finishSignIn(await api(`/auth/${making ? 'signup' : 'login'}`, { method: 'POST', body: making ? { name: name.value, email: email.value, password: pass.value } : { email: email.value, password: pass.value } })); }
         catch (x) { fail(x.message); go.disabled = false; }
-      } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), pass, say, go), swap, privacyNote()];
+      } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), h('div', { class: 'pass-box' }, pass, eye), say, go), swap];
   }
   function choose() {
     if (!cfg.google && !cfg.email && !cfg.phone) return passwordStep();
@@ -842,9 +846,8 @@ async function signInView() {
     }).catch(() => { g.replaceChildren(h('p', { class: 'fine' }, 'Google sign-in could not load. Check your connection.')); });
     return [h('h1', {}, 'Sign in'), h('p', { class: 'p-lead' }, 'Pick whichever is easiest. There is no password to remember.'), googleBtn,
       choice('Continue with email', 'We email you a 6-digit code', svgIcon('i-mail'), () => { ch = 'email'; step = 'target'; draw(); }, cfg.email),
-      choice('Continue with phone', 'We text you a 6-digit code', svgIcon('i-phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone), say, privacyNote()];
+      choice('Continue with phone', 'We text you a 6-digit code', svgIcon('i-phone'), () => { ch = 'phone'; step = 'target'; draw(); }, cfg.phone), say];
   }
-  const privacyNote = () => h('p', { class: 'fine signin-note' }, `Your ${cfg.phone ? 'email and number are' : 'email is'} used only to sign you in, stored encrypted and never shown to other fans.`);
   const back = (txt, on) => h('button', { class: 'btn quiet', type: 'button', onclick: on }, txt);
   function targetStep() {
     const email = ch === 'email', input = h('input', { id: 'sTarget', name: email ? 'email' : 'tel', type: email ? 'email' : 'tel', inputmode: email ? 'email' : 'tel', autocomplete: email ? 'email' : 'tel', maxlength: '60', required: true, placeholder: email ? 'you@gmail.com' : '+91 98765 43210', value: email ? '' : '+91 ' });
@@ -854,7 +857,7 @@ async function signInView() {
         e.preventDefault(); say.hidden = true; go.disabled = true; go.textContent = 'Sending…';
         try { const r = await api('/auth/otp/request', { method: 'POST', body: { channel: ch, target: input.value } }); to = { masked: r.to, target: input.value, resendIn: r.resendIn }; step = 'code'; draw(); }
         catch (x) { fail(x.message); go.disabled = false; go.textContent = 'Send code'; }
-      } }, h('label', { for: 'sTarget' }, email ? 'Email address' : 'Mobile number'), input, say, go), back('‹ Other ways to sign in', () => { step = 'choose'; draw(); }), privacyNote()];
+      } }, h('label', { for: 'sTarget' }, email ? 'Email address' : 'Mobile number'), input, say, go), back('‹ Other ways to sign in', () => { step = 'choose'; draw(); })];
   }
   function codeStep() {
     const input = h('input', { id: 'sCode', class: 'code-in', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: '6', 'aria-label': '6-digit code', placeholder: '••••••' });

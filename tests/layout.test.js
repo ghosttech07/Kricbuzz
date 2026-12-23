@@ -41,7 +41,13 @@ test('the live score comes before the demo note on the matches page', () => {
   const view = body('homeView'); assert.ok(view.indexOf("'homeBody'") < view.indexOf("'sim-note'"));
 });
 
-test('the sign-in page does not offer Sign in twice, and mentions a phone number only when it can ask for one', () => {
+test('the sign-in page does not offer Sign in twice and has no small print under the form', () => {
   assert.match(body('route'), /\$\('#acct'\)\.style\.visibility = r\.name === 'signin'/);
-  assert.match(src('app.js'), /cfg\.phone \? 'email and number are' : 'email is'/);
+  assert.doesNotMatch(src('app.js'), /privacyNote|signin-note/);
+});
+
+test('the password box has an eye button that shows and hides what was typed', () => {
+  assert.match(src('index.html'), /id="i-eye"/); assert.match(src('index.html'), /id="i-eye-off"/);
+  assert.match(body('signInView'), /class: 'eye', type: 'button', 'aria-label': 'Show password'/);
+  assert.match(body('signInView'), /pass\.type = shown \? 'text' : 'password'/);
 });
