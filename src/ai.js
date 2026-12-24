@@ -64,27 +64,10 @@ const CLAIMS = [[/\b(boundary|boundaries|four|fours|six|sixes|maximum|rope|ropes
   [/\b(wide|no[- ]?ball|bye|byes|leg[- ]?bye)\b/i, (b) => b.extras > 0 || b.extraType]];
 export const consistentWithBall = (text, ball) => CLAIMS.every(([re, ok]) => !re.test(text) || ok(ball));
 
-const FOUR = ['drives {b} through the covers', 'times it sweetly past point', 'pulls it hard to the fence', 'finds the gap at midwicket'];
-const SIX = ['launches {b} over long-on', 'smashes it into the stands', 'clears the ropes with ease', 'lofts it straight down the ground'];
-const pickV = (arr, seq) => arr[Math.abs(Number(seq) || 0) % arr.length];
-
-/** One-line commentary built ONLY from the ball's own fields (instant, never blocks). */
-export function templateCommentary(ball) {
-  const { batter, bowler } = ball;
-  const v = (arr) => pickV(arr, ball.seq).replace('{b}', bowler);
-  if (ball.wicket) return `WICKET! ${bowler} gets ${batter} — ${ball.wicketType}.`;
-  if (ball.extraType === 'wd') return `Wide from ${bowler}, one extra.`;
-  if (ball.extraType === 'nb') return ball.runs ? `No-ball from ${bowler}! ${batter} adds ${ball.runs} off it.` : `No-ball from ${bowler}, one extra.`;
-  if (ball.runs === 6) return `SIX! ${batter} ${v(SIX)}.`;
-  if (ball.runs === 4) return `FOUR! ${batter} ${v(FOUR)}.`;
-  if (ball.runs === 0) return `Dot ball. ${bowler} keeps ${batter} quiet.`;
-  return `${batter} takes ${ball.runs === 1 ? 'a single' : `${ball.runs} runs`} off ${bowler}.`;
-}
-
 /** Collects balls into groups of six for one model call each: every ball gets an AI line while someone is watching,
- *  for a sixth of the quota. With nobody watching no call is made. Every ball already has its template line.
+ *  for a sixth of the quota. With nobody watching no call is made. Every ball already has a line from lines.js.
  *  perDay caps the calls, so commentary cannot use up the free allowance that Ask, the chat check and the recaps share. */
-export function createCommentaryBatcher({ size = 6, perDay = Number(process.env.AI_COMMENTARY_PER_DAY || 600), now = Date.now } = {}) {
+export function createCommentaryBatcher({ size = 6, perDay = Number(process.env.AI_COMMENTARY_PER_DAY || 300), now = Date.now } = {}) {
   let held = [], day = null, used = 0;
   return (ball, watchers) => {
     const d = Math.floor(now() / 86400000); if (d !== day) { day = d; used = 0; }
@@ -237,7 +220,7 @@ export function createAi({ store, llm = null, factsFor = (m) => buildFacts(store
       return h;
     },
 
-    /** AI lines for a group of balls, as [{ seq, text }]. Each is checked against its own ball; a line that fails is dropped and that ball keeps its template. */
+    /** AI lines for a group of balls, as [{ seq, text }]. Each is checked against its own ball; a line that fails is dropped and that ball keeps the line it has. */
     async upgradeOver(balls) {
       if (!llm || inflight >= 3) return [];
       inflight++;

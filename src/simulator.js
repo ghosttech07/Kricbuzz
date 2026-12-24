@@ -1,5 +1,5 @@
 import { nextDelivery, newInnings, coinToss, registerToss } from './game.js';
-import { templateCommentary } from './ai.js';
+import { createLines } from './lines.js';
 
 /** Plays past matches into an empty store, so a new install opens with real tables and stats instead of zeros. No broadcasting, no AI calls. */
 export function backfill(store, { matches, rng, oversLimit = 5, matchId = 'demo' }) {
@@ -12,8 +12,8 @@ export function backfill(store, { matches, rng, oversLimit = 5, matchId = 'demo'
 
 /** Drives the always-live demo match. Only the lease holder bowls, so seq stays gap-free across instances. */
 export class Simulator {
-  constructor({ store, rng, tickMs = 2500, oversLimit = 5, matchId = 'demo', owner, onBall, onToss, beforeBall, pace = () => ({ paused: false, factor: 1 }) }) {
-    Object.assign(this, { beforeBall, pace, store, rng, tickMs, oversLimit, matchId, owner, onBall, onToss }); this.timer = null; this.running = false;
+  constructor({ store, rng, tickMs = 2500, oversLimit = 5, matchId = 'demo', owner, onBall, onToss, beforeBall, lineFor = createLines().lineFor, pace = () => ({ paused: false, factor: 1 }) }) {
+    Object.assign(this, { beforeBall, lineFor, pace, store, rng, tickMs, oversLimit, matchId, owner, onBall, onToss }); this.timer = null; this.running = false;
   }
 
   /** The toss happens when a match starts, never before. A match already underway without one (older data) keeps its order. */
@@ -31,7 +31,7 @@ export class Simulator {
     const r = nextDelivery(st, this.rng, this.oversLimit);
     const seq = store.lastSeq(id) + 1;
     const nextState = r.ended ? newInnings(st.innings + 1, st.innings % 2 === 1 ? r.state.runs + 1 : null) : r.state;
-    const out = store.appendBall(id, r.ball, r.state, { overDone: r.overDone, nextState, commentary: templateCommentary({ ...r.ball, seq }) });
+    const out = store.appendBall(id, r.ball, r.state, { overDone: r.overDone, nextState, commentary: this.lineFor(r.ball) });
     const result = { ...out, ended: r.ended };
     this.onBall?.(result);
     if (r.ended && st.innings % 2 === 0) this.ensureToss(Math.ceil((st.innings + 1) / 2)); // the next match starts: toss now

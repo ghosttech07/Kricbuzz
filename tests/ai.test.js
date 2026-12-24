@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moderateHeuristic, numbersGrounded, templateCommentary, answerFromFacts, createAi } from '../src/ai.js';
+import { moderateHeuristic, numbersGrounded, answerFromFacts, createAi } from '../src/ai.js';
 
 test('moderation blocks abuse including leetspeak, spacing and Hinglish', () => {
   for (const t of ['you are a f*cking idiot bastard', 'm4darch0d', 'f u c k off', 'bhenchod umpire', 'I will kill you', 'sh1t team']) {
@@ -21,15 +21,6 @@ test('numbersGrounded rejects numbers or number-words absent from the facts', ()
   assert.equal(numbersGrounded('That is 6 runs', facts), false);
   assert.equal(numbersGrounded('He has scored fifty', facts), false);
   assert.equal(numbersGrounded('No digits here', facts), true);
-});
-
-test('template commentary uses only ball data', () => {
-  const ball = { batter: 'Arjun Rao', bowler: 'Kabir Singh', runs: 4, total: 4, extras: 0, extraType: null, wicket: false, legal: true };
-  const line = templateCommentary(ball);
-  assert.match(line, /Arjun Rao/); assert.match(line, /Kabir Singh/);
-  assert.equal(numbersGrounded(line, ball), true);
-  const w = templateCommentary({ ...ball, runs: 0, total: 0, wicket: true, wicketType: 'bowled', dismissed: 'Arjun Rao' });
-  assert.match(w, /bowled/i);
 });
 
 const facts = {

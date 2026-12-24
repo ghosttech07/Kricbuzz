@@ -239,7 +239,7 @@ function aiList(ai) {
     has('limit') && 'A free limit comes back by itself within a day. To stop running out, turn on billing for that key at aistudio.google.com (Gemini) or console.groq.com (Groq).',
     has('key') && 'If a key is not accepted, make a new one and put it in Render, under Environment.',
     has('trouble') && 'A model that did not answer is tried again the next time it is needed.',
-    ready < ai.length && (ai.some((x) => x.ready && x.job !== 'chat') ? 'The models that work take over from the others, so fans still get AI text.' : 'Until then, fans see the app\u2019s own written text.')].filter(Boolean);
+    ready < ai.length && (ai.some((x) => x.ready && x.job !== 'chat') ? 'The models that work take over from the others, so fans still get AI text.' : 'Until then, every ball still gets a line the AI wrote earlier, and Ask AI and the summaries use the app\u2019s own text.')].filter(Boolean);
   const box = h('details', { class: 'ai', ontoggle: () => { aiOpen = box.open; } }, h('summary', {}, h('span', {}, 'AI models'), h('b', { class: ready ? 'yes' : 'no' }, `${ready} of ${ai.length} ready`)),
     h('ul', { class: 'list' }, ai.map((x) => h('li', {}, h('div', {}, h('b', {}, x.model.split('/').pop()), h('small', {}, `${x.company}, ${x.job === 'chat' ? 'checks chat messages' : 'commentary, summaries and Ask AI'}`), h('small', { class: `st ${AI_SAYS[x.state][1]}` }, AI_SAYS[x.state][0] + (x.at && x.state !== 'unused' ? `, ${ago(x.at)}` : '')))))),
     tips.map((s) => h('p', { class: 'lead' }, s)), now('Check all models now', async () => { const { ai: seen } = await api('/ai/check', 'POST'); return `${seen.filter((x) => x.ready).length} of ${seen.length} ready`; }));

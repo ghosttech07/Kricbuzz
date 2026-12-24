@@ -6,6 +6,7 @@ import { Store } from './store.js';
 import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi, createCommentaryBatcher } from './ai.js';
+import { createLines } from './lines.js';
 import { createRecaps, recapFacts, LANGS } from './recap.js';
 import { makeVoice, makeWriter } from './voice.js';
 import { randomInt, timingSafeEqual } from 'node:crypto';
@@ -71,7 +72,7 @@ export async function createApp(o = {}) {
   const hub = new Hub({ store, addressOf, redisUrl: o.redisUrl ?? process.env.REDIS_URL ?? null });
   hub.attach(server);
 
-  const commentaryBatch = createCommentaryBatcher();
+  const commentaryBatch = createCommentaryBatcher(), lines = createLines({ load: () => store.getMeta('ai_lines'), save: (v) => store.setMeta('ai_lines', v) });
   const push = createPush({ store, fetchImpl: o.pushFetch });
   const alert = (a) => push.notify(a).catch((e) => console.error('could not send alerts:', e.message));
   const afterBall = ({ ball, scored, ended }) => {
@@ -80,7 +81,7 @@ export async function createApp(o = {}) {
     if (ball.wicket && id === 'demo') alert({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}` });
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
     const over = commentaryBatch(ball, hub.rooms.get(id)?.size ?? 0);
-    if (over) ai.upgradeOver(over).then((lines) => { for (const { seq, text } of lines) { store.setCommentary(id, seq, text); hub.publish(id, { type: 'commentary', matchId: id, seq, text }); } }).catch(() => {});
+    if (over) ai.upgradeOver(over).then((fresh) => { for (const { seq, text } of fresh) { lines.learn(over.find((b) => b.seq === seq), text); store.setCommentary(id, seq, text); hub.publish(id, { type: 'commentary', matchId: id, seq, text }); } }).catch(() => {});
     if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
   };
   const content = createContent(store);
@@ -91,7 +92,7 @@ export async function createApp(o = {}) {
   let seenSeasons = null; const refresh = () => { content.load(); const raw = refreshSeasons(store, seenSeasons); if (raw !== seenSeasons) { seenSeasons = raw; season = JSON.parse(raw); } };
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
   const pace = () => { const { paused, speed } = content.run(); return { paused, factor: SPEEDS[speed] ?? 1 }; };
-  const sim = new Simulator({ pace, beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  const sim = new Simulator({ lineFor: lines.lineFor, pace, beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);

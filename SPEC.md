@@ -12,7 +12,7 @@ A real-time cricket match centre that fans keep open through a match. Millions o
 
 ### Assumptions (stated, not silently filled)
 1. Node >= 24 (built-in `node:sqlite`) + Express + `ws`; SQLite file for persistence; vanilla JS mobile-first client (no build step).
-2. LLM provider is pluggable (Gemini / Groq / OpenRouter via env keys). With no key the system still works: template commentary, deterministic grounded Q&A, heuristic moderation. This is stated honestly in the README.
+2. LLM provider is pluggable (Gemini / Groq / OpenRouter via env keys). With no key the system still works: commentary from lines written ahead of time by an AI, deterministic grounded Q&A, heuristic moderation. This is stated honestly in the README.
 3. All matches, scores, players and statistics are simulated. Teams are countries (men, women, Under-19) and leagues (IPL, PSL, Big Bash and others). Demo match id `demo` loops forever; innings number increases monotonically; each innings is 5 overs (`OVERS_PER_INNINGS`), 2nd innings chases the 1st.
 4. An admin account is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD` (default dev values documented). Signup can only ever create `fan`.
 5. Single writer (simulator leader, DB lease) so `seq` is gap-free; Redis pub/sub fans out across instances when `REDIS_URL` is set.
@@ -25,7 +25,7 @@ A real-time cricket match centre that fans keep open through a match. Millions o
 | M3 | WS `/ws?matchId&since`: server replays every ball > since in order, then switches to live atomically (no gap, no duplicate). Per-socket `lastSeq` guard + DB catch-up if a live message skips ahead. Ball JSON has `type:"ball"` and integer `seq`. |
 | M4 | `POST /predictions {innings,over,bucket}` bucket ∈ `0-5`,`6-10`,`11+`. Allowed only for an unstarted over of the current innings. Locked once the first delivery of that over is bowled (409). One per fan per over (DB UNIQUE → 409). Scored when the over completes: 10 exact, 3 adjacent bucket, else 0. Live leaderboard. |
 | M5 | Chat per match over REST + WS broadcast. 5 msgs / 10 s per user (429). AI + heuristic moderation: abusive text → HTTP 422, not stored, not broadcast. |
-| M6a | One commentary line per ball, generated from that ball's data only; template line is attached instantly, LLM refinement arrives async as a `commentary` WS message; output validated (numbers/number-words must exist in ball data). Never blocks the feed. |
+| M6a | One commentary line per ball, generated from that ball's data only; a line an AI wrote ahead of time, filled in with the ball's details, is attached instantly; a fresh LLM line, when the free limits allow, arrives async as a `commentary` WS message; output validated (numbers/number-words must exist in ball data). Never blocks the feed. |
 | M6b | `POST /ask {question}` → `{answer}`. Deterministic intents over stored data first; LLM fallback gets a facts JSON only and its answer is rejected unless every number appears in the facts. Unanswerable / predictive / unknown-player questions are refused. |
 | M7 | Responsive UI with loading, empty, error states; keyboard + screen-reader basics (tablist, aria-live, labels, focus). |
 | G1 | Redis pub/sub bus across 2 instances (optional, enabled by `REDIS_URL`). |
