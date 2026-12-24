@@ -159,3 +159,8 @@ test('with no connection every page says so and offers another try, instead of l
 test('password sign-in is always offered, so the admin is not locked out once Google, email or phone sign-in is on', () => {
   const v = body('signInView'); assert.match(v, /choice\('Use a password'[^\n]*step = 'password'/); assert.match(v, /password: passwordStep/); assert.doesNotMatch(v, /no password to remember/);
 });
+
+test('a connection that dies silently is noticed: silence, going offline and coming back each start a new one from the last ball', () => {
+  const app = readFileSync('public/app.js', 'utf8'); assert.match(app, /since=\$\{S\.lastSeq\}/); assert.match(app, /Date\.now\(\) - heard > 9000\) reconnect\(\)/); assert.match(app, /!S\.content\?\.paused/, 'a paused match is quiet on purpose');
+  assert.match(app, /addEventListener\('offline', \(\) => reconnect/); assert.match(app, /addEventListener\('online', [^\n]*reconnect\(\)/);
+});

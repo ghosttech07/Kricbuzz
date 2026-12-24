@@ -515,14 +515,14 @@ async function load() {
 }
 
 /* ---------- websocket with gapless reconnect ---------- */
-let ws, retry = 0, timer;
+let ws, retry = 0, heard = 0, timer;
 function connect() {
   clearTimeout(timer); if (ws && ws.readyState <= 1) return;
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?matchId=${MATCH}&since=${S.lastSeq}`); // server replays everything after lastSeq first
-  S.conn = 'wait'; setBadge();
+  S.conn = 'wait'; heard = Date.now(); setBadge();
   ws.onopen = () => { retry = 0; S.conn = 'live'; setBadge(); };
   ws.onmessage = (ev) => {
-    const m = JSON.parse(ev.data);
+    heard = Date.now(); const m = JSON.parse(ev.data);
     if (m.type === 'ball') onBall(m);
     else if (m.type === 'hello') { if (m.lastSeq < S.lastSeq || (S.history && m.history !== S.history)) { S.results = null; S.past = null; load(); fetchResults(); } S.history = m.history; } // the server came back with another match history: start again from it
     else if (m.type === 'commentary') { const b = S.inn.find((x) => x.seq === m.seq); if (b) { b.commentary = m.text; S.fresh = 0; if (S.route.name === 'match') keepChat(); } }
@@ -536,7 +536,14 @@ function connect() {
   ws.onclose = () => { S.conn = 'bad'; setBadge(); timer = setTimeout(connect, Math.min(8000, 500 * 2 ** retry++) + Math.random() * 300); };
   ws.onerror = () => ws.close();
 }
-addEventListener('online', () => { retry = 0; connect(); });
+/** A phone can lose its signal without the connection being closed. The old one is dropped, and the new one asks for every ball after the last. */
+function reconnect(soon = 0) {
+  if (ws) { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); ws = null; }
+  S.conn = 'bad'; setBadge(); clearTimeout(timer); timer = setTimeout(connect, soon);
+}
+setInterval(() => { if (!document.hidden && navigator.onLine !== false && ws && ws.readyState <= 1 && !S.content?.paused && Date.now() - heard > 9000) reconnect(); }, 2000); // a ball comes at least every 3 seconds, so silence means the line is dead
+addEventListener('offline', () => reconnect(8000));
+addEventListener('online', () => { retry = 0; reconnect(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (!ws || ws.readyState > 1)) connect(); });
 
 /* ---------- tabs ---------- */
