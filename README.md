@@ -135,6 +135,7 @@ flowchart LR
 - The admin panel has its own session in a cookie that scripts cannot read. A fan's token, another site or the app's own admin token does not open it, and five wrong tries lock that address out for 15 minutes.
 - Sign-up can only ever make a fan. The one admin account comes from the server settings, and email codes and Google cannot sign in to it.
 - Signing in with Google or a code proves an email or phone is yours. Someone who only typed it into an account before you loses that password, or that number.
+- Pages load nothing from other companies: the font (Plus Jakarta Sans, open licence) is served from here too. Google's script loads only if Google sign-in is switched on.
 - A strict content security policy, limits on how often each action can be used, and no secrets in this repository.
 - Not collected: location, contacts, date of birth, address, bank or card details. The app's Privacy Policy lists what is.
 
@@ -184,7 +185,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Checked
 
-- 350 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 351 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.

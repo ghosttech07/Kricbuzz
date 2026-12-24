@@ -110,7 +110,7 @@ export async function createApp(o = {}) {
   app.set('trust proxy', hops || false); app.disable('x-powered-by'); app.set('query parser', 'simple'); // no nested values from an address
   // Browser protections on every response, including errors and static files.
   const G = 'https://accounts.google.com/gsi/'; // Google's sign-in script, frame and styles: allowed only when a client ID is configured
-  const cspFor = (live) => ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${googleClientId ? ` ${G}style` : ''}`, "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data:",
+  const cspFor = (live) => ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline'${googleClientId ? ` ${G}style` : ''}`, "font-src 'self'", "img-src 'self' data:",
     `connect-src 'self'${live}${googleClientId ? ` ${G}` : ''}`, ...(googleClientId ? [`frame-src ${G}`] : []), "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
   app.use((req, res, next) => {
     const host = /^[\w.-]+(:\d+)?$/.test(req.headers.host ?? '') ? req.headers.host : null; // live connections go to this site only. Named in full for browsers whose 'self' leaves them out
@@ -669,7 +669,7 @@ export async function createApp(o = {}) {
   app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(str(req.body?.endpoint)); res.sendStatus(204); });
 
   app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));
-  app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); } }));
+  app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); else if (p.endsWith('.woff2')) r.set('cache-control', 'public, max-age=31536000, immutable'); } }));
   app.use((e, _req, res, next) => (res.headersSent ? next(e) : e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : e.type === 'entity.too.large' ? err(res, 413, 'too_large', 'Request body is too large') : e.status >= 400 && e.status < 500 ? err(res, e.status, 'bad_request', 'The request could not be read') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
 
   await hub.initRedis();

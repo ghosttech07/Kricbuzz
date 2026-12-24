@@ -22,8 +22,8 @@ for (const path of ['/', '/api/health', '/app.js', '/api/nope']) {
 }
 test('the policy still lets the page load its fonts and open the live socket', async () => {
   const csp = (await fetch(base + '/')).headers.get('content-security-policy');
-  assert.match(csp, /font-src[^;]*fonts\.gstatic\.com/);
-  assert.match(csp, /style-src[^;]*fonts\.googleapis\.com/);
+  assert.match(csp, /font-src[^;]*'self'/);
+  assert.match(csp, /style-src[^;]*'self'/);
   assert.match(csp, /connect-src[^;]*'self'[^;]*ws:/);
 });
 test('HSTS is sent only when the request came in over https', async () => {
