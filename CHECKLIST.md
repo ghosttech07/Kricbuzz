@@ -2,17 +2,10 @@
 
 Everything here needs you: an account, a key or a decision. In Render, open the Krikbuzz service, then **Environment**. Never paste a key or a `rediss://` address in a chat.
 
-## 1. Storage: do this first
+## 1. Storage
 
-The live site keeps its database on Render's own disk, and the free plan empties that disk at every restart and every update. Until this is done, accounts, photos, predictions, chat **and everything you change in the admin panel** can be lost.
-
-- [ ] **Add the Redis backup.** The app then saves an encrypted copy of the whole database there and brings it back after a restart. You do not need a separate database.
-  1. Create a free Redis database at Upstash (upstash.com). Do not use Render's free Key Value: it loses everything when it restarts.
-  2. Copy the address that starts with `rediss://` (not the one that starts with `https://`).
-  3. In Render, add it as `BACKUP_REDIS_URL` and save.
-  4. To check: `/admin`, App, System, "Backup (Redis)" says On.
-- [ ] **Check that `DATA_KEY` is there** in the same list. It locks the emails and phone numbers, and the backup needs it. Never change it once people have signed up.
-- [ ] Afterwards, tell me. I will check that an account survives a restart.
+- [x] **Redis backup added** (Upstash, `BACKUP_REDIS_URL` in Render). An encrypted copy of the whole database is saved there and brought back after a restart.
+- [ ] **Keep a private copy of `DATA_KEY`** from Render, for example in a password manager. The backup cannot be opened without it. Never change it.
 
 ## 2. Server
 
