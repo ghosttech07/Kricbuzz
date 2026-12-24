@@ -480,6 +480,12 @@ function inningsSwitch(p) {
 }
 
 /* ---------- data flow (live match) ---------- */
+/** Live balls come over the socket, which the service worker never sees, so its copy is brought up to date here. */
+function keepOffline() {
+  if (!S.m || !S.inn.length || !('caches' in window)) return;
+  const m = { ...S.m, inningsStartSeq: S.inn[0].seq, lastSeq: S.lastSeq }, put = (c, url, body) => c.put(url, new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
+  caches.open('kb-data-v1').then((c) => Promise.all([put(c, `/api/matches/${MATCH}`, m), put(c, `/api/matches/${MATCH}/balls?since=${m.inningsStartSeq - 1}`, { balls: S.inn, lastSeq: S.lastSeq })])).catch(() => {});
+}
 function onBall(b) {
   if (b.seq <= S.lastSeq) return;
   const no = Math.ceil(b.innings / 2); // a ball always says who batted, which pins down the batting order even if the toss message was missed
@@ -494,6 +500,7 @@ function onBall(b) {
     m.score = b.score; if (m.nextOver != null && m.nextOver <= b.over) m.nextOver = b.over + 1 < m.oversLimit ? b.over + 1 : null;
     if (b.score.legalBalls >= m.oversLimit * 6 || b.score.wickets >= 10 || (b.target != null && b.score.runs >= b.target)) setTimeout(refreshMatch, 400 + Math.random() * 1200);
   }
+  keepOffline();
   renderMatch(); if (S.route.name === 'match') keepChat(); else if (S.route.name === 'play') playView();
   ballEvents(b);
   if (gap) catchUp();

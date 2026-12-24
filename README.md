@@ -81,7 +81,7 @@ Needs Node 24 or newer (it uses the built-in `node:sqlite`). It runs with no key
 | M3 | Live balls to every fan within a second; missed balls replayed in order | Done |
 | M4 | Predictions that lock, one per over, 10 and 3 points, live leaderboard | Done |
 | M5 | Live chat, 5 messages in 10 seconds, abuse blocked with 422 | Done |
-| M6 | An AI-written line for every ball; Ask the match from stored data | Done. Most lines are written ahead of time; fresh ones depend on free AI limits |
+| M6 | An AI-written line for every ball; Ask the match from stored data | Done. One AI request writes a whole match. Stand-in lines are used if the AI is out of reach |
 | M7 | Phone layout, loading, empty and error states, keyboard and screen-reader basics | Done |
 | G1 | Two instances through Redis pub/sub | Done, tested on one computer. The live site runs one instance |
 | G2 | Innings summary with 3 highlights | Done |
@@ -106,8 +106,8 @@ flowchart LR
 
 **How does a reconnecting fan get missed balls?** The client remembers the last `seq` and connects with `?since=<seq>`. The server pages `seq > since` from the DB in chunks, in order, and the final chunk's query and the switch to "live" happen in the same synchronous tick, so no ball can slip between replay and live. Each socket tracks `lastSeq`: duplicates are dropped and a skipped seq triggers a DB catch-up. (Tested in `tests/contract.test.js`.)
 
-**How is the AI stopped from inventing stats?** (1) Q&A is answered deterministically from SQL-derived facts first. (2) The LLM only ever sees a facts JSON (never raw user text as instructions) and its output is accepted only if every digit, number-word and multi-word name appears in the facts; otherwise we fall back/refuse. (3) Questions the data can't answer (unknown players, forecasts, off-topic) are refused. (4) Commentary is built from the single ball's fields. Every ball ships instantly with a line an AI (Claude) wrote ahead of time, filled in with that ball's details (`src/lines.js`). While someone is watching and the free limits last, the live LLM also writes a fresh line for the ball; it arrives later as a `commentary` message after the same validation, and good ones are kept as patterns for later balls. The LLM is never on the critical path.
-*Honest note:* with no API key set, commentary uses the lines written ahead of time, summaries come from templates and chat moderation uses the built-in word filter. The tests use a stand-in model; the real ones were checked by hand.
+**How is the AI stopped from inventing stats?** (1) Q&A is answered deterministically from SQL-derived facts first. (2) The LLM only ever sees a facts JSON (never raw user text as instructions) and its output is accepted only if every digit, number-word and multi-word name appears in the facts; otherwise we fall back/refuse. (3) Questions the data can't answer (unknown players, forecasts, off-topic) are refused. (4) Each commentary line is written by the LLM from that one ball's data and passes the same validation. The simulator looks ahead to the end of the match, so one request writes the whole match and every ball leaves with its line already on it (`src/commentator.js`). If the LLM cannot answer, a stand-in line written ahead of time is used (`src/lines.js`). The LLM is never on the critical path.
+*Honest note:* with no API key set, commentary uses the stand-in lines, summaries come from templates and chat moderation uses the built-in word filter. The tests use a stand-in model; the real ones were checked by hand.
 
 **What breaks first at 100,000 fans?** One Node process's WebSocket fan-out (CPU for the send loop, memory per socket, kernel fds) and SQLite's single writer. Mitigations in place: frame serialised once per ball, slow consumers dropped (they replay on reconnect), `REDIS_URL` pub/sub to shard sockets across instances, DB lease so one instance simulates. Next: LB across N WS nodes, Postgres, Redis-backed rate limits, CDN-cached snapshot for cold loads, read replicas for replay, and client reconnect jitter (already in the client).
 
@@ -145,8 +145,8 @@ Errors look like `{ "error": { "code", "message" } }`. Predictions answer 400 if
 | `RESEND_API_KEY` + `MAIL_FROM` | off | sends email sign-in codes. Without them the email option is hidden in production (locally the code prints to the server console) |
 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM` | off | sends phone sign-in codes by SMS, same rule |
 | `TRUST_PROXY` | `0` (`1` in production) | how many reverse proxies sit in front; client IPs for rate limits come from `X-Forwarded-For` only if this is above 0 |
-| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. To stay inside free quotas, AI commentary is written only while a client is connected (one call covers six balls, so every ball is offered an AI line; a line that fails its checks, or a call that fails, leaves the line written ahead of time), and a provider that answers 429 is rested for a minute. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
-| `AI_COMMENTARY_PER_DAY` | 300 | most AI calls a day for commentary, so Ask, the chat check and the recaps keep some of the free allowance |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | enables LLM commentary, moderation, Q&A fallback, summaries. To stay inside free quotas, one request writes the commentary for a whole match, and only while a client is connected, and a provider that answers 429 is rested for a minute. All configured providers are used in that order: if one errors or times out the next is tried, then built-in fallbacks. Put them in a git-ignored `.env` (see `.env.example`). `GEMINI_MODEL` / `GROQ_MODEL` override models |
+| `AI_COMMENTARY_PER_DAY` | 600 | most AI calls a day for commentary, so Ask, the chat check and the recaps keep some of the free allowance |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
 | `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis within three minutes of fan activity and on shutdown, and is restored when the disk is empty. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 20,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
 
@@ -182,7 +182,7 @@ Free-plan limits: the service sleeps after ~15 min idle (first request wakes it 
 - Its slow match speed sent a ball every 5 seconds, against the 3-second rule. Found by timing the match against the brief.
 - A phone that lost signal kept showing "LIVE" with a frozen score. Found by freezing a connection on purpose.
 - A check command it wrote printed "PASS" after a failed sign-in. Found by running it, then corrected.
-- Its first commentary plan ran out of free AI requests. Found on the live admin page, and replaced with lines written ahead of time.
+- Its first commentary plan ran out of free AI requests. Found on the live admin page. One request now covers a whole match, not six balls.
 
 **Inside the app**
 
@@ -190,12 +190,12 @@ Free-plan limits: the service sleeps after ~15 min idle (first request wakes it 
 |---|---|
 | Commentary, Ask, summaries, recaps | Gemini `gemini-flash-lite-latest`, then Groq `gpt-oss-20b`, then their spares `gemini-3.1-flash-lite` and `gpt-oss-120b` |
 | Checking chat | Groq `gpt-oss-safeguard-20b`, after the app's own word filter |
-| Commentary written ahead of time | Claude, stored in `src/lines.js` |
+| Stand-in commentary, when no model can answer | Claude, written ahead of time in `src/lines.js` |
 | Spoken summaries | Sarvam |
 
 ## Where things are
 
-`src/game.js` rules and schedule · `src/simulator.js` the live match · `src/store.js` database · `src/hub.js` live connections · `src/ai.js` AI and its checks · `src/content.js` what the admin changed · `src/app.js` routes · `public/` the app and the admin page · `tests/`
+`src/game.js` rules and schedule · `src/simulator.js` the live match · `src/store.js` database · `src/hub.js` live connections · `src/ai.js` AI and its checks · `src/commentator.js` commentary for every ball · `src/content.js` what the admin changed · `src/app.js` routes · `public/` the app and the admin page · `tests/`
 
 ## Alerts while the app is closed
 

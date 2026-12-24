@@ -1,6 +1,7 @@
-// One commentary line for every ball, at no cost and with no wait. The lines were written ahead of time by an AI (Claude) and the
-// ball's own details are filled in. They say only what the ball data says: no fielders, places or speeds, because none are recorded.
-// Each fresh line from the live AI that passes its checks is kept here as a pattern too, so the store grows on its own.
+// The stand-in commentary. commentator.js has the AI write a fresh line for every ball; these lines are used only when it cannot, for
+// example when the free limits are used up. They were written ahead of time by an AI (Claude) and the ball's own details are filled in.
+// They say only what the ball data says: no fielders, places or speeds, because none are recorded.
+// Each fresh line that passes its checks is kept here as a pattern too, so the stand-ins grow on their own.
 import { consistentWithBall, numbersGrounded } from './ai.js';
 
 export const LINES = {

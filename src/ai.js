@@ -64,20 +64,6 @@ const CLAIMS = [[/\b(boundary|boundaries|four|fours|six|sixes|maximum|rope|ropes
   [/\b(wide|no[- ]?ball|bye|byes|leg[- ]?bye)\b/i, (b) => b.extras > 0 || b.extraType]];
 export const consistentWithBall = (text, ball) => CLAIMS.every(([re, ok]) => !re.test(text) || ok(ball));
 
-/** Collects balls into groups of six for one model call each: every ball gets an AI line while someone is watching,
- *  for a sixth of the quota. With nobody watching no call is made. Every ball already has a line from lines.js.
- *  perDay caps the calls, so commentary cannot use up the free allowance that Ask, the chat check and the recaps share. */
-export function createCommentaryBatcher({ size = 6, perDay = Number(process.env.AI_COMMENTARY_PER_DAY || 300), now = Date.now } = {}) {
-  let held = [], day = null, used = 0;
-  return (ball, watchers) => {
-    const d = Math.floor(now() / 86400000); if (d !== day) { day = d; used = 0; }
-    if (!watchers || used >= perDay) { held = []; return null; }
-    held.push(ball);
-    if (held.length < size) return null;
-    const out = held; held = []; used++; return out;
-  };
-}
-
 /* ---------- facts + deterministic answers ---------- */
 export function buildFacts(store, matchId) {
   const st = store.getState(matchId);
@@ -220,16 +206,18 @@ export function createAi({ store, llm = null, factsFor = (m) => buildFacts(store
       return h;
     },
 
-    /** AI lines for a group of balls, as [{ seq, text }]. Each is checked against its own ball; a line that fails is dropped and that ball keeps the line it has. */
-    async upgradeOver(balls) {
+    /** A fresh line for each of these balls in one request, as [{ seq, text }]. Each is checked against its own ball, and a line that fails is left out. */
+    async writeLines(balls) {
       if (!llm || inflight >= 3) return [];
       inflight++;
       try {
-        const facts = balls.map((b) => ({ batter: b.batter, bowler: b.bowler, runs: b.runs, extras: b.extras, extraType: b.extraType, wicket: b.wicket, wicketType: b.wicketType, dismissed: b.dismissed }));
-        const j = parseJson(await llm({ system: `${SYS_GUARD} For EACH delivery write ONE vivid commentary line (max 20 words) using only that delivery's facts. Never mention a boundary, four, six or wicket unless its runs/wicket say so. No other numbers or names. Vary the wording. Reply JSON {"lines":[{"id":number,"text":string}]}.`, user: JSON.stringify(facts.map((f, i) => ({ id: i + 1, ...f }))), json: true, maxTokens: 90 * balls.length, timeoutMs: 9000 }));
-        return (Array.isArray(j?.lines) ? j.lines : []).flatMap(({ id, text }) => {
-          const f = facts[id - 1], t = String(text ?? '').trim();
-          return f && t && t.length <= 200 && numbersGrounded(t, f) && namesGrounded(t, f) && consistentWithBall(t, balls[id - 1]) ? [{ seq: balls[id - 1].seq, text: t }] : [];
+        const what = (b) => (b.wicket ? `wicket, ${b.wicketType}` : b.extraType === 'wd' ? 'wide' : b.extraType === 'nb' ? `no-ball, ${b.runs} off the bat` : `${b.runs} runs`);
+        const j = parseJson(await llm({ system: `${SYS_GUARD} You are the commentator. Each line of the message is one delivery: id|batter|bowler|what happened. For EACH delivery write ONE lively, natural commentary line of 6 to 16 words from that delivery only, and vary the wording. Use the full names given. No other names, no other numbers, no pronouns for players, and no fielders, places or speeds. Say boundary, four, six, wicket, wide or no-ball only when it happened. Reply JSON {"lines":{"1":"...","2":"..."}} with every id.`,
+          user: balls.map((b, i) => `${i + 1}|${b.batter}|${b.bowler}|${what(b)}`).join('\n'), json: true, maxTokens: 200 + 45 * balls.length, timeoutMs: 30000 }));
+        return Object.entries(j?.lines ?? {}).flatMap(([n, text]) => {
+          const b = balls[n - 1], t = String(text ?? '').trim(); if (!b || !t || t.length > 200) return [];
+          const f = { batter: b.batter, bowler: b.bowler, runs: b.runs, extras: b.extras };
+          return numbersGrounded(t, f) && namesGrounded(t, f) && consistentWithBall(t, b) ? [{ seq: b.seq, text: t }] : [];
         });
       } catch { return []; } finally { inflight--; }
     },

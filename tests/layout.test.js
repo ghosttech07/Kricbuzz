@@ -164,3 +164,8 @@ test('a connection that dies silently is noticed: silence, going offline and com
   const app = readFileSync('public/app.js', 'utf8'); assert.match(app, /since=\$\{S\.lastSeq\}/); assert.match(app, /Date\.now\(\) - heard > 9000\) reconnect\(\)/); assert.match(app, /!S\.content\?\.paused/, 'a paused match is quiet on purpose');
   assert.match(app, /addEventListener\('offline', \(\) => reconnect/); assert.match(app, /addEventListener\('online', [^\n]*reconnect\(\)/);
 });
+
+test('offline shows the last ball the fan saw: each live ball goes into the copy the service worker answers from', () => {
+  const app = readFileSync('public/app.js', 'utf8'), sw = readFileSync('public/sw.js', 'utf8'), name = /DATA = '([^']+)'/.exec(sw)[1];
+  assert.ok(app.includes(`caches.open('${name}')`)); assert.match(/function onBall[\s\S]*?\n}/.exec(app)[0], /keepOffline\(\)/);
+});

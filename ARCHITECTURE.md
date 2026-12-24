@@ -37,7 +37,7 @@ flowchart LR
 | Simulator | `src/simulator.js` | Bowls the `demo` match for ever, a ball every 2.5 s |
 | Store | `src/store.js` | The only code that touches the database |
 | Hub | `src/hub.js` | Live connections, replay, Redis |
-| AI | `src/ai.js`, `src/llm.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
+| AI | `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
 | Routes | `src/app.js` | Checks every request, then calls the parts above |
 | Backup | `src/backup.js` | Encrypted copy of the database, restored when the disk is empty |
 
@@ -45,21 +45,23 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
+  participant L as LLM
   participant S as Simulator
   participant D as SQLite
   participant H as Hub
   participant F as Fans
-  participant L as LLM
+  S-)L: once a match, if someone is watching: the balls to come
+  L-)S: one checked line for each ball
   S->>D: one transaction: next seq, ball, score, match state, points for a finished over
   S->>H: publish the ball with its commentary line
   H->>F: the same frame to everyone (and to Redis for other instances)
-  S-)L: every 6 balls, if someone is watching
-  L-)H: checked lines, sent later as "commentary"
 ```
 
 - **`seq` is given out inside the transaction** that stores the ball, so it has no gaps and no repeats.
 - **One writer.** With several instances, a lease in the database decides which one bowls.
-- **The LLM is never waited for.** Each ball leaves with a line already on it.
+- **The LLM is never waited for.** The simulator works out the match's coming balls, and one request turns each of them into a line before it is bowled. A line is used only if the ball turns out to be the one it was written for.
+- **What is coming stays secret.** It is kept only in the server's memory: never stored, never sent to a page or the admin, so nobody can use it to predict.
+- **Someone opens the app in the middle of a match:** the same request also covers the balls already bowled, and those lines arrive as `commentary` messages.
 
 ## Reconnecting without missing a ball
 
@@ -75,7 +77,7 @@ Redis only makes other instances faster. Every hub also checks the database ever
 
 | Feature | First answer | What the LLM may add | Check before anyone sees it |
 |---|---|---|---|
-| Commentary | A line written ahead of time by an AI, filled in with the ball's details | A fresh line | Numbers and names must be in the ball's data, and it may not claim a boundary, wicket or extra that did not happen |
+| Commentary | A stand-in line, only if the LLM has not answered | A fresh line for every ball, from that ball's data | Numbers and names must be in the ball's data, and it may not claim a boundary, wicket or extra that did not happen |
 | Ask the match | Worked out from the stored balls | Wording for open questions | Every number, number-word and full name must be in the facts; otherwise the app's own answer or a refusal |
 | Innings summary | Built from the totals, exactly 3 highlights | A better written version | The same number and name check |
 | Chat | Word filter in several languages | A safety model for what the filter misses | Blocked messages answer 422 and are never stored |
@@ -152,7 +154,7 @@ Passwords are hashed with scrypt. Tokens are signed, last 7 days, and the role i
 | SQLite inside Node | Nothing to set up, very fast reads, real transactions | One writer, one machine. Postgres is the next step |
 | Raw `ws` instead of Socket.IO | The brief asks for a plain WebSocket, and the replay rules are ours | Reconnecting is our own code |
 | Vanilla JS, no build step | Loads fast on a phone, nothing to compile | `public/app.js` is long, and there are no ready-made components |
-| Commentary written ahead of time, fresh lines when limits allow | Every ball has an AI-written line at no cost | Lines repeat now and then, and most are not new for that exact ball |
+| One LLM request for a whole match | A fresh line for every ball fits inside the free limits | The simulator has to decide the balls a little early. With a real match feed, lines would be asked for ball by ball |
 | Ask works from fixed calculations first | It cannot invent a number | Unusual questions are refused more often than a chatbot would |
 | Rate limits kept in memory | Simple and quick | Each instance counts on its own |
 | Free hosting with an encrypted backup | Costs nothing | The site sleeps when nobody visits, and the last few minutes before a restart can be lost |

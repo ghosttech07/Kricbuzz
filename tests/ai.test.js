@@ -72,7 +72,7 @@ test('moderation blocks directed insults and hate, not cricket criticism', () =>
 });
 
 test('AI commentary that contradicts the ball is rejected', async () => {
-  const mk = (line) => { const ai = createAi({ store: {}, llm: async () => JSON.stringify({ lines: [{ id: 1, text: line }] }), factsFor: () => ({}) }); return { upgradeCommentary: async (b) => (await ai.upgradeOver([b]))[0]?.text ?? null }; };
+  const mk = (line) => { const ai = createAi({ store: {}, llm: async () => JSON.stringify({ lines: { 1: line } }), factsFor: () => ({}) }); return { upgradeCommentary: async (b) => (await ai.writeLines([b]))[0]?.text ?? null }; };
   const ball = (o) => ({ batter: 'Arjun Rao', bowler: 'Ken Hill', runs: 0, extras: 0, extraType: null, wicket: false, wicketType: null, dismissed: null, ...o });
   assert.equal(await mk('Arjun Rao nudges a single into the boundary.').upgradeCommentary(ball({ runs: 1 })), null);
   assert.equal(await mk('Ken Hill gets the wicket of Arjun Rao!').upgradeCommentary(ball({ runs: 0 })), null);
@@ -111,11 +111,11 @@ test('answers say innings 1 or 2, not the global innings counter', () => {
 
 test('an over of commentary: each line is checked against its own ball, and a bad one is dropped alone', async () => {
   const b = (o) => ({ batter: 'Arjun Rao', bowler: 'Ken Hill', runs: 0, extras: 0, extraType: null, wicket: false, wicketType: null, dismissed: null, ...o });
-  const lines = [{ id: 1, text: 'Arjun Rao nudges a single off Ken Hill.' }, { id: 2, text: 'Arjun Rao smashes a six!' }, { id: 9, text: 'No such ball.' }];
+  const lines = { 1: 'Arjun Rao nudges a single off Ken Hill.', 2: 'Arjun Rao smashes a six!', 9: 'No such ball.' };
   const ai = createAi({ store: {}, llm: async () => JSON.stringify({ lines }), factsFor: () => ({}) });
-  assert.deepEqual(await ai.upgradeOver([b({ seq: 41, runs: 1 }), b({ seq: 42 }), b({ seq: 43 })]), [{ seq: 41, text: 'Arjun Rao nudges a single off Ken Hill.' }]);
+  assert.deepEqual(await ai.writeLines([b({ seq: 41, runs: 1 }), b({ seq: 42 }), b({ seq: 43 })]), [{ seq: 41, text: 'Arjun Rao nudges a single off Ken Hill.' }]);
   const down = createAi({ store: {}, llm: async () => { throw new Error('429'); }, factsFor: () => ({}) });
-  assert.deepEqual(await down.upgradeOver([b({ seq: 1 })]), []);
+  assert.deepEqual(await down.writeLines([b({ seq: 1 })]), []);
 });
 
 test('an open question still gets a true answer when the model is down, and an unanswerable one is still refused', async () => {
