@@ -7,6 +7,7 @@ import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
 import { createLines } from './lines.js';
+import { makeLlm, dailyShares } from './llm.js';
 import { createCommentator } from './commentator.js';
 import { createRecaps, recapFacts, LANGS } from './recap.js';
 import { makeVoice, makeWriter } from './voice.js';
@@ -62,7 +63,8 @@ export async function createApp(o = {}) {
   // a configured password wins over the stored one, so changing it in the environment really changes it. Never touches a fan account
   else if (adminPass && admin.role === 'admin' && !(await verifyPassword(adminPass, admin.pass_hash))) store.setPassword(admin.id, await hashPassword(adminPass));
 
-  const llm = o.llm === undefined ? (await import('./llm.js')).makeLlm() : o.llm, ai = createAi({ store, llm });
+  const llm = o.llm === undefined ? makeLlm() : o.llm, may = dailyShares({ ask: 150, chat: 300, report: 200, ...o.aiShares }), ai = createAi({ store, llm, may });
+  const plainWriter = o.llm === undefined ? makeWriter(process.env, llm) : llm, writer = plainWriter && (async (q) => { if (!may('report')) throw new Error('the reports have used their share for today'); return plainWriter(q); });
   const server = http.createServer();
   server.requestTimeout = server.headersTimeout = 30_000; // a request sent a letter at a time is cut off
   server.keepAliveTimeout = 120_000; // longer than the host's proxy keeps a connection, or it would now and then use one we just closed
@@ -76,13 +78,16 @@ export async function createApp(o = {}) {
   const lines = createLines({ load: () => store.getMeta('ai_lines'), save: (v) => store.setMeta('ai_lines', v) });
   const push = createPush({ store, fetchImpl: o.pushFetch });
   const alert = (a) => push.notify(a).catch((e) => console.error('could not send alerts:', e.message));
+  const watching = () => hub.rooms.get('demo')?.size ?? 0; let retold = 0;
   const afterBall = ({ ball, scored, ended }) => {
     const id = ball.matchId;
     hub.publish(id, ball);
     if (ball.wicket && id === 'demo') alert({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}` });
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
     if (id === 'demo') setImmediate(() => commentator.step().catch((e) => console.error('commentary failed:', e.message))); // after the ball has gone out
-    if (ended) ai.summarize(id, ball.innings).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch(() => {});
+    const last = ball.innings - 1, sum = (n, opts) => ai.summarize(id, n, opts).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch((e) => console.error('summary failed:', e.message));
+    if (ended) sum(ball.innings, { fresh: watching() > 0, ahead: ball.innings % 2 ? sim.ahead() : [] });
+    else if (id === 'demo' && watching() && last > 0 && retold !== last && store.getSummary(id, last)?.source === 'template') { retold = last; sum(last); } // the innings that ended before anyone was here
   };
   const content = createContent(store);
   setTossLoader((n) => store.getToss('demo', n));
@@ -93,7 +98,7 @@ export async function createApp(o = {}) {
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
   const pace = () => { const { paused, speed } = content.run(); return { paused, factor: SPEEDS[speed] ?? 1 }; };
   const sim = new Simulator({ pace, beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
-  const commentator = createCommentator({ store, sim, lines, write: (balls) => ai.writeLines(balls), watchers: () => hub.rooms.get('demo')?.size ?? 0, send: (m) => hub.publish('demo', m) });
+  const commentator = createCommentator({ store, sim, lines, write: (balls) => ai.writeLines(balls), watchers: watching, send: (m) => hub.publish('demo', m) });
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);
@@ -141,11 +146,11 @@ export async function createApp(o = {}) {
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
+  const HOUR = 3600000, askAiHits = new Map(), photoHits = new Map(), searchHits = new Map(), chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000, homes = new Set(), remember = (key) => { homes.delete(key); homes.add(key); if (homes.size > 20000) homes.delete(homes.values().next().value); }; // where each account has signed in from, kept only in memory
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [bigReads, chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > LOCK_MS) m.delete(k); }, 5 * 60000); sweep.unref();
+  const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [askAiHits, photoHits, searchHits, bookHits, bigReads, chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > HOUR) m.delete(k); }, 5 * 60000); sweep.unref();
   /** Counted as wrong before the check and taken back when right, so many guesses sent at once cannot slip past the count. */
   const guess = async (map, key, fails, check) => { const t = Date.now(); map.set(key, [...fails, t]); const ok = await check(); if (ok) map.delete(key); return ok; };
   const DUMMY_HASH = await hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
@@ -199,6 +204,8 @@ export async function createApp(o = {}) {
   const newName = (ch, t) => (ch === 'email' ? (t.split('@')[0].replace(/[^\w .-]/g, '').slice(0, 30) || 'Fan') : `Fan ${t.slice(-4)}`);
   const NO_PASSWORD = '!'; // an account made by code or Google has no password, and this value can never verify as one
 
+  const newUser = (ch, u) => store.claim(ch, store.createUser(u));
+
   app.get('/api/auth/config', (_req, res) => res.json({ google: googleClientId, email: otpAvailable('email'), phone: otpAvailable('phone') }));
   app.post('/api/auth/otp/request', later(async (req, res) => {
     const ch = req.body?.channel, t = otpTarget(ch, req.body?.target);
@@ -227,7 +234,7 @@ export async function createApp(o = {}) {
     if (want.length !== got.length || !timingSafeEqual(want, got)) { if (store.otpBump(key) >= OTP_TRIES) store.otpDelete(key); return wrong(); }
     store.otpDelete(key); // a code works once
     const found = ch === 'email' ? store.userByEmail(t) : store.userByPhone(t); if (found?.role === 'admin') return wrong(); // the admin signs in with the password only
-    const user = found ?? store.createUser({ email: ch === 'email' ? t : null, phone: ch === 'phone' ? t : null, name: newName(ch, t), passHash: NO_PASSWORD });
+    const user = (found && store.claim(ch, found)) ?? newUser(ch, { email: ch === 'email' ? t : null, phone: ch === 'phone' ? t : null, name: newName(ch, t), passHash: NO_PASSWORD });
     res.json(session(user));
   });
   app.post('/api/auth/google', later(async (req, res) => {
@@ -239,7 +246,7 @@ export async function createApp(o = {}) {
     if (!EMAIL.test(email) || !info.emailVerified) return err(res, 401, 'google_rejected', 'Google sign-in could not be verified');
     const name = String(info.name ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 50) || newName('email', email);
     const found = store.userByEmail(email); if (found?.role === 'admin') return err(res, 401, 'google_rejected', 'Google sign-in could not be verified'); // the admin signs in with the password only
-    res.json(session(found ?? store.createUser({ email, name, passHash: NO_PASSWORD })));
+    res.json(session((found && store.claim('email', found)) ?? newUser('email', { email, name, passHash: NO_PASSWORD })));
   }));
 
   /** Code and Google accounts have no password; an admin password set in the environment would be put back on the next start. */
@@ -255,7 +262,6 @@ export async function createApp(o = {}) {
   });
   /** The app shrinks a picture before sending it (people can pick files up to 20 MB), so what arrives here is small. The first bytes decide the type, not the header. */
   const imageType = (b) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png' : b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP' ? 'image/webp' : null);
-  const photoHits = new Map();
   app.get('/api/me/photo', auth.required, (req, res) => { const p = store.photo(req.user.id); return p ? res.type(p.type).send(p.bytes) : res.sendStatus(204); });
   app.put('/api/me/photo', auth.required, (req, res, next) => { const wait = window(photoHits, req.user.id, 20, 3600000); return wait ? res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', 'Too many photo changes. Try again later') : next(); },
     express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '1mb' }), (req, res) => {
@@ -316,8 +322,8 @@ export async function createApp(o = {}) {
   app.get('/api/matches/:id/events/:no/venue', withMatch, withEvent, (req, res) => { const f = fixtureOf(req.matchNo); res.json(venueRecords(f.venue, f.teams, oversLimit)); });
   /* AI match summary of a finished match: the script, and a voice clip of it */
   const resultNo = (id, no) => resultsOf(id, 1, no)[0];
-  const recaps = createRecaps({ store, own: content.report, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, voice: o.voice === undefined ? makeVoice() : o.voice, factsFor: (id, no) => recapFacts(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2)) });
-  const stories = createStories({ store, llm: o.llm === undefined ? makeWriter(process.env, llm) : llm, build: (id, no) => buildStory(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2), oversLimit) });
+  const recaps = createRecaps({ store, own: content.report, llm: writer, voice: o.voice === undefined ? makeVoice() : o.voice, factsFor: (id, no) => recapFacts(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2)) });
+  const stories = createStories({ store, llm: writer, build: (id, no) => buildStory(resultNo(id, no), store.ballsOfInnings(id, no * 2 - 1), store.ballsOfInnings(id, no * 2), oversLimit) });
   const withRecap = (req, res, next) => {
     req.lang = str(req.query.lang ?? req.body?.lang ?? 'en');
     if (!Object.hasOwn(LANGS, req.lang)) return err(res, 400, 'invalid_language', `Choose one of: ${Object.keys(LANGS).join(', ')}`);
@@ -381,7 +387,8 @@ export async function createApp(o = {}) {
   app.get('/api/tests', (_req, res) => res.json({ series: testsNow(clock()) }));
   app.get('/api/tests/:id', (req, res) => { const m = testAt(req.params.id, clock()); return m ? res.json({ ...m, simulated: true }) : err(res, 404, 'not_found', 'Unknown Test'); });
   app.get('/api/tests/:slug/:year', (req, res) => { const e = /^\d{4}$/.test(req.params.year) && testEdition(req.params.slug, Number(req.params.year), clock()); return e ? res.json(e) : err(res, 404, 'not_found', 'Unknown Test series'); });
-  app.get('/api/stats/leaders', (_req, res) => { const r = rows(); res.json(leaders(r.bat, r.bowl)); });
+  const best = memo(10000, () => { const r = rows(); return leaders(r.bat, r.bowl); });
+  app.get('/api/stats/leaders', (_req, res) => res.json(best()));
   app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
   const ranks = memo(5000, () => {
@@ -394,7 +401,7 @@ export async function createApp(o = {}) {
   });
   const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g][k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
   /* most searched and trending. A visitor counts once an hour per name, so nobody can push a name up by tapping it */
-  const seenSearch = new Map(), searchHits = new Map(), hot = memo(5000, () => { const r = rows(); return trending(r.bat, r.bowl, allResults()); });
+  const seenSearch = new Map(), hot = memo(5000, () => { const r = rows(); return trending(r.bat, r.bowl, allResults()); });
   const known = { player: (id) => TEAMS.some((t) => squadOf(t).some((p) => p.name === id)), team: (id) => TEAMS.some((t) => t.slug === id) };
   app.get('/api/popular', (_req, res) => res.json({ players: { trending: hot().players, searched: store.topSearches('player') }, teams: { trending: hot().teams, searched: store.topSearches('team') } }));
   app.post('/api/popular', (req, res) => {
@@ -477,7 +484,7 @@ export async function createApp(o = {}) {
     const question = str(req.body?.question).trim();
     if (!question || question.length > 300) return err(res, 400, 'invalid_question', 'Ask a question of 1–300 characters');
     if (window(askHits, req.user?.id ?? req.from, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many questions');
-    const r = await ai.ask(req.params.id, question);
+    const r = await ai.ask(req.params.id, question, () => !window(askAiHits, req.user?.id ?? req.from, 20, HOUR)); // most answers need no AI
     res.json({ answer: r.answer, grounded: r.grounded, source: r.source });
   }));
 

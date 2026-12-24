@@ -162,7 +162,7 @@ test('password sign-in is always offered, so the admin is not locked out once Go
 
 test('a connection that dies silently is noticed: silence, going offline and coming back each start a new one from the last ball', () => {
   const app = readFileSync('public/app.js', 'utf8'); assert.match(app, /since=\$\{S\.lastSeq\}/); assert.match(app, /Date\.now\(\) - heard > 9000\) reconnect\(\)/); assert.match(app, /!S\.content\?\.paused/, 'a paused match is quiet on purpose');
-  assert.match(app, /addEventListener\('offline', \(\) => reconnect/); assert.match(app, /addEventListener\('online', [^\n]*reconnect\(\)/);
+  assert.match(app, /addEventListener\('offline', [^\n]*reconnect\(8000\)/); assert.match(app, /document\.hidden\) \{ away = setTimeout\(/, 'a page nobody looks at stops listening'); assert.match(app, /addEventListener\('online', [^\n]*reconnect\(\)/);
 });
 
 test('offline shows the last ball the fan saw: each live ball goes into the copy the service worker answers from', () => {

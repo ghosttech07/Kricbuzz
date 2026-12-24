@@ -1,41 +1,32 @@
 // Keeps an encrypted copy of the database outside the server, for hosts whose disk is wiped on every deploy.
 // On an empty disk the copy is restored first; after that it is refreshed while the app runs and once more on shutdown.
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createDecipheriv, hkdfSync, randomUUID } from 'node:crypto';
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
-import { DatabaseSync } from 'node:sqlite';
+import { gunzipSync } from 'node:zlib';
+import { Worker } from 'node:worker_threads';
 
 const NAME = 'krikbuzz:snapshot', MAX = 9 * 1024 * 1024; // Upstash refuses a request over 10 MB
 
-/** Shrinks a copy, never the running database: only the newest whole matches, and without photos if it is still too big. */
-function trim(file, keepBalls, photos) {
-  const db = new DatabaseSync(file);
-  try {
-    for (const { id } of db.prepare('SELECT DISTINCT match_id id FROM balls').all()) {
-      const at = db.prepare('SELECT innings FROM balls WHERE match_id=? ORDER BY seq DESC LIMIT 1 OFFSET ?').get(id, keepBalls); // the newest innings that no longer fits
-      if (at) db.prepare('DELETE FROM balls WHERE match_id=? AND innings<=?').run(id, at.innings % 2 ? at.innings + 1 : at.innings);
-    }
-    if (!photos) db.exec('DELETE FROM photos');
-    db.exec('VACUUM');
-  } finally { db.close(); }
-}
+/** Trimmed, zipped and encrypted on another thread. */
+const pack = (workerData) => new Promise((done, no) => {
+  const w = new Worker(new URL('./backup-pack.js', import.meta.url), { workerData });
+  w.once('message', done); w.once('error', no); w.once('exit', () => no(new Error('packing stopped early')));
+});
 
-export function createBackup({ client, key, now = Date.now, idleMs = 60 * 60_000, gapMs = 3 * 60_000, keepBalls = 20_000, max = MAX, waitMs = 15_000, log = console.warn }) {
+export function createBackup({ client, key, now = Date.now, idleMs = 60 * 60_000, gapMs = 3 * 60_000, keepBalls = 60_000, max = MAX, waitMs = 15_000, log = console.warn }) {
   const secret = Buffer.from(hkdfSync('sha256', key, 'krikbuzz', 'snapshot', 32));
   let ready = false, savedAt = -Infinity, savedMark = null, busy = null;
 
   const within = (p) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(no, waitMs, new Error('no answer')); })]).finally(() => clearTimeout(t)); };
-  const seal = (buf) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', secret, iv), body = Buffer.concat([c.update(gzipSync(buf)), c.final()]); return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64'); };
   const open = (text) => { const b = Buffer.from(text, 'base64'), d = createDecipheriv('aes-256-gcm', secret, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return gunzipSync(Buffer.concat([d.update(b.subarray(28)), d.final()])); };
 
   const write = async (store) => {
     const mark = store.peopleMark(), file = join(tmpdir(), `kb-${randomUUID()}.db`);
     try {
       store.copyTo(file);
-      let text = '';
-      for (const [keep, photos] of [[keepBalls, true], [keepBalls, false]]) { trim(file, keep, photos); text = seal(readFileSync(file)); if (text.length <= max) break; }
+      const text = await pack({ file, secret, keepBalls, max });
       if (text.length > max) { log(`[backup] the database is too big to copy (${Math.round(text.length / 1048576)} MB); keeping the last copy`); return false; }
       await within(client.set(NAME, text));
       savedAt = now(); savedMark = mark; return true;

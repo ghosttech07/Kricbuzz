@@ -4,7 +4,7 @@ What the product must do, and how we know it does. How it is built is in [ARCHIT
 
 | | |
 |---|---|
-| **Version** | 2, 24 December 2026 |
+| **Version** | 2, 25 December 2026 |
 | **Status** | Built and live at https://krikbuzz-live-zwq7.onrender.com |
 | **V1** | The assignment: M1 to M7, G1, G2 and the bonus |
 | **V2** | The product around it: match pages, summaries, series, accounts and the admin panel |
@@ -34,7 +34,7 @@ When a match is on, very many fans open the same screen at the same second. The 
 
 | ID | Requirement | Accepted when | Tested in |
 |---|---|---|---|
-| **M1** | Sign up and log in; fan and admin roles enforced on the server | Sign-up only ever makes a fan. The role is read from the database on each request. `simulate` answers 401 signed out and 403 for a fan | `contract`, `security` |
+| **M1** | Sign up and log in; fan and admin roles enforced on the server | Sign-up only ever makes a fan. The role is read from the database on each request. `simulate` answers 401 signed out and 403 for a fan | `contract`, `security`, `account-proof` |
 | **M2** | Every delivery stored with a sequence number; correct scoreboard | Runs, wickets, overs and run rate are right after every ball. Wides and no-balls do not count towards the over | `game`, `contract` |
 | **M3** | Every ball to every fan within 1 second; missed balls replayed on reconnect | The app sends its last `seq` and gets each missed ball once, in order, before live ones. A connection that dies silently is noticed within about 10 seconds | `contract`, `hub`, `layout` |
 | **M4** | Predict the runs in the next over | Locks when the over starts, one per fan per over (409 otherwise). 10 points for the right bucket, 3 for the one next to it. The leaderboard updates live | `contract` |
@@ -48,7 +48,7 @@ When a match is on, very many fans open the same screen at the same second. The 
 | ID | Requirement | Accepted when | Tested in |
 |---|---|---|---|
 | **G1** | Two instances of the live hub through Redis pub/sub | Fans on both instances get every ball in order, and still do if Redis stops | `hub` |
-| **G2** | AI innings summary | Exactly 3 highlights when an innings ends, each checked against the data | `contract`, `ai` |
+| **G2** | AI innings summary | Exactly 3 highlights when an innings ends, each checked against the data | `contract`, `ai`, `ai-share` |
 | **Bonus** | Alerts for wickets | They arrive with the app closed, silently, at most one every two minutes | `push` |
 | **Bonus** | Works offline | The app opens without a connection and shows the scorecard as the fan last saw it | `layout` |
 | **Bonus** | Ask by voice | A fan can speak a question where the browser supports it | On a phone, by hand |
@@ -93,9 +93,9 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 ## Rules that always hold
 
 - **Privacy.** Emails and phone numbers are encrypted, never sent to other people and never shown to the admin. Nothing else personal is asked for.
-- **Security.** Inputs are checked, SQL is parameterised, user text is never treated as HTML, and each action has a limit. Keys and passwords never enter the repository.
+- **Security.** An email or phone counts as someone's only once they prove it. Inputs are checked, SQL is parameterised, user text is never treated as HTML, and each action has a limit. Keys and passwords never enter the repository.
 - **Reliability.** Nothing waits for the AI, Redis or the voice service. If one is down, the match goes on.
-- **Cost.** It runs on free plans. One AI request writes the commentary for a whole match, so a day's free allowance is enough.
+- **Cost.** It runs on free plans. A watched match costs two or three AI requests, nothing is asked while nobody watches, and visitors have a daily share of their own.
 - **Data kept.** An encrypted copy of the database is saved outside the server within a few minutes of activity.
 - **Honesty.** Every team sheet, player, result and ticket is simulated, and the app says so.
 

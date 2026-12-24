@@ -39,7 +39,7 @@ flowchart LR
 | Hub | `src/hub.js` | Live connections, replay, Redis |
 | AI | `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
 | Routes | `src/app.js` | Checks every request, then calls the parts above |
-| Backup | `src/backup.js` | Encrypted copy of the database, restored when the disk is empty |
+| Backup | `src/backup.js`, `src/backup-pack.js` | Encrypted copy of the database, restored when the disk is empty. It is packed on a thread of its own, so a live ball never waits for it |
 
 ## The life of a ball
 
@@ -69,7 +69,8 @@ sequenceDiagram
 2. The server reads `seq > since` from the database, 500 at a time, and sends them in order.
 3. The last read and the switch to "live" happen in the same synchronous step, so no ball can land in between.
 4. Each socket remembers its own last `seq`. A repeat is dropped, and a jump makes the hub read the missing balls from the database.
-5. The app treats 9 seconds of silence as a dead connection, because a ball is due every 3, and starts again from step 1.
+5. A page in the background closes its connection after five minutes and starts again from step 1 when it is looked at.
+6. The app treats 9 seconds of silence as a dead connection, because a ball is due every 3, and starts again from step 1.
 
 Redis only makes other instances faster. Every hub also checks the database every 250 ms, so a lost Redis message costs a moment and not a ball.
 
@@ -83,6 +84,16 @@ Redis only makes other instances faster. Every hub also checks the database ever
 | Chat | A word filter in several languages, then a safety model | The word filter alone | Blocked messages answer 422 and are never stored |
 
 The user's text is always passed as data, never as instructions.
+
+**Staying inside the free limits.** The free plans allow a fixed number of requests a day.
+
+| Job | Requests | Daily share |
+|---|---|---|
+| Commentary | One a match, and one more only if eight or more lines were refused | 600 |
+| Innings summaries | One a match for both innings. The second is held in memory and used only if the innings was played exactly so | Only while someone is watching |
+| Ask the match | Only questions the stored balls cannot answer directly, 20 an hour for each visitor | 150 |
+| Chat check | One a message, after the word filter | 300 |
+| Recaps and spoken summaries | One or two for each match and language, then kept | 200 |
 
 ## Data model
 
@@ -101,7 +112,8 @@ erDiagram
     text email_enc
     text phone_enc
     text pass_hash
-    text role }
+    text role
+    int proof }
   balls { text match_id PK
     int seq PK
     int innings
@@ -137,6 +149,7 @@ erDiagram
 ```
 
 - `users.email` holds a keyed hash used only to look an account up; the readable address is encrypted in `email_enc`.
+- `users.proof` records whether the email or the phone was proved with a code or Google. Typing an address at sign-up proves nothing, so the person who proves it later takes it over.
 - **`balls`** is keyed by `(match_id, seq)`, which is exactly the replay query. Each row carries the running score, so a scoreboard is one row and not a sum.
 - **Overs count legal balls only:** `cum_legal` does not move on a wide or a no-ball.
 - **`predictions`** has a unique key on match, user, innings and over. The database itself refuses a second prediction, even when two arrive at once.
@@ -153,7 +166,8 @@ Passwords are hashed with scrypt. Tokens are signed, last 7 days, and the role i
 - **Contract** (`tests/contract.test.js`): real HTTP and real WebSockets against a fresh database, including a fan who drops out and comes back.
 - **AI**: a stand-in model that lies on purpose, to prove that false lines and answers are refused.
 - **Hub** (`tests/hub.test.js`): balls written by another instance, Redis missing, and slow connections.
-- **Security** (`tests/security.test.js`, `tests/robust.test.js`): forged tokens, password guessing and broken requests.
+- **Security** (`tests/security.test.js`, `tests/robust.test.js`, `tests/account-proof.test.js`): forged tokens, password guessing, broken requests, and accounts registered in someone else's name.
+- **Free limits** (`tests/ai-share.test.js`): how many AI requests a match and a visitor can cost.
 - `npm run check` tries the required contract on any running copy, and `npm run load` measures many fans at once.
 
 ## Trade-offs

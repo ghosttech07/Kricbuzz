@@ -45,6 +45,7 @@ export class Store {
     const have = new Set(this.db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
     for (const c of ['phone', 'email_enc', 'phone_enc', 'phone_hash']) if (!have.has(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} TEXT`);
     if (!have.has('token_v')) this.db.exec('ALTER TABLE users ADD COLUMN token_v INTEGER NOT NULL DEFAULT 0');
+    if (!have.has('proof')) this.db.exec('ALTER TABLE users ADD COLUMN proof INTEGER NOT NULL DEFAULT 0'); // 1: the email was proved to be theirs, 2: the phone was
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash)');
     this.privacy = makePrivacy('krikbuzz-unconfigured-store'); // only until the app calls usePrivacy() with the real key
     this.cache = new Map();
@@ -107,10 +108,20 @@ export class Store {
   userByEmail(email) { return this._user(this.q('SELECT * FROM users WHERE email=?').get(this.privacy.blind(String(email).toLowerCase())), true); }
   /** A new password also ends every session made before it: tokens carry the token_v they were signed with. */
   setPassword(id, passHash) { this.q('UPDATE users SET pass_hash=?, token_v=token_v+1 WHERE id=?').run(passHash, id); return this.userById(id); }
+  /** Someone proved with a code or Google that this email or phone is theirs. Anyone can type an address when signing up, so whoever only typed it
+   *  loses the account (email) or the number (phone). Gives the account to sign in to, or null when a new one is needed. */
+  claim(ch, u) {
+    const r = this.q('SELECT proof, pass_hash h, email_enc e, phone_enc p FROM users WHERE id=?').get(u.id), bit = ch === 'email' ? 1 : 2, own = r.h === '!'; // '!' is an account made by a code or Google
+    if (r.proof & bit) return u;
+    if (own) { this.q('UPDATE users SET proof=proof|? WHERE id=?').run(bit, u.id); return this.userById(u.id); }
+    if (ch === 'phone') { this.q('UPDATE users SET phone_enc=NULL, phone_hash=NULL WHERE id=?').run(u.id); this.touch(); return null; }
+    this.q("UPDATE users SET pass_hash='!', token_v=token_v+1, proof=1, phone_enc=CASE WHEN proof&2 THEN phone_enc END, phone_hash=CASE WHEN proof&2 THEN phone_hash END WHERE id=?").run(u.id);
+    this.touch(); return this.userById(u.id);
+  }
   passHash(id) { return this.q('SELECT pass_hash h FROM users WHERE id=?').get(id)?.h ?? null; }
   userByPhone(phone) { return this._user(this.q('SELECT * FROM users WHERE phone_hash=?').get(this.privacy.blind(phone))); }
   userById(id) { return this._user(this.q('SELECT * FROM users WHERE id=?').get(id)); }
-  updateUser(id, { name, phone }) { this.q('UPDATE users SET name=?, phone_enc=?, phone_hash=? WHERE id=?').run(name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); this.touch(); return this.userById(id); }
+  updateUser(id, { name, phone }) { this.q('UPDATE users SET proof=CASE WHEN phone_hash IS ? THEN proof ELSE proof&1 END, name=?, phone_enc=?, phone_hash=? WHERE id=?').run(phone ? this.privacy.blind(phone) : null, name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); this.touch(); return this.userById(id); }
   /* profile photos: sealed like the email and phone, and only ever read back for their owner */
   setPhoto(id, type, bytes) { this.q('INSERT INTO photos(user_id,type,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET type=excluded.type, data=excluded.data, updated_at=excluded.updated_at').run(id, type, this.privacy.seal(Buffer.from(bytes).toString('base64')), Date.now()); }
   photo(id) { const r = this.q('SELECT type,data FROM photos WHERE user_id=?').get(id); return r ? { type: r.type, bytes: Buffer.from(this.privacy.open(r.data), 'base64') } : null; }

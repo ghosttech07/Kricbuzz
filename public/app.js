@@ -549,9 +549,15 @@ function reconnect(soon = 0) {
   S.conn = 'bad'; setBadge(); clearTimeout(timer); timer = setTimeout(connect, soon);
 }
 setInterval(() => { if (!document.hidden && navigator.onLine !== false && ws && ws.readyState <= 1 && !S.content?.paused && Date.now() - heard > 9000) reconnect(); }, 2000); // a ball comes at least every 3 seconds, so silence means the line is dead
-addEventListener('offline', () => reconnect(8000));
-addEventListener('online', () => { retry = 0; reconnect(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (!ws || ws.readyState > 1)) connect(); });
+addEventListener('offline', () => { if (!resting) reconnect(8000); });
+addEventListener('online', () => { retry = 0; if (!resting) reconnect(); });
+/* A page left open in the background stops listening after five minutes, and asks for the balls it missed when it is looked at again. */
+let resting = false, away = 0;
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(away);
+  if (document.hidden) { away = setTimeout(() => { resting = true; reconnect(); clearTimeout(timer); }, 5 * 60000); return; }
+  if (resting || !ws || ws.readyState > 1) { resting = false; retry = 0; clearTimeout(timer); connect(); }
+});
 
 /* ---------- tabs ---------- */
 const matchNoNow = () => (S.route.name === 'match' ? (S.m ? liveNo() : null) : S.route.no);
@@ -1267,7 +1273,7 @@ const LEGAL = {
     ['Who can see it', 'Other fans can see your name, chat messages and leaderboard points. They never see your email, phone number or photo.'],
     ['What the admin can see', 'The person who runs Krikbuzz can see your name, the day you joined and your chat messages, plus totals such as how many people are watching. The admin panel never shows an email, phone number, photo or password. The admin can remove a chat message, or remove an account together with its predictions, messages, tickets and photo.'],
     ['What we do not collect', 'We do not ask for or keep your location, contacts, date of birth, address, or bank or card details, and we do not track you on other sites. Your internet address is used for a short time to stop spam and password guessing, and is not saved with your account. Totals such as the most searched players never record who searched.'],
-    ['Services we use', 'If you sign in with a code, your email or phone number goes to the company that delivers it. If you use Google sign-in, Google handles that step. Chat messages and Ask AI questions can be sent to an AI service to be checked or answered, without your name, email or phone number. Fonts load from Google. If you ask a question by voice, your browser turns the speech into text, and we only receive the text. The company that hosts the site handles the traffic to it.'],
+    ['Services we use', 'If you sign in with a code, your email or phone number goes to the company that delivers it. If you use Google sign-in, Google handles that step. Chat messages and Ask AI questions can be sent to an AI service to be checked or answered, without your name, email or phone number. Fonts load from Google. If you ask a question by voice, your browser turns the speech into text, and we only receive the text. The company that hosts the site handles the traffic to it. An encrypted copy of our database is kept with a storage company, which cannot read it.'],
     ['On your device', 'The app saves your sign-in, the teams and players you follow and your settings in this browser. Signing out removes the sign-in. If you turn on match alerts, we keep the address your browser gives us for sending them.'],
     ['What we do not do', 'We do not show ads, and we do not sell your details.'],
     ['Your choices', 'You can change your name and phone number from Account at any time. The app does not have a delete account button yet.'],

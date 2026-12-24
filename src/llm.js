@@ -7,7 +7,7 @@ export function makeLlm(env = process.env, fetchImpl = globalThis.fetch, now = D
   const providers = [];
   if (env.GEMINI_API_KEY) providers.push({ name: 'gemini', key: env.GEMINI_API_KEY, model: pick('GEMINI_MODEL', 'gemini-flash-lite-latest') });
   if (env.GROQ_API_KEY) providers.push({ name: 'groq', key: env.GROQ_API_KEY, url: 'https://api.groq.com/openai/v1/chat/completions', model: pick('GROQ_MODEL', 'openai/gpt-oss-20b') });
-  if (env.OPENROUTER_API_KEY) providers.push({ name: 'openrouter', key: env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', model: pick('OPENROUTER_MODEL', 'meta-llama/llama-3.1-8b-instruct') });
+  if (env.OPENROUTER_API_KEY) providers.push({ name: 'openrouter', key: env.OPENROUTER_API_KEY, url: 'https://openrouter.ai/api/v1/chat/completions', model: pick('OPENROUTER_MODEL', 'openrouter/free') });
   if (!providers.length) return null;
   // Free daily limits are counted per model, so a second model from the same company doubles the day's allowance.
   const SPARE = { gemini: 'gemini-3.1-flash-lite', groq: 'openai/gpt-oss-120b' }, names = providers.map((p) => p.name).join('+');
@@ -57,4 +57,10 @@ export function makeLlm(env = process.env, fetchImpl = globalThis.fetch, now = D
   /** Asks every model for one word, resting or not. It costs one request of each model's allowance. */
   fn.check = () => Promise.all(providers.map((p) => ask(p, { system: 'Answer with one word.', user: 'Say ok', maxTokens: 20, timeoutMs: 8000 }).then(() => note(p, 'working'), (e) => wentWrong(p, e))));
   return fn;
+}
+
+/** Splits the free daily allowance between jobs, so visitors asking questions cannot use up what the live match needs. `may(job)` counts one request. */
+export function dailyShares(limits, now = Date.now) {
+  let day = null, used = {};
+  return (job) => { const d = Math.floor(now() / 86_400_000); if (d !== day) { day = d; used = {}; } if (!Object.hasOwn(limits, job)) return true; if ((used[job] ?? 0) >= limits[job]) return false; used[job] = (used[job] ?? 0) + 1; return true; };
 }

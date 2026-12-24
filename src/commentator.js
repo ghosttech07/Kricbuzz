@@ -4,7 +4,7 @@
 // What is coming stays in this process's memory: it is never stored, sent to a page or shown to the admin.
 import { createLines } from './lines.js';
 
-const DAY = 86_400_000, MOST = 90, WAIT = 60_000; // balls in one request, and the wait after the AI gave nothing
+const DAY = 86_400_000, MOST = 90, FEW = 8, WAIT = 60_000; // balls in one request, the missing lines worth another, and the wait after the AI gave nothing
 const keyOf = (b) => [b.innings, b.batter, b.bowler, b.runs, b.extraType, b.wicketType].join('|');
 
 /** write(balls) gives [{ seq, text }] for the lines that passed their checks. `lines` is the store that stands in when the AI cannot answer. */
@@ -25,7 +25,7 @@ export function createCommentator({ store, sim, write, watchers, send, lines = c
     if (first !== match) { match = first; asked = 0; done.clear(); }
     const all = [...store.ballsOfInnings(id, first), ...store.ballsOfInnings(id, first + 1), ...sim.ahead()];
     const want = all.filter((b) => !done.has(b.seq) && ready.get(b.seq)?.key !== keyOf(b));
-    if (!want.length || asked >= 2 + Math.ceil(all.length / MOST)) return; // a line refused twice is left to the stand-in
+    if (!want.length || (asked && want.length < FEW) || asked > Math.ceil(all.length / MOST)) return; // a few refused lines are left to the stand-in: another request would cost a whole match
     busy = true;
     try {
       const part = want.slice(0, MOST), got = await write(part), by = new Map(part.map((b) => [b.seq, b]));

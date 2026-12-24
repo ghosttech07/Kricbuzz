@@ -66,3 +66,10 @@ test('a busy hour does not use up the store\'s monthly traffic', () => inDir(asy
   let t = 0; const client = fake(), s = new Store(at('a.db')), b = createBackup({ client, key: 'k', now: () => t }); s.db.exec('PRAGMA synchronous=OFF'); await b.restore(at('a.db')); let n = 0;
   for (let i = 0; i < 60; i++) { addFan(s, `f${i}@example.com`); if (await b.tick(s)) n++; t += 60_000; } assert.ok(n >= 15 && n <= 21, String(n)); s.close();
 }));
+
+test('the live match goes on while a copy is being packed', () => inDir(async (at) => {
+  const client = fake(), s = new Store(at('a.db')); addFan(s, 'asha@example.com'); const b = createBackup({ client, key: 'k' }); await b.restore(at('a.db'));
+  let turns = 0, on = false; const copyTo = s.copyTo.bind(s); s.copyTo = (f) => { copyTo(f); on = true; }; const turn = () => { if (on) turns++; if (turns >= 0) t = setImmediate(turn); }; let t = setImmediate(turn);
+  const set = client.set; let during = 0; client.set = async (k, v) => { during = turns; on = false; return set(k, v); }; assert.equal(await b.save(s), true); clearImmediate(t); s.close();
+  assert.ok(during > 5, `the server took ${during} turns while it was packed`);
+}));
