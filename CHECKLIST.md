@@ -9,12 +9,12 @@ Everything here needs you: an account, a key or a decision. In Render, open the 
 
 ## 2. Server
 
-- [ ] **Sign in at `/admin` on the live site** with the `ADMIN_PASSWORD` you set in Render.
+- [x] **Sign in at `/admin` on the live site** with the `ADMIN_PASSWORD` you set in Render.
 - [ ] **Decide about the server plan.** The free plan goes to sleep when nobody visits, so the first visitor waits while it wakes up and the live match stops meanwhile. A paid plan stays awake.
 
 ## 3. Keys
 
-- [ ] **Voice:** `SARVAM_API_KEY`. Until then the live voice summary uses the phone's own voice. To check: `/admin`, App, System, "Voice (Sarvam)" says On.
+- [x] **Voice:** `SARVAM_API_KEY`. Until then the live voice summary uses the phone's own voice. To check: `/admin`, App, System, "Voice (Sarvam)" says On.
 - [ ] **Sign in with Google:** `GOOGLE_CLIENT_ID`.
 - [ ] **Email codes:** `RESEND_API_KEY` and `MAIL_FROM`.
 - [ ] **Phone codes:** `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`.
@@ -23,6 +23,8 @@ Each sign-in button appears on the live site only when its keys are there. Email
 
 ## 4. Decide and try
 
+- [ ] Remove the test chat message "Contract check, please ignore" (`/admin`, Fans, Fan chat). After the next update, see that the member "Contract check" is still there, then remove it too.
+- [ ] Contract, last check: `simulate` with the admin login on the live site. Everything else in the contract passed there on 24 December 2026. Ask me for the command.
 - [ ] Try the app on a real phone: alerts, voice and adding it to the home screen.
 - [ ] Ask someone who speaks Hindi, Telugu, Tamil or Kannada to listen to the voice summaries.
 - [ ] Read the Terms and the Privacy Policy, and have them checked before real customers use the app.
