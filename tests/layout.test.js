@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const body = (name) => app.slice(app.indexOf(`function ${name}(`), app.indexOf('\n}\n', app.indexOf(`function ${name}(`)));
@@ -53,8 +53,12 @@ test('a selected filter says so: aria states are written as true or false, never
   assert.deepEqual(el.attrs, { 'aria-pressed': 'true', 'aria-expanded': 'false', disabled: '' });
 });
 
-test('the opening is one picture: the splash and the welcome screen share the stadium photo', () => {
-  assert.match(src('shell.css'), /\.boot\{background:url\(\/welcome\.jpg\)/);
+test('the opening is the intro film: silent, can be skipped, and never leaves anyone waiting', () => {
+  const html = src('index.html'), js = src('app.js'), css = src('shell.css'), film = html.match(/<video[^>]*>/)[0];
+  for (const a of ['muted', 'playsinline', 'poster="/intro.webp"', 'data-src="/intro.mp4"']) assert.ok(film.includes(a), a); assert.doesNotMatch(film, / src=/, 'not downloaded on a visit that has seen it');
+  assert.match(html, /<button id="bootSkip"[^>]*>Skip<\/button>/); assert.match(js, /'ended', next/); assert.match(js, /film\.play\(\)\.catch\(still\)/); assert.match(js, /prefers-reduced-motion/); assert.match(css, /\.boot\.still \.boot-film/);
+  assert.match(src('sw.js'), /\.mp4/); assert.ok(statSync('public/intro.mp4').size < 1.5e6, 'small enough for a phone');
+  assert.match(css, /\.welcome\{background:url\(\/welcome\.jpg\)/);
   assert.match(src('index.html'), /rel="preload" href="\/welcome\.jpg" as="image"/);
 });
 

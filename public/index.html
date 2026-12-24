@@ -60,8 +60,10 @@
   </defs>
 </svg>
 
-<div id="boot" class="boot" role="img" aria-label="Krikbuzz">
-  <div><img class="boot-logo" src="/logo.webp" alt="" width="250" height="320"><div class="boot-bar" aria-hidden="true"></div></div>
+<div id="boot" class="boot">
+  <video id="bootFilm" class="boot-film" data-src="/intro.mp4" poster="/intro.webp" width="558" height="850" muted playsinline disablepictureinpicture aria-label="Krikbuzz intro: a batter hits the ball and it becomes the logo"></video>
+  <button id="bootSkip" class="boot-skip" type="button">Skip</button>
+  <div class="boot-still"><img class="boot-logo" src="/logo.webp" alt="" width="250" height="320"><div class="boot-bar" aria-hidden="true"></div></div>
 </div>
 
 <section id="welcome" class="welcome out" aria-labelledby="wTitle">

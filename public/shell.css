@@ -310,10 +310,14 @@ html[data-theme=light]{background:#f3f4f9}
 /* welcome: headline and one line on the sky, Continue at the foot */
 .w-foot{margin-top:auto;padding-top:24px}
 .w-sub{margin:10px 0 0;font-size:15.5px;line-height:1.45;font-weight:600;color:var(--ink);max-width:30ch;text-shadow:0 0 6px rgba(255,255,255,.95),0 0 16px rgba(255,255,255,.8)}
-/* splash: the same stadium photo as the welcome screen, so the logo fades and the picture stays */
-.boot{background:url(/welcome.jpg) center top/cover no-repeat #f3f4f9}
-.boot-bar{background:rgba(255,255,255,.75)}
-@media (min-width:700px){.boot{background:linear-gradient(90deg,#f3f4f9 calc(50% - 29vh),transparent calc(50% - 24vh),transparent calc(50% + 24vh),#f3f4f9 calc(50% + 29vh)),url(/welcome.jpg) center top/auto 100% no-repeat #f3f4f9}}
+/* the intro film. It is wider than a phone, so it is made only as tall as keeps the logo whole; its edges fade into the page */
+.boot{background:#fafafa;overflow:hidden;cursor:pointer}
+.welcome:not(.out){transition:none}.boot>*{grid-area:1/1}
+.boot-film{width:100%;height:min(100%,186vw);object-fit:cover;-webkit-mask:linear-gradient(transparent,#000 9%,#000 91%,transparent);mask:linear-gradient(transparent,#000 9%,#000 91%,transparent)}
+@media (min-aspect-ratio:558/850){.boot-film{width:auto;height:100%;aspect-ratio:558/850;-webkit-mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}}
+.boot-still{visibility:hidden}.boot.still .boot-still{visibility:inherit}.boot.still .boot-film{visibility:hidden}.boot:not(.still) :is(.boot-logo,.boot-bar::after){animation:none}
+.boot-skip{z-index:1;align-self:start;justify-self:end;min-width:72px;min-height:44px;margin:calc(12px + env(safe-area-inset-top)) 16px 0 0;padding:0 18px;border:0;border-radius:22px;background:#fff;box-shadow:0 2px 12px rgba(22,26,48,.16);color:#12142a;font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.boot-skip:hover{background:#f1f2f7}.boot-skip:focus-visible{outline:2px solid #12142a;outline-offset:2px}
 .home .sim-note{margin:24px 0 8px;text-align:center}
 .pass-box{position:relative;margin-bottom:12px}
 .pass-box input{padding-right:52px;margin-bottom:0}

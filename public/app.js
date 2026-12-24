@@ -1454,7 +1454,7 @@ function route(keepScroll = false) {
 $('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };
 addEventListener('hashchange', () => route());
 
-/* ---------- splash (name only), then a welcome page on the first visit ---------- */
+/* ---------- the intro film, then a welcome page on the first visit ---------- */
 const boot = $('#boot'), welcome = $('#welcome');
 function enterApp() { sessionStorage.setItem('kb_boot', '1'); localStorage.setItem('kb_welcome', '1'); boot.classList.add('out'); welcome.classList.add('out'); setTimeout(() => { boot.remove(); welcome.remove(); }, 600); }
 function showWelcome() { welcome.classList.remove('out'); boot.classList.add('out'); $('#wGo').focus({ preventScroll: true }); }
@@ -1462,7 +1462,13 @@ if (sessionStorage.getItem('kb_boot')) { boot.remove(); welcome.remove(); }
 else {
   const first = !localStorage.getItem('kb_welcome'); let done = false;
   const next = () => { if (done) return; done = true; first ? showWelcome() : enterApp(); };
-  setTimeout(next, 1700); boot.addEventListener('click', next); $('#wGo').onclick = enterApp;
+  const film = $('#bootFilm'); let playing = false;
+  const still = () => { if (done || playing) return; boot.classList.add('still'); setTimeout(next, 1700); }; // no film: the logo, as short as before
+  boot.addEventListener('click', next); film.addEventListener('ended', next); film.addEventListener('error', still);
+  film.addEventListener('playing', () => { if (playing) return; playing = true; boot.classList.remove('still'); setTimeout(next, 14000); }); // a film that gets stuck half way does not hold the app
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches || navigator.connection?.saveData) still();
+  else { film.muted = true; film.src = film.dataset.src; film.play().catch(still); setTimeout(still, 4000); }
+  $('#wGo').onclick = enterApp;
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => S.alerts && syncPush()).catch(() => {}); // re-sent on every visit: the server may have been redeployed
 $('#main').tabIndex = -1;
