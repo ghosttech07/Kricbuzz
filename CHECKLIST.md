@@ -37,4 +37,4 @@ Each sign-in button appears on the live site only when its keys are there. Email
 - [x] README has set-up, test logins, feature status and the AI usage log. ARCHITECTURE.md has the diagrams, data model and trade-offs.
 - [x] The required endpoints are named exactly as in the brief.
 - [ ] **Commits across 5 days.** There are commits on 21, 22, 23 and 24 December. One more real commit on 25 December makes five.
-- [ ] **Send the admin email and password privately** with the submission. Do not put the password in the repository. Change it in Render afterwards.
+- [x] **Admin email and password sent privately** with the submission. Keep the same password until the judging is over, then change it in Render.
