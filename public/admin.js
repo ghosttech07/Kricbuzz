@@ -163,14 +163,26 @@ async function news() {
 
 const KINDS = [['recap', 'Written recap'], ['en', 'Spoken summary, English'], ['hi', 'Spoken summary, Hindi'], ['kn', 'Spoken summary, Kannada'], ['te', 'Spoken summary, Telugu'], ['ta', 'Spoken summary, Tamil']], BY = { you: 'Written by you', ai: 'Written by AI', 'built-in': 'Written from the scorecard' };
 async function reports() {
-  const { reports: rows } = await api('/reports');
-  return [head('AI reports', 'What fans read and hear after a match. Correct the words, or have them written again.'), card(null, list(rows.map((r) => li(null, pair(r), [r.result, r.by === 'you' ? mine(BY.you) : BY[r.by]], btn('Open', () => openReport(r), title(r)))), 'The first report comes when a match ends.'))];
+  const { reports: rows, voice, votes } = await api('/reports'), any = Object.values(votes).some((v) => v.up || v.down);
+  return [head('AI reports', 'What fans read and hear after a match. Correct the words, or have them written again.'), card('What fans think of the spoken summary', any ? h('dl', {}, KINDS.slice(1).map(([k, t]) => h('div', {}, h('dt', {}, t.split(', ')[1]), h('dd', {}, votes[k].up || votes[k].down ? `${num(votes[k].up)} liked, ${num(votes[k].down)} did not` : 'No votes yet')))) : h('p', { class: 'empty' }, 'No votes yet. Fans can like or dislike a summary after they listen.')),
+    card(null, list(rows.map((r) => li(null, pair(r), [r.result, r.by === 'you' ? mine(BY.you) : BY[r.by]], btn('Open', () => openReport(r, voice), title(r)))), 'The first report comes when a match ends.'))];
 }
-async function openReport(r) {
+/** Plays the words fans hear now. The clip is only made when Listen is pressed, because each one costs a little. */
+function listenTo(r, lang) {
+  const note = h('p', { class: 'note', 'aria-live': 'polite' }, 'You hear the saved words, the same as fans.'), box = h('div', { class: 'hear' }); let au = null;
+  const stop = () => { if (au) { au.pause(); au.remove(); au = null; } go.hidden = false; go.disabled = false; go.lastChild.textContent = 'Listen'; };
+  const go = btn('Listen', () => {
+    stop(); go.disabled = true; go.lastChild.textContent = 'Preparing\u2026'; const mine = au = h('audio', { controls: true, 'aria-label': 'Spoken summary', src: `/api/matches/demo/events/${r.matchNo}/summary/audio?lang=${lang()}&v=${Date.now()}` });
+    mine.onplaying = () => { if (mine !== au) return; go.hidden = true; if (!mine.isConnected) box.append(mine); };
+    mine.play().catch(() => { if (mine !== au) return; stop(); note.textContent = 'The voice is not available right now. Try again in a minute.'; });
+  });
+  go.prepend(ic('play')); box.append(go, note); $('#dlg').addEventListener('close', stop, { once: true }); return { box, stop };
+}
+async function openReport(r, voice) {
   const kind = h('select', {}, options(KINDS)), text = h('textarea', { maxlength: 3000, style: 'min-height:260px' }), by = h('p', { class: 'note', 'aria-live': 'polite' }); let want = 0;
   const fill = async (get) => { const me = ++want; by.textContent = 'Loading…'; text.disabled = again.disabled = true; try { const d = await get(`/reports/${r.matchNo}/${kind.value}`); if (me !== want) return; text.value = d.text; by.textContent = BY[d.by]; } catch (x) { if (me === want) by.textContent = x.message; } text.disabled = again.disabled = false; };
-  const again = btn('Write it again', () => fill((p) => api(`${p}/again`, 'POST'))); kind.onchange = () => fill((p) => api(p));
-  ask(title(r), [field('Report', kind), field('Text', text), by, again], 'Save my text', async () => { await api(`/reports/${r.matchNo}/${kind.value}`, 'PUT', { text: text.value }); return 'Report saved'; }); fill((p) => api(p));
+  const again = btn('Write it again', () => { hear?.stop(); return fill((p) => api(`${p}/again`, 'POST')); }); const hear = voice ? listenTo(r, () => kind.value) : null, showHear = () => { if (hear) { hear.stop(); hear.box.hidden = kind.value === 'recap'; } }; kind.onchange = () => { showHear(); fill((p) => api(p)); }; showHear();
+  ask(title(r), [field('Report', kind), field('Text', text), by, again, hear?.box], 'Save my text', async () => { await api(`/reports/${r.matchNo}/${kind.value}`, 'PUT', { text: text.value }); return 'Report saved'; }); fill((p) => api(p));
 }
 
 async function predictions() {

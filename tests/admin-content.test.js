@@ -145,3 +145,10 @@ test('a part of the app that is switched off is closed on the server too, and th
 });
 
 test('fixtures always resolve, even when a schedule names a series this copy does not know', () => { registerSeasons([{ from: 1, slugs: ['ghost-cup'] }]); assert.ok(fixtureOf(7).teams.length === 2); });
+
+test('AI reports show how many fans liked the spoken summaries, as totals only, and a vote is worth a backup', async () => {
+  const d = (await adm('/reports')).body, no = d.reports[0].matchNo; assert.equal(d.voice, false, 'no voice key here'); assert.deepEqual(d.votes.en, { up: 0, down: 0 }); assert.deepEqual(Object.keys(d.votes).sort(), ['en', 'hi', 'kn', 'ta', 'te']);
+  const mark = ctx.store.peopleMark(); for (const [lang, up] of [['en', true], ['en', true], ['en', false], ['hi', true]]) assert.equal((await call(`/api/matches/demo/events/${no}/summary/vote`, { method: 'POST', body: { lang, up } })).status, 204);
+  const r = await adm('/reports'); assert.deepEqual(r.body.votes.en, { up: 2, down: 1 }); assert.deepEqual(r.body.votes.hi, { up: 1, down: 0 }); assert.doesNotMatch(r.text, /secret\.fan/); assert.notEqual(ctx.store.peopleMark(), mark);
+  assert.equal((await call('/api/admin/reports')).status, 401);
+});

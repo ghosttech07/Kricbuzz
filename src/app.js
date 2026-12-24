@@ -341,7 +341,7 @@ export async function createApp(o = {}) {
   app.post('/api/matches/:id/events/:no/summary/vote', withMatch, withEvent, withRecap, (req, res) => {
     if (typeof req.body?.up !== 'boolean') return err(res, 400, 'invalid_vote', 'Send up as true or false');
     if (window(voteHits, req.from, 20, 60 * 60000)) return err(res, 429, 'rate_limited', 'Too many votes');
-    const key = `recapvote:${req.lang}:${req.body.up ? 'up' : 'down'}`; store.setMeta(key, Number(store.getMeta(key) ?? 0) + 1); // totals only, never who voted
+    const key = `recapvote:${req.lang}:${req.body.up ? 'up' : 'down'}`; store.setMeta(key, Number(store.getMeta(key) ?? 0) + 1); store.touch(); // totals only, never who voted
     res.sendStatus(204);
   });
   const memos = [], forget = () => memos.forEach((f) => f()); // after an admin change nothing worked out earlier is served
@@ -592,7 +592,7 @@ export async function createApp(o = {}) {
   }));
   const withReport = (req) => { const no = Number(req.params.no), kind = req.params.kind; if (!Number.isInteger(no) || no < 1 || no >= curNo('demo') || !resultNo('demo', no)) none('That match has no report'); if (kind !== 'recap' && !Object.hasOwn(LANGS, kind)) none('Unknown report'); return [no, kind]; };
   const report = async (no, kind, wait) => { const own = content.report(no, kind); if (own) return { text: own, by: 'you' }; const r = kind === 'recap' ? await stories('demo', no, wait) : await recaps.text('demo', no, kind); return { text: r.text, by: r.source === 'ai' ? 'ai' : 'built-in' }; };
-  app.get('/api/admin/reports', (_req, res) => res.json({ reports: resultsOf('demo', 20).map((r) => ({ matchNo: r.matchNo, competition: r.competition, result: r.result, teams: r.teams.map(({ name }) => { const t = TEAMS.find((x) => x.name === name); return { name, short: t?.short, logo: t?.logo }; }), by: content.report(r.matchNo, 'recap') ? 'you' : stories.kept('demo', r.matchNo) ? 'ai' : 'built-in' })) }));
+  app.get('/api/admin/reports', (_req, res) => res.json({ voice: recaps.hasVoice, votes: Object.fromEntries(Object.keys(LANGS).map((l) => [l, { up: Number(store.getMeta(`recapvote:${l}:up`) ?? 0), down: Number(store.getMeta(`recapvote:${l}:down`) ?? 0) }])), reports: resultsOf('demo', 20).map((r) => ({ matchNo: r.matchNo, competition: r.competition, result: r.result, teams: r.teams.map(({ name }) => { const t = TEAMS.find((x) => x.name === name); return { name, short: t?.short, logo: t?.logo }; }), by: content.report(r.matchNo, 'recap') ? 'you' : stories.kept('demo', r.matchNo) ? 'ai' : 'built-in' })) }));
   app.get('/api/admin/reports/:no/:kind', edit(async (req, res) => res.json(await report(...withReport(req)))));
   app.put('/api/admin/reports/:no/:kind', edit((req, res, b) => { const [no, kind] = withReport(req); content.setReport(no, kind, b.text ?? ''); noted(`Wrote the report of ${versus(no)}`); res.json({ ok: true }); }));
   app.post('/api/admin/reports/:no/:kind/again', edit(async (req, res) => { const [no, kind] = withReport(req); content.setReport(no, kind, null); noted(`Had the report of ${versus(no)} written again`); if (kind === 'recap') stories.forget('demo', no); else recaps.forget('demo', no, kind); res.json(await report(no, kind, 25_000)); }));
