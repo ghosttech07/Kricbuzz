@@ -23,7 +23,7 @@ Each sign-in button appears on the live site only when its keys are there. Email
 
 ## 4. Decide and try
 
-- [ ] Remove the test chat message "Contract check, please ignore" (`/admin`, Fans, Fan chat). After the next update, see that the member "Contract check" is still there, then remove it too.
+- [ ] After the next update, see that the member "Contract check" is still there (`/admin`, Fans, Members), then remove it. Its test chat message is already gone.
 - [ ] Contract, last check: `simulate` with the admin login on the live site. Everything else in the contract passed there on 24 December 2026. Ask me for the command.
 - [x] Try the app on a real phone: alerts, voice and adding it to the home screen.
 - [x] Ask someone who speaks Hindi, Telugu, Tamil or Kannada to listen to the voice summaries.
