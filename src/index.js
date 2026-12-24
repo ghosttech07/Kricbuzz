@@ -15,7 +15,10 @@ if (played) console.log(`Played ${played} past matches so tables and stats have 
 await ctx.listen(port);
 ctx.start();
 console.log(`Krikbuzz Live on http://localhost:${port}  (demo match "demo", ball every ${ctx.sim.tickMs}ms)`);
-if (backup) setInterval(() => backup.tick(ctx.store).catch((e) => console.error('[backup]', e.message)), 60_000).unref();
+if (backup) {
+  setInterval(() => backup.tick(ctx.store).catch((e) => console.error('[backup]', e.message)), 10_000).unref();
+  await backup.handOver(ctx).catch((e) => console.error('[backup] updates will not wait for the last copy:', e.message));
+}
 let stopping = false;
 const stop = async (code) => {
   if (stopping) return; stopping = true;

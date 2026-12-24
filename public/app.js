@@ -467,7 +467,7 @@ async function mountResult(no, tab) {
   const sides = resultSides(r);
   setBar(sides[0][0], sides[1][0]); setTeams(...sides); $('#status').textContent = r.result; $('#status').classList.add('result'); $('#toss').textContent = r.toss?.text ?? '';
   try {
-    const [from, to] = r.range, balls = (await api(`/matches/${MATCH}/balls?since=${from - 1}&limit=${to - from + 1}`)).balls;
+    const { balls } = await api(`/matches/${MATCH}/balls?match=${no}`);
     if (tok !== S.nav) return;
     const inns = [no * 2 - 1, no * 2].map((i) => balls.filter((b) => b.innings === i));
     S.past = { no, r, balls: inns, cards: inns.map((b, i) => buildScorecard(b, no * 2 - 1 + i, creaseOf(b, no * 2 - 1 + i))), sel: 0 };
@@ -536,7 +536,7 @@ function connect() {
     else if (m.type === 'toss') { registerToss(m.matchNo, { winner: m.winner, decision: m.decision }); const stars = S.prefs.pl ? playersIn(m.matchNo) : []; if (stars.length) alertUser(stars.length === 1 ? `${stars[0]} is playing now` : `${stars.length} players you follow are playing now`, fixtureOf(m.matchNo).teams.map((t) => t.name).join(' v '), `s${m.matchNo}`); else if (S.prefs.start && minePass(m.matchNo)) alertUser('Match starting', `${fixtureOf(m.matchNo).teams.map((t) => t.name).join(' v ')}`, `s${m.matchNo}`); if (S.m && S.m.matchNo === m.matchNo) { S.m.toss = m; S.m.battingFirst = battingFirst(m.matchNo).name; renderMatch(); } }
     else if (m.type === 'chat') { if (!S.chat.some((c) => c.id === m.id)) { S.chat.push(m); if (S.route.name === 'match' && S.tab === 'chat') appendChat(m); } }
     else if (m.type === 'chat_removed') { S.chat = S.chat.filter((c) => c.id !== m.id); if (S.route.name === 'match' && S.tab === 'chat') { delete $('#panel').dataset.key; renderPanel(); } }
-    else if (m.type === 'fixtures') { const names = JSON.stringify(S.content?.squads); learn(m); if (S.m) S.m.seasons = m.seasons; if (names !== JSON.stringify(S.content?.squads)) { S.results = null; S.past = null; load(); fetchResults(); } if (S.route.name === 'home') renderHomeBody(); else if (!['match', 'result', 'signin', 'account', 'password'].includes(S.route.name)) route(true); else if (S.route.name === 'match') { renderMatch(); if (MORE.includes(S.tab) && gone(S.tab)) selectTab(firstTab()); else renderPanel(); } }
+    else if (m.type === 'fixtures') { const names = JSON.stringify(S.content?.squads); learn(m); if (S.m) S.m.seasons = m.seasons; if (names !== JSON.stringify(S.content?.squads)) { S.results = null; S.past = null; load(); fetchResults(); } if (S.route.name === 'home') renderHomeBody(); else if (!['match', 'result', 'signin', 'account', 'password', 'delete'].includes(S.route.name)) route(true); else if (S.route.name === 'match') { renderMatch(); if (MORE.includes(S.tab) && gone(S.tab)) selectTab(firstTab()); else renderPanel(); } }
     else if (m.type === 'leaderboard') { S.board = m.entries; if (S.user) loadPreds(); repaint('leaderboard'); }
     else if (m.type === 'summary') { S.summary = m; if (S.route.name === 'match' && S.tab === 'scorecard') renderPanel(); }
   };
@@ -1151,12 +1151,17 @@ function moreCard() {
     row('user', 'Players', null, '#/players'),
     row('star', 'Teams', null, '#/teams'),
     off('rankings') ? null : row('rank', 'ICC rankings', null, '#/rankings'),
-    S.user ? row('lock', 'Change password', null, '#/password') : null,
     off('ask') ? null : row('ai', 'Ask AI', null, '#/ask')));
 }
 function aboutCard() {
   const row = menuRow;
   return h('div', {}, subHead('About'), listCard(row('doc', 'Terms and Conditions', null, '#/terms'), row('shield', 'Privacy Policy', null, '#/privacy'), row('replay', 'Show welcome screen', null, replayWelcome)));
+}
+function safetyCard() {
+  return h('div', {}, subHead('Account safety'), listCard(menuRow('lock', 'Change password', null, '#/password'), menuRow('logout', 'Sign out other devices', 'Keeps you signed in here only', signOutOthers), S.user.role === 'admin' ? null : menuRow('trash', 'Delete my account', null, '#/delete')));
+}
+async function signOutOthers() {
+  try { const r = await api('/me/signout-others', { method: 'POST' }); S.token = r.token; localStorage.setItem('kb_token', r.token); toast('Every other device is signed out'); } catch (e) { toast(e.message); }
 }
 /* ---------- profile photo: picked up to 20 MB, shrunk here, seen only by its owner ---------- */
 const PHOTO_MAX = 20 * 1024 * 1024;
@@ -1225,7 +1230,7 @@ async function accountView() {
         S.editing ? null : h('button', { class: 'btn', type: 'button', 'aria-label': 'Edit your details', onclick: () => { S.editing = true; draw(); $('#eName')?.focus(); } }, 'Edit')),
       tilesCard([['Predictions', st?.predictions], ['Points', st?.points], ['Exact', st?.exact]].map(([k, n]) => [n == null ? '–' : num(n), k])),
       subHead('Your details', S.editing ? null : peek), S.editing ? h('section', { class: 'card' }, form()) : rows,
-      moreCard(), settingsCard(), aboutCard(),
+      moreCard(), settingsCard(), safetyCard(), aboutCard(),
       h('div', { class: 'acc-end' }, h('button', { class: 'btn out', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'))));
   };
   draw();
@@ -1256,6 +1261,21 @@ async function passwordView() {
       catch (x) { say.textContent = x.message; say.hidden = false; go.disabled = false; }
     } }, h('label', { for: 'cPass' }, 'Current password'), cur.box, h('label', { for: 'nPass' }, 'New password'), nxt.box, say, go));
 }
+async function deleteView() {
+  const v = $('#view'), tok = S.nav, head = pageHead('Delete my account'), wrap = (...kids) => v.replaceChildren(head, h('div', { class: 'signin' }, h('section', { class: 'card signin-card' }, kids)));
+  if (!S.user) return openAuth();
+  if (!S.acct) { v.replaceChildren(head, skel()); try { S.acct = await api('/me'); } catch (e) { if (e.status === 401) return signOut(); if (tok === S.nav) v.replaceChildren(head, errBox('Couldn’t load your account.', deleteView)); return; } }
+  if (tok !== S.nav) return;
+  if (S.user.role === 'admin') return wrap(h('p', { class: 'p-lead' }, 'The admin account can’t be deleted.'), h('a', { class: 'btn block', href: '#/account' }, 'Back to Account'));
+  const secret = S.acct.hasPassword, pass = secret ? passBox('dPass', 'current-password') : null, word = secret ? pass.input : h('input', { id: 'dWord', autocomplete: 'off', autocapitalize: 'characters', maxlength: '10' });
+  const say = h('p', { class: 'error', role: 'alert', hidden: true }), go = h('button', { class: 'btn danger block', type: 'submit' }, 'Delete my account');
+  wrap(h('p', { class: 'p-lead' }, 'This removes your name, email, phone number, photo, predictions, points, chat messages and tickets. It can’t be undone.'),
+    h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => {
+      e.preventDefault(); say.hidden = true; go.disabled = true; pass?.hide();
+      try { await api('/me', { method: 'DELETE', body: secret ? { password: word.value } : { confirm: word.value.trim().toUpperCase() } }); location.hash = '#/account'; signOut(); toast('Your account is deleted'); }
+      catch (x) { say.textContent = x.message; say.hidden = false; go.disabled = false; word.focus(); }
+    } }, h('label', { for: word.id }, secret ? 'Your password' : 'Type DELETE to confirm'), secret ? pass.box : word, say, go, h('a', { class: 'btn block', href: '#/account' }, 'Keep my account')));
+}
 /* Plain statements of what this app really does. Change them when the app changes. */
 const LEGAL = {
   terms: ['Terms and Conditions', [
@@ -1276,7 +1296,7 @@ const LEGAL = {
     ['Services we use', 'If you sign in with a code, your email or phone number goes to the company that delivers it. If you use Google sign-in, Google handles that step. Chat messages and Ask AI questions can be sent to an AI service to be checked or answered, without your name, email or phone number. Fonts load from Google. If you ask a question by voice, your browser turns the speech into text, and we only receive the text. The company that hosts the site handles the traffic to it. An encrypted copy of our database is kept with a storage company, which cannot read it.'],
     ['On your device', 'The app saves your sign-in, the teams and players you follow and your settings in this browser. Signing out removes the sign-in. If you turn on match alerts, we keep the address your browser gives us for sending them.'],
     ['What we do not do', 'We do not show ads, and we do not sell your details.'],
-    ['Your choices', 'You can change your name and phone number from Account at any time. The app does not have a delete account button yet.'],
+    ['Your choices', 'You can change your name and phone number from Account at any time. You can also delete your account there. That removes your details, photo, predictions, chat messages and tickets at once. Our encrypted copy keeps them until it is next replaced, which takes up to an hour.'],
   ]],
 };
 function legalView(which) {
@@ -1455,20 +1475,20 @@ function parseRoute() {
   if (a === 'player' && b) { let n = b; try { n = decodeURIComponent(b); } catch {} return { name: 'player', who: n }; }
   if (a === 'admin') location.replace('/admin'); // it used to live here
   if (a === 'signin') return { name: 'signin' };
-  if (['news', 'tickets', 'ask', 'play', 'account', 'password', 'terms', 'privacy'].includes(a)) return { name: a };
+  if (['news', 'tickets', 'ask', 'play', 'account', 'password', 'delete', 'terms', 'privacy'].includes(a)) return { name: a };
   return { name: 'home' };
 }
 function route(keepScroll = false) {
   stopRecap(); recaps.clear(); S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', rankings: ' · ICC rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', tests: ' · Test series', test: ' · Test match', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', delete: ' · Delete my account', rankings: ' · ICC rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', tests: ' · Test series', test: ' · Test match', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
-  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', tests: 'home', test: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
+  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', delete: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', tests: 'home', test: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const onMatch = ['match', 'result', 'event'].includes(r.name); document.body.classList.toggle('pg', !onMatch); document.body.dataset.page = r.name; $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--m-red').trim() || '#d3122e'; $('#barTitle').hidden = r.name === 'home'; setTitle('');
   $('#acct').style.visibility = r.name === 'signin' ? 'hidden' : ''; // that page already has the form
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player', 'series'].includes(r.name);
   if (gone(r.name) && r.name !== 'tickets') $('#view').replaceChildren(emptyCard('This part of Krikbuzz is switched off right now.'), h('a', { class: 'btn more', href: '#/' }, 'Back to matches'));
-  else if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'tests') testSeriesView(r.slug, r.year); else if (r.name === 'test') testView(r.id); else if (r.name === 'rankings') rankingsView(r.side, r.kind); else if (r.name === 'people') peopleView(r.kind); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
+  else if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'tests') testSeriesView(r.slug, r.year); else if (r.name === 'test') testView(r.id); else if (r.name === 'rankings') rankingsView(r.side, r.kind); else if (r.name === 'people') peopleView(r.kind); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (r.name === 'delete') deleteView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 }
 $('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };

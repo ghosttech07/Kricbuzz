@@ -135,9 +135,9 @@ test('tickets and Ask AI left the bottom bar but can still be opened from Accoun
 });
 
 test('Account leads to change password, terms and privacy, and each of them is a real page', () => {
-  assert.match(body('moreCard'), /#\/password/); assert.match(body('aboutCard'), /#\/terms/); assert.match(body('aboutCard'), /#\/privacy/);
+  assert.match(body('safetyCard'), /#\/password/); assert.match(body('safetyCard'), /#\/delete/); assert.match(body('accountView'), /safetyCard\(\)/); assert.match(body('aboutCard'), /#\/terms/); assert.match(body('aboutCard'), /#\/privacy/);
   assert.equal(body('accountView').match(/aboutCard\(\)/g).length, 2);
-  for (const p of ['password', 'terms', 'privacy']) assert.match(body('parseRoute'), new RegExp(`'${p}'`));
+  for (const p of ['password', 'delete', 'terms', 'privacy']) assert.match(body('parseRoute'), new RegExp(`'${p}'`));
   assert.match(body('passwordView'), /\/me\/password/); assert.match(body('passwordView'), /hasPassword/);
 });
 

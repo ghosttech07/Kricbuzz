@@ -85,7 +85,7 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 | **P6** | **Head to head** for a series between two sides |
 | **P7** | **Series and Test matches,** men's and women's, by year and month |
 | **P8** | **Players, teams and rankings,** with search and a list of those followed |
-| **P9** | **Account:** details hidden until the owner taps Show, photo, password, alerts, demo tickets, terms and privacy |
+| **P9** | **Account:** details hidden until the owner taps Show, photo, password, signing out other devices, deleting the account, alerts, demo tickets, terms and privacy |
 | **P10** | **Other ways to sign in:** Google, email code and phone code. Each appears only when its keys are set |
 | **P11** | **Admin panel** at `/admin` with its own sign-in: matches, series, players, rankings, news, AI reports, chat, members, theme, a notice, switches for each part of the app, and the pace of the live match |
 | **P12** | **Design:** light, red and white, with four tabs: Matches, News, Play and Account |
@@ -93,10 +93,10 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 ## Rules that always hold
 
 - **Privacy.** Emails and phone numbers are encrypted, never sent to other people and never shown to the admin. Nothing else personal is asked for.
-- **Security.** An email or phone counts as someone's only once they prove it. Inputs are checked, SQL is parameterised, user text is never treated as HTML, and each action has a limit. Keys and passwords never enter the repository.
+- **Security.** An email or phone counts as someone's only once they prove it. A fan can delete their account and everything in it. Inputs are checked, SQL is parameterised, user text is never treated as HTML, and each action has a limit. Keys and passwords never enter the repository.
 - **Reliability.** Nothing waits for the AI, Redis or the voice service. If one is down, the match goes on.
 - **Cost.** It runs on free plans. A watched match costs two or three AI requests, nothing is asked while nobody watches, and visitors have a daily share of their own.
-- **Data kept.** An encrypted copy of the database is saved outside the server within a few minutes of activity.
+- **Data kept.** An encrypted copy of the database is saved outside the server: what people did within about 15 seconds, the whole of it every hour.
 - **Honesty.** Every team sheet, player, result and ticket is simulated, and the app says so.
 
 ## Decisions
@@ -110,4 +110,4 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 
 ## Not in this version
 
-A real match data feed, several live matches at once, Postgres, muting a fan, deleting one's own account, and real ticket payments.
+A real match data feed, several live matches at once, Postgres, muting a fan, and real ticket payments.

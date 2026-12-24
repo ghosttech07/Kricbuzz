@@ -104,6 +104,9 @@ export class Hub {
 
   get size() { return this.wss.clients.size; }
 
+  /** Asks every open page to connect again: another server has taken over. */
+  sendAway() { for (const ws of this.wss.clients) ws.close(1012, 'moved'); }
+
   async close() {
     clearInterval(this.beat); clearInterval(this.poll);
     for (const ws of this.wss.clients) ws.terminate();

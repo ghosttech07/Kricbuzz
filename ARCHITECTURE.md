@@ -39,7 +39,7 @@ flowchart LR
 | Hub | `src/hub.js` | Live connections, replay, Redis |
 | AI | `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
 | Routes | `src/app.js` | Checks every request, then calls the parts above |
-| Backup | `src/backup.js`, `src/backup-pack.js` | Encrypted copy of the database, restored when the disk is empty. It is packed on a thread of its own, so a live ball never waits for it |
+| Backup | `src/backup.js`, `src/backup-pack.js` | Encrypted copy of the database, restored when the disk is empty. The whole database goes every hour, packed on a thread of its own so a live ball never waits for it. What people did goes within about 15 seconds. During a deploy the new server asks the old one, over Redis, for a last copy |
 
 ## The life of a ball
 
@@ -150,6 +150,7 @@ erDiagram
 
 - `users.email` holds a keyed hash used only to look an account up; the readable address is encrypted in `email_enc`.
 - `users.proof` records whether the email or the phone was proved with a code or Google. Typing an address at sign-up proves nothing, so the person who proves it later takes it over.
+- **`kept_balls`** has the same columns. `balls` holds the newest 60,000 balls in one unbroken run. When a match leaves it, it moves here if it is one of the last five of its series and is removed otherwise, so the database stays small and no series loses its results.
 - **`balls`** is keyed by `(match_id, seq)`, which is exactly the replay query. Each row carries the running score, so a scoreboard is one row and not a sum.
 - **Overs count legal balls only:** `cum_legal` does not move on a wide or a no-ball.
 - **`predictions`** has a unique key on match, user, innings and over. The database itself refuses a second prediction, even when two arrive at once.
@@ -158,7 +159,7 @@ erDiagram
 
 ## Security in short
 
-Passwords are hashed with scrypt. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. The admin panel has a separate session in a cookie that scripts cannot read. More in the [README](README.md#security-and-privacy).
+Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of sign-ins cannot slow the match. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. The admin panel has a separate session in a cookie that scripts cannot read. More in the [README](README.md#security-and-privacy).
 
 ## How it is tested
 
@@ -166,7 +167,8 @@ Passwords are hashed with scrypt. Tokens are signed, last 7 days, and the role i
 - **Contract** (`tests/contract.test.js`): real HTTP and real WebSockets against a fresh database, including a fan who drops out and comes back.
 - **AI**: a stand-in model that lies on purpose, to prove that false lines and answers are refused.
 - **Hub** (`tests/hub.test.js`): balls written by another instance, Redis missing, and slow connections.
-- **Security** (`tests/security.test.js`, `tests/robust.test.js`, `tests/account-proof.test.js`): forged tokens, password guessing, broken requests, and accounts registered in someone else's name.
+- **Security** (`tests/security.test.js`, `tests/robust.test.js`, `tests/account-proof.test.js`, `tests/passwords.test.js`, `tests/delete-account.test.js`): forged tokens, password guessing, broken requests, and accounts registered in someone else's name.
+- **Data** (`tests/backup.test.js`, `tests/history.test.js`): the copy, the hand-over between two servers, and the limit on old matches.
 - **Free limits** (`tests/ai-share.test.js`): how many AI requests a match and a visitor can cost.
 - `npm run check` tries the required contract on any running copy, and `npm run load` measures many fans at once.
 
@@ -180,7 +182,7 @@ Passwords are hashed with scrypt. Tokens are signed, last 7 days, and the role i
 | One LLM request for a whole match | A fresh line for every ball fits inside the free limits | The simulator has to decide the balls a little early. With a real match feed, lines would be asked for ball by ball |
 | Ask works from fixed calculations first | It cannot invent a number | Unusual questions are refused more often than a chatbot would |
 | Rate limits kept in memory | Simple and quick | Each instance counts on its own |
-| Free hosting with an encrypted backup | Costs nothing | The site sleeps when nobody visits, and the last few minutes before a restart can be lost |
+| Free hosting with an encrypted backup | Costs nothing | The site sleeps when nobody visits, and a crash can lose about 15 seconds of what people did |
 
 ## What breaks first at 100,000 fans
 

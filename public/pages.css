@@ -177,6 +177,7 @@ body.mp .acc-name{margin:0;font-size:20px;line-height:26px;font-weight:800}.acc-
 .li.sw-row{margin:0;cursor:pointer;font-weight:500}
 :root body.mp .sw-row input{width:48px;min-height:0;height:28px;padding:0;background:#868ca3}:root body.mp .sw-row input:checked{background:var(--m-red)}:root body.mp .sw-row input:checked::after{transform:translateX(20px)}
 .acc-end{display:grid;gap:10px;margin-top:4px}
+:root body.mp .btn.danger{border:1px solid var(--m-red);background:var(--m-red);color:#fff}:root body.mp .signin-card .btn.block+.btn.block{margin-top:10px}
 body.mp .acc-form{padding:14px}
 
 /* sign in */

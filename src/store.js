@@ -13,8 +13,15 @@ CREATE TABLE IF NOT EXISTS balls(
   wicket INTEGER NOT NULL, wicket_type TEXT, batter TEXT NOT NULL, bowler TEXT NOT NULL, dismissed TEXT, batting_team TEXT NOT NULL,
   cum_runs INTEGER NOT NULL, cum_wickets INTEGER NOT NULL, cum_legal INTEGER NOT NULL, target INTEGER,
   commentary TEXT, ts INTEGER NOT NULL, PRIMARY KEY(match_id, seq));
+CREATE TABLE IF NOT EXISTS kept_balls(
+  match_id TEXT NOT NULL, seq INTEGER NOT NULL, innings INTEGER NOT NULL, over INTEGER NOT NULL, ball INTEGER NOT NULL,
+  legal INTEGER NOT NULL, runs INTEGER NOT NULL, extras INTEGER NOT NULL, extra_type TEXT, total INTEGER NOT NULL,
+  wicket INTEGER NOT NULL, wicket_type TEXT, batter TEXT NOT NULL, bowler TEXT NOT NULL, dismissed TEXT, batting_team TEXT NOT NULL,
+  cum_runs INTEGER NOT NULL, cum_wickets INTEGER NOT NULL, cum_legal INTEGER NOT NULL, target INTEGER,
+  commentary TEXT, ts INTEGER NOT NULL, PRIMARY KEY(match_id, seq));
 CREATE INDEX IF NOT EXISTS balls_over ON balls(match_id, innings, over);
 CREATE INDEX IF NOT EXISTS balls_innings_seq ON balls(match_id, innings, seq);
+CREATE INDEX IF NOT EXISTS kept_innings_seq ON kept_balls(match_id, innings, seq);
 CREATE TABLE IF NOT EXISTS predictions(
   id INTEGER PRIMARY KEY AUTOINCREMENT, match_id TEXT NOT NULL, user_id INTEGER NOT NULL, innings INTEGER NOT NULL, over INTEGER NOT NULL,
   bucket TEXT NOT NULL, points INTEGER NOT NULL DEFAULT 0, scored INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
@@ -26,6 +33,12 @@ CREATE TABLE IF NOT EXISTS photos(user_id INTEGER PRIMARY KEY, type TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS searches(kind TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(kind, id));
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY, wk INTEGER NOT NULL, start INTEGER NOT NULL, sent_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS predictions_user ON predictions(user_id);
+CREATE INDEX IF NOT EXISTS predictions_over ON predictions(match_id, innings, over);
+CREATE INDEX IF NOT EXISTS chat_match ON chat(match_id, id);
+CREATE INDEX IF NOT EXISTS chat_user ON chat(user_id);
+CREATE INDEX IF NOT EXISTS tickets_user ON tickets(user_id);
+CREATE INDEX IF NOT EXISTS tickets_seats ON tickets(match_id, match_no, stand);
 `;
 
 const toBall = (r) => ({
@@ -52,7 +65,7 @@ export class Store {
     if (!this.getMeta('history')) this.setMeta('history', randomUUID()); // tells an open page whether the server still has the match history the page knows
     // Ball history only makes sense against the schedule it was played on. When the schedule changes, start match data fresh once. Users are kept.
     if (this.getMeta('schedule') !== 'v3') {
-      this.tx(() => { for (const t of ['balls', 'predictions', 'chat', 'summaries']) this.db.exec(`DELETE FROM ${t}`); this.db.exec("DELETE FROM meta WHERE key LIKE 'state:%' OR key LIKE 'lease:%' OR key LIKE 'toss:%'"); this.setMeta('schedule', 'v3'); });
+      this.tx(() => { for (const t of ['balls', 'kept_balls', 'predictions', 'chat', 'summaries']) this.db.exec(`DELETE FROM ${t}`); this.db.exec("DELETE FROM meta WHERE key LIKE 'state:%' OR key LIKE 'lease:%' OR key LIKE 'toss:%'"); this.setMeta('schedule', 'v3'); });
     }
   }
   q(sql) { let s = this.cache.get(sql); if (!s) this.cache.set(sql, (s = this.db.prepare(sql))); return s; }
@@ -63,7 +76,8 @@ export class Store {
   close() { this.db.close(); }
   copyTo(file) { this.db.prepare('VACUUM INTO ?').run(file); }
   /** Changes whenever a fan signs up, predicts, chats, books or changes a password: tells the backup there is something worth saving. */
-  peopleMark() { return (this.getMeta('admin_edits') ?? '0') + '-' + this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets)||'-'||(SELECT COALESCE(SUM(token_v),0) FROM users)||'-'||(SELECT COUNT(*)||'.'||COALESCE(MAX(updated_at),0) FROM photos) m").get().m; }
+  peopleMark() { return (this.getMeta('admin_edits') ?? '0') + '-' + this.db.prepare("SELECT (SELECT COALESCE(MAX(id),0) FROM users)||'-'||(SELECT COALESCE(MAX(id),0) FROM predictions)||'-'||(SELECT COALESCE(MAX(id),0) FROM chat)||'-'||(SELECT COALESCE(MAX(id),0) FROM tickets)||'-'||(SELECT COALESCE(SUM(token_v),0) FROM users)||'-'||(SELECT COUNT(*)||'.'||COALESCE(MAX(updated_at),0) FROM photos)||'-'||(SELECT COALESCE(SUM(points),0) FROM predictions) m").get().m; }
+  photoMark() { const r = this.q('SELECT COUNT(*) n, COALESCE(MAX(updated_at),0) at FROM photos').get(); return `${r.n}.${r.at}`; }
 
   /* meta */
   pushSave(endpoint, wk, start) { // capped, so nobody can fill the table with invented addresses
@@ -118,6 +132,10 @@ export class Store {
     this.q("UPDATE users SET pass_hash='!', token_v=token_v+1, proof=1, phone_enc=CASE WHEN proof&2 THEN phone_enc END, phone_hash=CASE WHEN proof&2 THEN phone_hash END WHERE id=?").run(u.id);
     this.touch(); return this.userById(u.id);
   }
+  /** Ends every session of this person; the caller then signs a new one for the device in hand. */
+  endSessions(id) { this.q('UPDATE users SET token_v=token_v+1 WHERE id=?').run(id); return this.userById(id); }
+  /** The same password, saved at today's strength. Nobody is signed out. */
+  rehash(id, passHash) { this.q('UPDATE users SET pass_hash=? WHERE id=?').run(passHash, id); this.touch(); }
   passHash(id) { return this.q('SELECT pass_hash h FROM users WHERE id=?').get(id)?.h ?? null; }
   userByPhone(phone) { return this._user(this.q('SELECT * FROM users WHERE phone_hash=?').get(this.privacy.blind(phone))); }
   userById(id) { return this._user(this.q('SELECT * FROM users WHERE id=?').get(id)); }
@@ -139,19 +157,21 @@ export class Store {
     const r = this.q('SELECT COUNT(*) predictions, COALESCE(SUM(CASE WHEN scored=1 THEN points END),0) points, COALESCE(SUM(CASE WHEN scored=1 AND points=10 THEN 1 END),0) exact FROM predictions WHERE user_id=?').get(id);
     return { predictions: Number(r.predictions), points: Number(r.points), exact: Number(r.exact) };
   }
+  /** Old matches that are kept live in a table of their own, so a history question is asked of both, oldest first. */
+  both(sql, ...args) { return ['kept_balls', 'balls'].flatMap((t) => this.q(sql.replaceAll('{balls}', t)).all(...args)); }
   /** Final score line of every innings that has balls. */
   inningsTotals(id, from = 1, to = 1e9) {
-    return this.q('SELECT b.innings innings, b.batting_team team, b.cum_runs runs, b.cum_wickets wickets, b.cum_legal legalBalls, g.firstSeq firstSeq, g.lastSeq lastSeq FROM (SELECT innings, MIN(seq) firstSeq, MAX(seq) lastSeq FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY innings) g JOIN balls b ON b.match_id=? AND b.seq=g.lastSeq ORDER BY g.innings').all(id, from, to, id);
+    return this.both('SELECT b.innings innings, b.batting_team team, b.cum_runs runs, b.cum_wickets wickets, b.cum_legal legalBalls, g.firstSeq firstSeq, g.lastSeq lastSeq FROM (SELECT innings, MIN(seq) firstSeq, MAX(seq) lastSeq FROM {balls} WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY innings) g JOIN {balls} b ON b.match_id=? AND b.seq=g.lastSeq ORDER BY g.innings', id, from, to, id);
   }
 
   /** One row per batter per innings, for leaders and profiles. */
   battingRows(id, from = 1, to = 1e9) {
-    const outs = new Set(this.q('SELECT innings, dismissed FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? AND wicket=1').all(id, from, to).map((r) => `${r.innings}|${r.dismissed}`));
-    return this.q("SELECT batter name, innings, SUM(runs) runs, SUM(CASE WHEN extra_type='wd' THEN 0 ELSE 1 END) balls, SUM(runs=4) fours, SUM(runs=6) sixes FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY batter, innings").all(id, from, to)
+    const outs = new Set(this.both('SELECT innings, dismissed FROM {balls} WHERE match_id=? AND innings BETWEEN ? AND ? AND wicket=1', id, from, to).map((r) => `${r.innings}|${r.dismissed}`));
+    return this.both("SELECT batter name, innings, SUM(runs) runs, SUM(CASE WHEN extra_type='wd' THEN 0 ELSE 1 END) balls, SUM(runs=4) fours, SUM(runs=6) sixes FROM {balls} WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY batter, innings", id, from, to)
       .map((r) => ({ name: r.name, innings: Number(r.innings), runs: Number(r.runs), balls: Number(r.balls), fours: Number(r.fours), sixes: Number(r.sixes), out: outs.has(`${r.innings}|${r.name}`) }));
   }
   bowlingRows(id, from = 1, to = 1e9) {
-    return this.q('SELECT bowler name, innings, SUM(total) runs, SUM(legal) balls, SUM(wicket) wickets FROM balls WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY bowler, innings').all(id, from, to)
+    return this.both('SELECT bowler name, innings, SUM(total) runs, SUM(legal) balls, SUM(wicket) wickets FROM {balls} WHERE match_id=? AND innings BETWEEN ? AND ? GROUP BY bowler, innings', id, from, to)
       .map((r) => ({ name: r.name, innings: Number(r.innings), runs: Number(r.runs), balls: Number(r.balls), wickets: Number(r.wickets) }));
   }
 
@@ -184,7 +204,25 @@ export class Store {
   /* balls */
   lastSeq(id) { return this.q('SELECT COALESCE(MAX(seq),0) m FROM balls WHERE match_id=?').get(id).m; }
   ballsSince(id, since, limit = 100000) { return this.q('SELECT * FROM balls WHERE match_id=? AND seq>? ORDER BY seq LIMIT ?').all(id, since, limit).map(toBall); }
-  ballsOfInnings(id, innings) { return this.q('SELECT * FROM balls WHERE match_id=? AND innings=? ORDER BY seq').all(id, innings).map(toBall); }
+  ballsOfInnings(id, innings) { return this.both('SELECT * FROM {balls} WHERE match_id=? AND innings=? ORDER BY seq', id, innings).map(toBall); }
+  inningsStored(id) { return new Set(this.both('SELECT DISTINCT innings FROM {balls} WHERE match_id=?', id).map((r) => Number(r.innings))); }
+  /** Keeps the database a steady size. The newest `max` balls stay in one unbroken run. Of the matches before that, the last `each` of every series move
+   *  to kept_balls, so no series ever loses its results, and the rest go. Works in steps of 5%, so most matches end with nothing to do. */
+  prune(id, { max, each = 5, seriesOf }) {
+    const { first, last } = this.q('SELECT MIN(seq) first, MAX(seq) last FROM balls WHERE match_id=?').get(id); if (first === null || last - first + 1 <= max) return 0;
+    const cut = Math.floor(last - max * 0.95), at = this.q('SELECT innings FROM balls WHERE match_id=? AND seq=?').get(id, cut)?.innings, now = Math.ceil(this.getState(id).innings / 2), upTo = Math.min(Math.ceil(at / 2), now - 1); if (!(upTo >= 1)) return 0;
+    const stored = [...new Set([...this.inningsStored(id)].map((i) => Math.ceil(i / 2)))].filter((no) => no < now).sort((a, b) => b - a), seen = new Map(), gone = [];
+    for (const no of stored) { const s = seriesOf(no), n = (seen.get(s) ?? 0) + 1; seen.set(s, n); if (no <= upTo && n > each) gone.push(no); }
+    return this.tx(() => {
+      for (const no of gone) {
+        for (const t of ['balls', 'kept_balls']) this.q(`DELETE FROM ${t} WHERE match_id=? AND innings IN (?,?)`).run(id, no * 2 - 1, no * 2);
+        this.q('DELETE FROM summaries WHERE match_id=? AND innings IN (?,?)').run(id, no * 2 - 1, no * 2);
+        this.q('DELETE FROM meta WHERE key IN (?,?) OR (key>? AND key<?)').run(`toss:${id}:${no}`, `story4:${id}:${no}`, `recap:${id}:${no}:`, `recap:${id}:${no};`);
+      }
+      this.q('INSERT INTO kept_balls SELECT * FROM balls WHERE match_id=? AND innings<=?').run(id, upTo * 2); this.q('DELETE FROM balls WHERE match_id=? AND innings<=?').run(id, upTo * 2);
+      this.setMeta('pruned', Number(this.getMeta('pruned') ?? 0) + 1); return gone.length;
+    });
+  }
   allBalls(id) { return this.ballsSince(id, 0); }
   setCommentary(id, seq, text) { this.q('UPDATE balls SET commentary=? WHERE match_id=? AND seq=?').run(text, id, seq); }
 
@@ -204,8 +242,10 @@ export class Store {
   cutMeta(k) { this.q('DELETE FROM meta WHERE key=?').run(k); }
   /** The new name takes over everything the old one did. Saved AI texts that name the old player are dropped and written again when asked for. */
   renamePlayer(from, to) {
-    this.q('UPDATE balls SET commentary=REPLACE(commentary,?,?) WHERE batter=? OR bowler=? OR dismissed=?').run(from, to, from, from, from);
-    for (const c of ['batter', 'bowler', 'dismissed']) this.q(`UPDATE balls SET ${c}=? WHERE ${c}=?`).run(to, from);
+    for (const t of ['balls', 'kept_balls']) {
+      this.q(`UPDATE ${t} SET commentary=REPLACE(commentary,?,?) WHERE batter=? OR bowler=? OR dismissed=?`).run(from, to, from, from, from);
+      for (const c of ['batter', 'bowler', 'dismissed']) this.q(`UPDATE ${t} SET ${c}=? WHERE ${c}=?`).run(to, from);
+    }
     this.q('UPDATE summaries SET data=REPLACE(data,?,?)').run(from, to);
     this.q("DELETE FROM meta WHERE (key LIKE 'recap:%' OR key LIKE 'story4:%') AND instr(value,?)>0").run(from);
     this.q("UPDATE OR REPLACE searches SET id=? WHERE kind='player' AND id=?").run(to, from);
@@ -250,7 +290,7 @@ export class Store {
 
   deleteChat(id, chatId) { return this.q('DELETE FROM chat WHERE match_id=? AND id=?').run(id, chatId).changes > 0; }
   /** For the admin panel. Names only: a member's email and phone are for that member alone. */
-  adminCounts() { const n = (t) => Number(this.q(`SELECT COUNT(*) n FROM ${t}`).get().n); return { members: n('users'), predictions: n('predictions'), chat: n('chat'), tickets: n('tickets'), balls: n('balls') }; }
+  adminCounts() { const n = (t) => Number(this.q(`SELECT COUNT(*) n FROM ${t}`).get().n); return { members: n('users'), predictions: n('predictions'), chat: n('chat'), tickets: n('tickets'), balls: n('balls') + n('kept_balls') }; }
   joinedSince(ts) { return Number(this.q('SELECT COUNT(*) n FROM users WHERE created_at>=?').get(ts).n); }
   /** Newest first, 30 at a time: `before` is the last id already shown, `q` part of a name. */
   members({ q = '', before = null, limit = 30 } = {}) { return this.q("SELECT id,name,role,created_at createdAt FROM users WHERE id<? AND name LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT ?").all(before ?? Number.MAX_SAFE_INTEGER, `%${q.replace(/[!%_]/g, '!$&')}%`, limit); }

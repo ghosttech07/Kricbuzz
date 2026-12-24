@@ -14,7 +14,7 @@ import { makeVoice, makeWriter } from './voice.js';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
 import { sendersFromEnv, googleVerifier } from './senders.js';
-import { hashPassword, verifyPassword, signToken, authMiddleware } from './auth.js';
+import { hashPassword, verifyPassword, isWeak, signToken, authMiddleware } from './auth.js';
 import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint } from './push.js';
 import { buildNews } from './news.js';
@@ -86,12 +86,14 @@ export async function createApp(o = {}) {
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
     if (id === 'demo') setImmediate(() => commentator.step().catch((e) => console.error('commentary failed:', e.message))); // after the ball has gone out
     const last = ball.innings - 1, sum = (n, opts) => ai.summarize(id, n, opts).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch((e) => console.error('summary failed:', e.message));
+    if (ended && ball.innings % 2 === 0 && id === 'demo') setImmediate(() => { try { if (tidy()) forget(); } catch (e) { console.error('could not trim the history:', e.message); } });
     if (ended) sum(ball.innings, { fresh: watching() > 0, ahead: ball.innings % 2 ? sim.ahead() : [] });
     else if (id === 'demo' && watching() && last > 0 && retold !== last && store.getSummary(id, last)?.source === 'template') { retold = last; sum(last); } // the innings that ended before anyone was here
   };
   const content = createContent(store);
   setTossLoader((n) => store.getToss('demo', n));
   // which series are on comes from the calendar. Checked every minute, on every instance, so a new season reaches them all.
+  const tidy = () => store.prune('demo', { max: o.keepBalls ?? 60_000, seriesOf: (no) => seriesOf(no).slug });
   const seasons = () => (o.calendar ? syncSeasons(store, o.calendar()) : null);
   let season = seasons(); const seasonTimer = setInterval(() => { try { content.load(); season = seasons(); } catch (e) { console.error('season check failed:', e.message); } }, 60000); seasonTimer.unref();
   let seenSeasons = null; const refresh = () => { content.load(); const raw = refreshSeasons(store, seenSeasons); if (raw !== seenSeasons) { seenSeasons = raw; season = JSON.parse(raw); } };
@@ -99,6 +101,7 @@ export async function createApp(o = {}) {
   const pace = () => { const { paused, speed } = content.run(); return { paused, factor: SPEEDS[speed] ?? 1 }; };
   const sim = new Simulator({ pace, beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   const commentator = createCommentator({ store, sim, lines, write: (balls) => ai.writeLines(balls), watchers: watching, send: (m) => hub.publish('demo', m) });
+  tidy();
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
 
   const auth = authMiddleware(store, secret);
@@ -107,10 +110,11 @@ export async function createApp(o = {}) {
   app.set('trust proxy', hops || false); app.disable('x-powered-by'); app.set('query parser', 'simple'); // no nested values from an address
   // Browser protections on every response, including errors and static files.
   const G = 'https://accounts.google.com/gsi/'; // Google's sign-in script, frame and styles: allowed only when a client ID is configured
-  const CSP = ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${googleClientId ? ` ${G}style` : ''}`, "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data:",
-    `connect-src 'self' ws: wss:${googleClientId ? ` ${G}` : ''}`, ...(googleClientId ? [`frame-src ${G}`] : []), "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+  const cspFor = (live) => ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com${googleClientId ? ` ${G}style` : ''}`, "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data:",
+    `connect-src 'self'${live}${googleClientId ? ` ${G}` : ''}`, ...(googleClientId ? [`frame-src ${G}`] : []), "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
   app.use((req, res, next) => {
-    res.set({ 'content-security-policy': CSP, 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'geolocation=(), camera=(), payment=(), usb=()', 'cross-origin-opener-policy': 'same-origin' });
+    const host = /^[\w.-]+(:\d+)?$/.test(req.headers.host ?? '') ? req.headers.host : null; // live connections go to this site only. Named in full for browsers whose 'self' leaves them out
+    res.set({ 'content-security-policy': cspFor(host ? ` ws://${host} wss://${host}` : ''), 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'geolocation=(), camera=(), payment=(), usb=()', 'cross-origin-opener-policy': 'same-origin' });
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') res.set('strict-transport-security', 'max-age=15552000; includeSubDomains');
     next();
   });
@@ -130,6 +134,17 @@ export async function createApp(o = {}) {
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     const shut = content.closed(req.path); return shut ? err(res, 403, 'switched_off', `${shut.name}: switched off right now`) : next();
   });
+  /* While a new server takes over, this one stops changing anything, so its last copy is complete. Reading and signing in go on. */
+  let held = false, writing = 0;
+  app.use('/api', (req, res, next) => {
+    if (/^(GET|HEAD)$/.test(req.method) || req.path === '/auth/login') return next();
+    if (held) return res.set('retry-after', '20') && err(res, 503, 'updating', 'Krikbuzz is being updated. Try again in half a minute');
+    writing++; res.once('close', () => { writing--; }); next();
+  });
+  const hold = async (on) => {
+    held = on; if (!on) { if (o.autosim !== false) sim.start(); return; }
+    sim.stop(); for (let i = 0; i < 60 && writing; i++) await new Promise((r) => setTimeout(r, 50)); store.cutMeta('lease:sim:demo'); // the next server may bowl at once
+  };
   app.use(express.json({ limit: '10kb' }));
   app.get('/shared/game.js', (_req, res) => res.type('application/javascript').sendFile(fileURLToPath(new URL('./game.js', import.meta.url))));
 
@@ -184,7 +199,7 @@ export async function createApp(o = {}) {
     if (lock) { const wait = Math.ceil((lock[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
     failHits.set(all, [...recentFails(all), Date.now()]);
     if (!(await guess(failHits, key, fails, async () => (await verifyPassword(password, u ? u.pass_hash : DUMMY_HASH)) && !!u))) return err(res, 401, 'bad_credentials', 'Wrong email or password');
-    failHits.get(all)?.pop(); remember(key);
+    failHits.get(all)?.pop(); remember(key); if (!held && isWeak(u.pass_hash)) store.rehash(u.id, await hashPassword(password));
     res.json(session(u));
   }));
 
@@ -269,12 +284,30 @@ export async function createApp(o = {}) {
       store.setPhoto(req.user.id, type, req.body); res.json({ ok: true });
     });
   app.delete('/api/me/photo', auth.required, (req, res) => { store.deletePhoto(req.user.id); res.sendStatus(204); });
+  /** Asks for the password again. Wrong tries are counted together for everything that asks. Answers the request itself when the password is wrong. */
+  const isOwner = async (u, password, res) => {
+    const key = `pw:${u.id}`, fails = recentFails(key);
+    if (fails.length >= LOCK_N) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); res.set('retry-after', String(wait)); err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); return false; }
+    const ok = await guess(failHits, key, fails, async () => password.length <= 128 && verifyPassword(password, store.passHash(u.id))); if (!ok) err(res, 403, 'wrong_password', 'That is not your current password');
+    return ok;
+  };
+  /** Removes a fan and everything they left, here and on every open page. */
+  const forgetFan = (id) => {
+    const chat = store.deleteUser(id); if (!chat) return false;
+    for (const c of chat) hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id: c });
+    hub.publish('demo', { type: 'leaderboard', matchId: 'demo', entries: store.leaderboard('demo', 10) }); return true;
+  };
+  app.delete('/api/me', auth.required, later(async (req, res) => {
+    const u = req.user; if (u.role === 'admin') return err(res, 409, 'admin', 'The admin account cannot be deleted');
+    if (store.passHash(u.id) === NO_PASSWORD) { if (req.body?.confirm !== 'DELETE') return err(res, 400, 'confirm', 'Type DELETE to confirm'); }
+    else if (!(await isOwner(u, str(req.body?.password), res))) return;
+    forgetFan(u.id); res.json({ deleted: true });
+  }));
+  app.post('/api/me/signout-others', auth.required, (req, res) => res.json(session(store.endSessions(req.user.id))));
   app.post('/api/me/password', auth.required, later(async (req, res) => {
-    const u = req.user, key = `pw:${u.id}`, current = str(req.body?.current), next = str(req.body?.next);
+    const u = req.user, current = str(req.body?.current), next = str(req.body?.next);
     if (!canChange(u)) return err(res, 409, 'no_password', u.role === 'admin' ? 'The admin password is set in the server settings' : 'You sign in with a code or Google, so there is no password to change');
-    const fails = recentFails(key);
-    if (fails.length >= LOCK_N) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
-    if (!(await guess(failHits, key, fails, async () => current.length <= 128 && verifyPassword(current, store.passHash(u.id))))) return err(res, 403, 'wrong_password', 'That is not your current password');
+    if (!(await isOwner(u, current, res))) return;
     if (next.length < 8 || next.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
     if (next === current) return err(res, 400, 'same_password', 'Choose a password you are not using now');
     res.json(session(store.setPassword(u.id, await hashPassword(next)))); // a fresh token for this device; every older one stops working
@@ -285,7 +318,8 @@ export async function createApp(o = {}) {
   const kept = new Map(), unkeep = () => kept.clear(); onContent.push(unkeep);
   const figures = (id) => {
     const cur = store.getState(id).innings; let f = kept.get(id);
-    if (!f) kept.set(id, (f = { upto: 0, totals: new Map(), bat: [], bowl: [] }));
+    const cuts = store.getMeta('pruned'); if (!f) kept.set(id, (f = { upto: 0, totals: new Map(), bat: [], bowl: [], cuts }));
+    if (f.cuts !== cuts) { const have = store.inningsStored(id), still = (x) => have.has(x.innings); for (const i of [...f.totals.keys()]) if (!have.has(i)) f.totals.delete(i); f.bat = f.bat.filter(still); f.bowl = f.bowl.filter(still); f.cuts = cuts; } // old matches went
     if (cur - 1 > f.upto) {
       const span = [id, f.upto + 1, cur - 1]; for (const t of store.inningsTotals(...span)) f.totals.set(t.innings, t);
       f.bat = f.bat.concat(store.battingRows(...span)); f.bowl = f.bowl.concat(store.bowlingRows(...span)); f.upto = cur - 1;
@@ -445,6 +479,10 @@ export async function createApp(o = {}) {
   app.get('/api/me/tickets', auth.required, (req, res) => res.json({ tickets: store.myTickets(req.user.id).map((t) => { const f = fixtureOf(t.matchNo); return { ...t, standName: STANDS.find((s) => s.id === t.stand)?.name ?? t.stand, venue: f.venue, teams: f.teams.map((x) => x.name), competition: f.competition }; }) }));
   app.get('/api/matches/:id', withMatch, (req, res) => res.json(view(req.params.id)));
   app.get('/api/matches/:id/balls', withMatch, (req, res) => {
+    if (req.query.match !== undefined) {
+      const no = Number(req.query.match); if (!Number.isInteger(no) || no < 1 || no > curNo(req.params.id)) return err(res, 400, 'invalid_match', 'match must be the number of a match that has started');
+      return res.json({ balls: [no * 2 - 1, no * 2].flatMap((i) => store.ballsOfInnings(req.params.id, i)), lastSeq: store.lastSeq(req.params.id) });
+    }
     const since = Number(req.query.since ?? 0);
     if (!Number.isSafeInteger(since) || since < 0) return err(res, 400, 'invalid_since', 'since must be a non-negative integer');
     const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 100000, 1), 100000);
@@ -510,6 +548,7 @@ export async function createApp(o = {}) {
     const { email, password } = credentials(req.body), u = store.userByEmail(email), admin = u?.role === 'admin' ? u : null;
     const ok = await guess(adminFails, req.from, fails, async () => password.length <= 128 && (await verifyPassword(password, admin ? admin.pass_hash : DUMMY_HASH)) && !!admin);
     if (!ok) { store.setMeta('admin_wrong', `${today()}:${wrongToday() + 1}`); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
+    if (isWeak(admin.pass_hash)) store.rehash(admin.id, await hashPassword(password));
     const token = signToken({ panel: true, sub: admin.id, v: admin.tokenV, g: Number(store.getMeta('admin_gen') ?? 0) }, secret, ADMIN_HOURS * 3600);
     res.set('set-cookie', adminCookie(req, token, ADMIN_HOURS * 3600)).json({ ok: true });
   }));
@@ -561,10 +600,8 @@ export async function createApp(o = {}) {
   app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }) })); // names only: never an email or a phone number
   app.delete('/api/admin/members/:userId', (req, res) => {
     const id = Number(req.params.userId), u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone');
-    const chat = store.deleteUser(id); if (!chat) return err(res, 409, 'admin', 'The admin account cannot be removed');
-    noted('Removed a member');
-    for (const c of chat) hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id: c });
-    hub.publish('demo', { type: 'leaderboard', matchId: 'demo', entries: store.leaderboard('demo', 10) }); res.json({ removed: id });
+    if (!forgetFan(id)) return err(res, 409, 'admin', 'The admin account cannot be removed');
+    noted('Removed a member'); res.json({ removed: id });
   });
   /* the rest of what the admin can change. `edit` turns a refused value into a plain answer */
   const edit = (fn) => async (req, res, next) => { try { await fn(req, res, req.body ?? {}); } catch (e) { if (!e.status) return next(e); err(res, e.status, e.code, e.message); } };
@@ -637,7 +674,7 @@ export async function createApp(o = {}) {
 
   await hub.initRedis();
   return {
-    app, server, store, hub, sim, ai,
+    app, server, store, hub, sim, ai, hold, sendAway: () => hub.sendAway(),
     listen: (port, host = '0.0.0.0') => new Promise((r, no) => { server.once('error', no); server.listen(port, host, () => { server.off('error', no); r(); }); }),
     start: () => { if (o.autosim !== false) sim.start(); },
     close: async () => { clearInterval(sweep); clearInterval(seasonTimer); sim.stop(); await hub.close(); onContent.splice(onContent.indexOf(unkeep), 1); const cut = setTimeout(() => server.closeAllConnections(), 2000); await new Promise((r) => server.close(r)); clearTimeout(cut); store.close(); },

@@ -129,7 +129,9 @@ flowchart LR
 
 ## Security and privacy
 
-- Passwords are hashed with scrypt. Emails and phone numbers are encrypted in the database and are never sent to other people.
+- Passwords are hashed with scrypt at the strength OWASP advises. Older ones are upgraded at the next sign-in.
+- A fan can sign out their other devices, and can delete their account with everything in it. Both are under Account.
+- Emails and phone numbers are encrypted in the database and are never sent to other people.
 - The admin panel has its own session in a cookie that scripts cannot read. A fan's token, another site or the app's own admin token does not open it, and five wrong tries lock that address out for 15 minutes.
 - Sign-up can only ever make a fan. The one admin account comes from the server settings, and email codes and Google cannot sign in to it.
 - Signing in with Google or a code proves an email or phone is yours. Someone who only typed it into an account before you loses that password, or that number.
@@ -141,7 +143,7 @@ flowchart LR
 | | |
 |---|---|
 | Accounts | `POST /api/auth/signup` · `POST /api/auth/login` |
-| Match | `GET /api/health` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` · `WS /ws?matchId=&since=` |
+| Match | `GET /api/health` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` (or `?match=` for one whole match) · `WS /ws?matchId=&since=` |
 | Fans | `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET, POST .../chat` · `POST .../ask` · `GET .../summary?innings=` |
 | Admin | `POST /api/matches/:id/simulate` with the admin's normal login. Everything under `/api/admin` needs the session from `/admin` |
 
@@ -165,7 +167,7 @@ Errors look like `{ "error": { "code", "message" } }`. Predictions answer 400 if
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | turns on the AI: commentary, chat check, open questions and summaries. They are tried in that order, each company with a spare model; one that answers 429 is rested, and the app's own wording is the last resort. OpenRouter uses its free models. `GEMINI_MODEL`, `GROQ_MODEL` and `OPENROUTER_MODEL` choose others |
 | `AI_COMMENTARY_PER_DAY` | 600 | most AI calls a day for commentary, so Ask, the chat check and the recaps keep some of the free allowance |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
-| `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis within three minutes of fan activity and on shutdown, and is restored when the disk is empty. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 60,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
+| `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis every hour and on shutdown, and what people did in between goes within about 15 seconds. It is restored when the disk is empty. During a deploy the old server hands over its last copy and stands still, so the new one goes on from the same ball. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 60,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
 
 </details>
 
@@ -178,16 +180,16 @@ Put keys in a `.env` file, which git ignores. See [.env.example](.env.example).
 3. Fill in `ADMIN_PASSWORD`, and any keys you have.
 4. Open `https://<service>.onrender.com/api/health`.
 
-On the free plan the service sleeps after about 15 minutes without visitors, and its disk is wiped on every deploy or restart. With `BACKUP_REDIS_URL` set, accounts, predictions and chat come back, though the last few minutes before a restart can be lost. For anything that must stay up, use a paid plan with a disk mounted at `DB_PATH`.
+On the free plan the service sleeps after about 15 minutes without visitors, and its disk is wiped on every deploy or restart. With `BACKUP_REDIS_URL` set, accounts, predictions, chat and the match come back. Only a crash can lose anything: about the last 15 seconds of what people did, and up to an hour of the simulated match. For anything that must stay up, use a paid plan with a disk mounted at `DB_PATH`.
 
 ## Checked
 
-- More than 300 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 350 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
 - The whole required contract on the live site, on 24 December 2026. The parts that need no account were checked there again on 25 December, after the audit.
-- A full audit on 25 December 2026: 28 screens on phone and computer sizes with no errors, no text from a name or chat message ever run as code, no known faults in the packages used, and a first screen in about 2 seconds on a slow phone. What it found is fixed and has tests.
+- A full audit on 25 December 2026: 29 screens on phone and computer sizes with no errors, no text from a name or chat message ever run as code, no known faults in the packages used, and a first screen in about 2 seconds on a slow phone. What it found is fixed and has tests.
 
 ## AI usage log
 
@@ -209,6 +211,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 - Its first commentary plan ran out of free AI requests. Found on the live admin page. One request now covers a whole match, not six balls.
 - It let the innings summary ask the AI even when nobody was watching, which used up a day's allowance overnight. Found in the audit by counting requests.
 - Its sign-in with a code or Google trusted an email that a stranger could have registered first. Found in the audit, before those sign-ins were switched on.
+- Its history table grew for ever, and an update could lose the last minutes. Found in the second audit. The size is now limited, and servers hand over to each other.
 
 **Inside the app**
 
