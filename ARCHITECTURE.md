@@ -1,6 +1,6 @@
 # Architecture
 
-How Krikbuzz Live is built, what it stores, and what was given up for what. Setup and settings are in the [README](README.md); the product rules are in the [spec](SPEC.md).
+How Krikbuzz Live is built, what it stores, and what was given up for what. Setup and settings are in the [README](README.md); what the product must do is in the [PRD](PRD.md).
 
 ## The whole system
 
@@ -75,12 +75,12 @@ Redis only makes other instances faster. Every hub also checks the database ever
 
 ## How the AI is kept honest
 
-| Feature | First answer | What the LLM may add | Check before anyone sees it |
+| Feature | Where the text comes from | If the AI cannot answer | Check before anyone sees it |
 |---|---|---|---|
-| Commentary | A stand-in line, only if the LLM has not answered | A fresh line for every ball, from that ball's data | Numbers and names must be in the ball's data, and it may not claim a boundary, wicket or extra that did not happen |
-| Ask the match | Worked out from the stored balls | Wording for open questions | Every number, number-word and full name must be in the facts; otherwise the app's own answer or a refusal |
-| Innings summary | Built from the totals, exactly 3 highlights | A better written version | The same number and name check |
-| Chat | Word filter in several languages | A safety model for what the filter misses | Blocked messages answer 422 and are never stored |
+| Commentary | The LLM, from that one ball's data | A stand-in line written ahead of time | Numbers and names must be in the ball's data. No boundary, wicket, extra, place or delivery that was not recorded |
+| Ask the match | Calculated from the stored balls. The LLM only words open questions | The calculated answer, or a refusal | Every number, number-word and full name must be in the facts |
+| Innings summary | The LLM, from the innings totals, with exactly 3 highlights | The same facts in the app's own words | The same number and name check |
+| Chat | A word filter in several languages, then a safety model | The word filter alone | Blocked messages answer 422 and are never stored |
 
 The user's text is always passed as data, never as instructions.
 
@@ -146,6 +146,15 @@ erDiagram
 ## Security in short
 
 Passwords are hashed with scrypt. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. The admin panel has a separate session in a cookie that scripts cannot read. More in the [README](README.md#security-and-privacy).
+
+## How it is tested
+
+- **Rules** (`tests/game.test.js` and others): overs, wickets, points and run rate, with no server.
+- **Contract** (`tests/contract.test.js`): real HTTP and real WebSockets against a fresh database, including a fan who drops out and comes back.
+- **AI**: a stand-in model that lies on purpose, to prove that false lines and answers are refused.
+- **Hub** (`tests/hub.test.js`): balls written by another instance, Redis missing, and slow connections.
+- **Security** (`tests/security.test.js`, `tests/robust.test.js`): forged tokens, password guessing and broken requests.
+- `npm run check` tries the required contract on any running copy, and `npm run load` measures many fans at once.
 
 ## Trade-offs
 

@@ -6,7 +6,7 @@
 
 **A live cricket match centre with an AI that only says what the scorebook can prove.**
 
-[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Architecture](ARCHITECTURE.md) · [Product spec](SPEC.md) · [API](#api) · [Run it yourself](#quick-start)
+[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md) · [API](#api) · [Run it yourself](#quick-start)
 
 ![Node 24+](https://img.shields.io/badge/Node-24%2B-11713f) ![No build step](https://img.shields.io/badge/build_step-none-d3122e) ![WebSocket](https://img.shields.io/badge/realtime-WebSocket-151a2d) ![PWA](https://img.shields.io/badge/PWA-installable-151a2d)
 
@@ -20,6 +20,14 @@
 </p>
 
 > Every team sheet, player, result and ticket is simulated. The free host sleeps when nobody visits, so the first visit can take about half a minute.
+
+## See it in two minutes
+
+1. [Open the live app](https://krikbuzz-live-zwq7.onrender.com) and tap **Continue**, then the live match. The score moves every 2.5 seconds.
+2. In the match's **Summary**, open **Ask** and try "Who is the top scorer?", then "How many runs did Virat Kohli score?". The first is worked out from the recorded balls; the second is refused.
+3. Sign up with any email, then predict the next over and say something in the chat.
+4. Turn your network off and on. The badge says "Reconnecting", then every missed ball arrives.
+5. To check every required endpoint: `npm run check -- https://krikbuzz-live-zwq7.onrender.com`
 
 ## What it does
 
@@ -104,12 +112,18 @@ flowchart LR
   DB -.->|encrypted copy| B[(Backup)]
 ```
 
-**How does a reconnecting fan get missed balls?** The client remembers the last `seq` and connects with `?since=<seq>`. The server pages `seq > since` from the DB in chunks, in order, and the final chunk's query and the switch to "live" happen in the same synchronous tick, so no ball can slip between replay and live. Each socket tracks `lastSeq`: duplicates are dropped and a skipped seq triggers a DB catch-up. (Tested in `tests/contract.test.js`.)
+**How does a reconnecting fan get missed balls?** The app remembers the last `seq` it saw and connects with `?since=<seq>`. The server reads the later balls from the database in order, and the last read and the switch to "live" happen in one step, so no ball slips between them. Each connection also tracks its own last `seq`: a repeat is dropped, and a jump is filled from the database.
 
-**How is the AI stopped from inventing stats?** (1) Q&A is answered deterministically from SQL-derived facts first. (2) The LLM only ever sees a facts JSON (never raw user text as instructions) and its output is accepted only if every digit, number-word and multi-word name appears in the facts; otherwise we fall back/refuse. (3) Questions the data can't answer (unknown players, forecasts, off-topic) are refused. (4) Each commentary line is written by the LLM from that one ball's data and passes the same validation. The simulator looks ahead to the end of the match, so one request writes the whole match and every ball leaves with its line already on it (`src/commentator.js`). If the LLM cannot answer, a stand-in line written ahead of time is used (`src/lines.js`). The LLM is never on the critical path.
-*Honest note:* with no API key set, commentary uses the stand-in lines, summaries come from templates and chat moderation uses the built-in word filter. The tests use a stand-in model; the real ones were checked by hand.
+**How is the AI stopped from inventing stats?**
+1. Questions are answered by calculation from the stored balls first, without the AI.
+2. The AI sees only a list of facts. The user's text is passed as data, never as instructions.
+3. Its answer is shown only if every number, number-word and full name in it is in those facts.
+4. What the data cannot answer, such as an unknown player or a forecast, is refused.
+5. Each commentary line comes from one ball's data and may not claim a boundary, wicket, place or delivery that was not recorded.
 
-**What breaks first at 100,000 fans?** One Node process's WebSocket fan-out (CPU for the send loop, memory per socket, kernel fds) and SQLite's single writer. Mitigations in place: frame serialised once per ball, slow consumers dropped (they replay on reconnect), `REDIS_URL` pub/sub to shard sockets across instances, DB lease so one instance simulates. Next: LB across N WS nodes, Postgres, Redis-backed rate limits, CDN-cached snapshot for cold loads, read replicas for replay, and client reconnect jitter (already in the client).
+**How does every ball get an AI line without slowing the match?** The simulator works out the match's coming balls and keeps them secret on the server. One AI request turns them into lines, so each ball leaves with its line already on it. If the AI cannot answer, a stand-in line written ahead of time is used.
+
+**What breaks first at 100,000 fans?** Sending each ball to every connection from one process, then SQLite's single writer. The answer is many instances behind a load balancer, fed by Redis (this already works with two), and Postgres. [More in the architecture](ARCHITECTURE.md#what-breaks-first-at-100000-fans).
 
 ## Security and privacy
 
@@ -156,11 +170,16 @@ Put keys in a `.env` file, which git ignores. See [.env.example](.env.example).
 
 ## Put it online (Render)
 
-1. Push this folder to a GitHub repo. 2. Render, New, Blueprint, pick the repo (it reads `render.yaml`). 3. Fill `ADMIN_PASSWORD` (and the LLM keys, optional). 4. Open `https://<service>.onrender.com/api/health`.
-Free-plan limits: the service sleeps after ~15 min idle (first request wakes it in ~30 s) and the SQLite file is on an ephemeral disk, so users and history reset on each deploy or restart unless `BACKUP_REDIS_URL` is set. With it, accounts come back, though anything done in the last three minutes or while two versions overlap during a deploy can be lost. For anything that must stay up, use a paid plan with a persistent disk mounted at `DB_PATH`.
+1. Push this folder to a GitHub repository.
+2. In Render choose New, Blueprint, and pick the repository. It reads `render.yaml`.
+3. Fill in `ADMIN_PASSWORD`, and any keys you have.
+4. Open `https://<service>.onrender.com/api/health`.
+
+On the free plan the service sleeps after about 15 minutes without visitors, and its disk is wiped on every deploy or restart. With `BACKUP_REDIS_URL` set, accounts, predictions and chat come back, though the last few minutes before a restart can be lost. For anything that must stay up, use a paid plan with a disk mounted at `DB_PATH`.
 
 ## Checked
 
+- More than 300 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
@@ -195,7 +214,16 @@ Free-plan limits: the service sleeps after ~15 min idle (first request wakes it 
 
 ## Where things are
 
-`src/game.js` rules and schedule · `src/simulator.js` the live match · `src/store.js` database · `src/hub.js` live connections · `src/ai.js` AI and its checks · `src/commentator.js` commentary for every ball · `src/content.js` what the admin changed · `src/app.js` routes · `public/` the app and the admin page · `tests/`
+| | |
+|---|---|
+| `src/game.js`, `src/simulator.js` | The rules, the schedule and the live match |
+| `src/store.js`, `src/backup.js`, `src/privacy.js` | The database, its encrypted copy, and encrypted emails and phones |
+| `src/hub.js` | Live connections and replay |
+| `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | AI, its checks, and commentary for every ball |
+| `src/app.js`, `src/auth.js`, `src/content.js` | Routes, sign-in, and what the admin changed |
+| `src/recap.js`, `src/voice.js`, `src/story.js`, `src/news.js` | Spoken summaries, written recaps and news |
+| `public/` | The app, the service worker and the admin page |
+| `tests/`, `scripts/` | Tests, the contract check and the load test |
 
 ## Alerts while the app is closed
 
