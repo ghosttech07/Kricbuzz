@@ -190,6 +190,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
 - The whole required contract on the live site, on 24 December 2026. The parts that need no account were checked there again on 25 December, after the audit.
 - A full audit on 25 December 2026: 29 screens on phone and computer sizes with no errors, no text from a name or chat message ever run as code, no known faults in the packages used, and a first screen in about 2 seconds on a slow phone. What it found is fixed and has tests.
+- A second audit the same day: two real servers handing over with no ball or account lost, 30 people signing in at the same second without one late ball, and a history of 58,000 balls trimmed in milliseconds.
 
 ## AI usage log
 
