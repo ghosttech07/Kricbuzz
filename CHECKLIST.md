@@ -5,7 +5,7 @@ Everything here needs you: an account, a key or a decision. In Render, open the 
 ## 1. Storage
 
 - [x] **Redis backup added** (Upstash, `BACKUP_REDIS_URL` in Render). An encrypted copy of the whole database is saved there and brought back after a restart.
-- [ ] **Keep a private copy of `DATA_KEY`** from Render, for example in a password manager. The backup cannot be opened without it. Never change it.
+- [x] **Keep a private copy of `DATA_KEY`** from Render, for example in a password manager. The backup cannot be opened without it. Never change it.
 
 ## 2. Server
 
