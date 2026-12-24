@@ -27,8 +27,8 @@ test('a ball written by another instance reaches local clients even with no pub/
 
 test('an unreachable Redis does not stop the app from starting', async () => {
   const hub = new Hub({ store: mkStore(), redisUrl: 'redis://127.0.0.1:1', redisConnectMs: 500 });
+  await import('redis'); // loading the library is not what is timed
   const t = Date.now();
-  await hub.initRedis(); // must resolve, running without pub/sub
-  assert.ok(Date.now() - t < 3000);
-  await hub.close();
+  try { await hub.initRedis(); assert.ok(Date.now() - t < 3000); } // must resolve, running without pub/sub
+  finally { await hub.close(); } // or it goes on trying to connect, and the run never ends
 });
