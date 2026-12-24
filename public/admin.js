@@ -219,12 +219,26 @@ function notice() {
     form(n ? 'The notice that is up' : 'Put up a notice', [h('p', { class: 'lead' }, n ? `Shown at the top of the Matches page${n.until ? ` until ${new Date(n.until).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ' until you take it down'}.` : 'It is shown at the top of the Matches page. Fans can close it.'), field('Words', text), h('label', {}, 'Kind'), kinds, field('How long', hours)], n ? 'Save the notice' : 'Put it up', async () => { await api('/notice', 'PUT', { text: text.value, kind, hours: Number(hours.value) }); return 'The notice is up'; }, n ? now('Take it down', async () => { await api('/notice', 'DELETE'); return 'The notice is down'; }) : null),
     form('Welcome screen', [h('p', { class: 'lead' }, 'What a fan reads on the first visit.'), field('Headline', t), field('Line under it', s)], 'Save', async () => { await api('/welcome', 'PUT', { title: t.value, sub: s.value }); return 'Welcome screen saved'; }, w ? now('Back to the usual', async () => { await api('/welcome', 'DELETE'); return 'The usual words are back'; }) : null)];
 }
+const AI_SAYS = { working: ['Working', 'yes'], unused: ['Ready, not used yet', 'yes'], limit: ['Free limit for the day used up', 'no'], busy: ['Asked too fast, back in a minute', 'no'], key: ['Key not accepted', 'no'], trouble: ['Did not answer', 'no'] };
+let aiOpen = false;
+/** The AI models line. It opens to show every model and what is wrong with it. */
+function aiList(ai) {
+  const ready = ai.filter((x) => x.ready).length, has = (s) => ai.some((x) => x.state === s), tips = [
+    has('limit') && 'A free limit comes back by itself within a day. To stop running out, turn on billing for that key at aistudio.google.com (Gemini) or console.groq.com (Groq).',
+    has('key') && 'If a key is not accepted, make a new one and put it in Render, under Environment.',
+    has('trouble') && 'A model that did not answer is tried again the next time it is needed.',
+    ready < ai.length && (ai.some((x) => x.ready && x.job !== 'chat') ? 'The models that work take over from the others, so fans still get AI text.' : 'Until then, fans see the app\u2019s own written text.')].filter(Boolean);
+  const box = h('details', { class: 'ai', ontoggle: () => { aiOpen = box.open; } }, h('summary', {}, h('span', {}, 'AI models'), h('b', { class: ready ? 'yes' : 'no' }, `${ready} of ${ai.length} ready`)),
+    h('ul', { class: 'list' }, ai.map((x) => h('li', {}, h('div', {}, h('b', {}, x.model.split('/').pop()), h('small', {}, `${x.company}, ${x.job === 'chat' ? 'checks chat messages' : 'commentary, summaries and Ask AI'}`), h('small', { class: `st ${AI_SAYS[x.state][1]}` }, AI_SAYS[x.state][0] + (x.at && x.state !== 'unused' ? `, ${ago(x.at)}` : '')))))),
+    tips.map((s) => h('p', { class: 'lead' }, s)), now('Check all models now', async () => { const { ai: seen } = await api('/ai/check', 'POST'); return `${seen.filter((x) => x.ready).length} of ${seen.length} ready`; }));
+  box.open = aiOpen; return box;
+}
 function system() {
   const d = data, run = d.live.run, hr = Math.floor(d.uptimeSec / 3600), mi = Math.floor(d.uptimeSec / 60) % 60, row = ([k, v, ok]) => h('div', {}, h('dt', {}, k), h('dd', { class: ok == null ? null : ok ? 'yes' : 'no' }, v));
   const flip = now(run.paused ? 'Start the match' : 'Pause the match', setRun({ paused: !run.paused }, run.paused ? 'The match goes on' : 'The match is paused')); flip.classList.add('run'); flip.prepend(ic(run.paused ? 'play' : 'pause'));
   return [head('System', 'How the live match runs, and whether everything behind the app is working.'), h('div', { class: 'duo' },
     card('Live match', h('p', { class: 'lead' }, 'How fast the balls come.'), h('div', { style: 'margin-top:12px' }, seg('Speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], run.speed, (v) => setRun({ speed: v }, `Speed: ${v}`)().then((t) => { toast(t); return show(); }).catch(oops))), flip),
-    card('Is everything working?', h('dl', {}, [['Live match', run.paused ? 'Paused' : `Running, ball ${num(d.lastSeq)}`, !run.paused], ['Server running for', hr ? `${hr} h ${mi} min` : `${mi} min`], ['AI models', d.ai.length ? `${d.ai.filter((x) => x.ready).length} of ${d.ai.length} ready` : 'No key set', d.ai.some((x) => x.ready)], ['Voice (Sarvam)', d.voice ? 'On' : 'No key set', !!d.voice], ['Backup (Redis)', d.backup ? 'On' : 'Not set up', !!d.backup], ['Wrong admin sign-ins today', num(d.wrongTries)]].map(row)))),
+    card('Is everything working?', h('dl', {}, [['Live match', run.paused ? 'Paused' : `Running, ball ${num(d.lastSeq)}`, !run.paused], ['Server running for', hr ? `${hr} h ${mi} min` : `${mi} min`], ...(d.ai.length ? [] : [['AI models', 'No key set', false]])].map(row)), d.ai.length ? aiList(d.ai) : null, h('dl', {}, [['Voice (Sarvam)', d.voice ? 'On' : 'No key set', !!d.voice], ['Backup (Redis)', d.backup ? 'On' : 'Not set up', !!d.backup], ['Wrong admin sign-ins today', num(d.wrongTries)]].map(row)))),
     card('Everything changed lately', changes(30))];
 }
 

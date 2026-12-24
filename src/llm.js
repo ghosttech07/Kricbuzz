@@ -14,7 +14,10 @@ export function makeLlm(env = process.env, fetchImpl = globalThis.fetch, now = D
   providers.push(...providers.filter((p) => SPARE[p.name] && SPARE[p.name] !== p.model).map((p) => ({ ...p, model: SPARE[p.name] })));
   // A model made for safety checks, with its own allowance. Only the chat check uses it.
   if (env.GROQ_API_KEY) providers.push({ ...providers.find((p) => p.name === 'groq'), model: 'openai/gpt-oss-safeguard-20b', lane: 'moderate' });
-  const failed = async (p, r) => { const day = r.status === 429 && /per ?day|\bRPD\b/i.test(JSON.stringify(await r.json().catch(() => ''))); return Object.assign(new Error(`${p.name} ${r.status}`), { status: r.status, day }); };
+  const failed = async (p, r) => { const said = JSON.stringify(await r.json().catch(() => '')); return Object.assign(new Error(`${p.name} ${r.status}`), { status: r.status, day: r.status === 429 && /per ?day|\bRPD\b/i.test(said), badKey: [401, 403].includes(r.status) || /api.?key.?(not.?valid|invalid)/i.test(said) }); };
+  // What happened the last time each model was asked, for the admin page.
+  const DAY = 86_400_000, note = (p, state) => { p.state = state; p.at = now(); if (state === 'working') p.restUntil = 0; };
+  const wentWrong = (p, e) => { note(p, e.status === 429 ? (e.day ? 'limit' : 'busy') : e.badKey ? 'key' : 'trouble'); if (e.status === 429) p.restUntil = now() + (e.day ? 15 * 60_000 : 60_000); };
 
   const ask = async (p, { system, user, json, maxTokens, timeoutMs }) => {
     const signal = AbortSignal.timeout(timeoutMs);
@@ -39,12 +42,19 @@ export function makeLlm(env = process.env, fetchImpl = globalThis.fetch, now = D
     let last = new Error('no llm provider answered');
     for (const p of [...(lane ? providers.filter((x) => x.lane === lane) : []), ...providers.filter((x) => !x.lane)]) {
       if (now() < (p.restUntil ?? 0)) continue; // out of quota a moment ago: asking again only wastes time
-      try { const out = await ask(p, { system, user, json, maxTokens, timeoutMs }); if (out) return out; last = new Error(`${p.name} returned nothing`); }
-      catch (e) { last = e; if (e.status === 429) p.restUntil = now() + (e.day ? 15 * 60_000 : 60_000); }
+      try { const out = await ask(p, { system, user, json, maxTokens, timeoutMs }); if (out) { note(p, 'working'); return out; } last = new Error(`${p.name} returned nothing`); note(p, 'trouble'); }
+      catch (e) { last = e; wentWrong(p, e); }
     }
     throw last;
   };
   fn.provider = names;
-  fn.status = () => providers.map((p) => ({ model: p.model, ready: now() >= (p.restUntil ?? 0) }));
+  const COMPANY = { gemini: 'Google Gemini', groq: 'Groq', openrouter: 'OpenRouter' };
+  /** 'working', 'limit' (free day used up), 'busy' (asked too fast), 'key' (key refused), 'trouble' (no answer) or 'unused' (not asked since the start, or its limit has run out since). */
+  fn.status = () => providers.map((p) => {
+    const over = (p.state === 'busy' && now() >= p.restUntil) || (p.state === 'limit' && now() - p.at >= DAY), state = over ? 'unused' : p.state ?? 'unused';
+    return { model: p.model, company: COMPANY[p.name], job: p.lane ? 'chat' : 'writing', state, ready: state === 'working' || state === 'unused', at: p.at ?? null };
+  });
+  /** Asks every model for one word, resting or not. It costs one request of each model's allowance. */
+  fn.check = () => Promise.all(providers.map((p) => ask(p, { system: 'Answer with one word.', user: 'Say ok', maxTokens: 20, timeoutMs: 8000 }).then(() => note(p, 'working'), (e) => wentWrong(p, e))));
   return fn;
 }

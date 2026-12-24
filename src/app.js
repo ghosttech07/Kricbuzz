@@ -516,6 +516,12 @@ export async function createApp(o = {}) {
       ai: llm?.status?.() ?? [], voice: !!process.env.SARVAM_API_KEY, backup: !!(process.env.BACKUP_REDIS_URL && process.env.DATA_KEY),
       log: noteList().slice(0, 30), live: { ...brief(cur), run: content.run(), score: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` }, upcoming: Array.from({ length: AHEAD }, (_, i) => brief(cur + 1 + i)), chat: store.recentChat('demo', 30).reverse().map(({ id, name, text, ts }) => ({ id, name, text, ts })) });
   });
+  let aiChecked = 0;
+  app.post('/api/admin/ai/check', later(async (_req, res) => {
+    if (!llm?.check) return err(res, 409, 'no_ai', 'No AI key is set');
+    if (Date.now() - aiChecked < 60_000) return err(res, 429, 'rate_limited', 'Just checked. Try again in a minute');
+    aiChecked = Date.now(); await llm.check(); res.json({ ai: llm.status() });
+  }));
   app.post('/api/admin/bowl', (req, res) => { const n = Math.min(Math.max(Number.parseInt(req.body?.balls ?? 1, 10) || 1, 1), 60); for (let i = 0; i < n; i++) sim.bowl(); noted(`Bowled ${n} ${n === 1 ? 'ball' : 'balls'} by hand`); res.json({ bowled: n }); });
   const changed = () => { refresh(); forget(); hub.publish('demo', { type: 'fixtures', matchId: 'demo', seasons: season, content: content.open() }); };
   const versus = (no) => fixtureOf(no).teams.map((t) => t.name).join(' v ');
