@@ -15,7 +15,7 @@ export const SECTIONS = {
   voice: { name: 'AI match summary with voice', path: /^\/matches\/[^/]+\/events\/[^/]+\/summary/ },
 };
 const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {}, theme: null, notice: null, welcome: null, live: null }, DAY = 86400000;
-export const SPEEDS = { slow: 2, normal: 1, fast: 0.4 }; // how long the wait between balls is, against the usual
+export const SPEEDS = { slow: 1.16, normal: 1, fast: 0.4 }; // the wait between balls, against the usual 2.5 s. The assignment asks for a ball at least every 3 s, so slow is 2.9 s
 const bad = (message, status = 400, code = 'invalid') => { throw Object.assign(new Error(message), { status, code }); };
 const words = (v, min, max, what) => { const t = typeof v === 'string' ? v.trim().replace(/[^\S\n]+/g, ' ') : ''; if (t.length < min || t.length > max) bad(`${what} needs ${min} to ${max} characters`); return t; };
 export const HOSTS = [...new Set(VENUES.map((v) => v.country))].sort();

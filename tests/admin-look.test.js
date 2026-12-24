@@ -58,3 +58,8 @@ test('what the open app does when the admin changes something only calls things 
   for (const [, f] of line.matchAll(/(?<![.\w])([a-z]\w*)\(/g)) if (!['if', 'learn'].includes(f)) assert.match(js, new RegExp(`(function ${f}\\(|(const|let) ${f} =|, ${f} = |import .*\\b${f}\\b)`), f);
   await adm('/live', 'PUT', { paused: true, speed: 'normal' }); assert.equal((await look()).paused, true); await adm('/live', 'PUT', { paused: false, speed: 'normal' }); assert.equal((await look()).paused, false); assert.match(js, /Play is paused/);
 });
+
+test('no speed the admin can choose breaks the rule of at least one ball every 3 seconds', async () => {
+  const { SPEEDS } = await import('../src/content.js'), { Simulator } = await import('../src/simulator.js'), usual = new Simulator({}).tickMs;
+  for (const [name, factor] of Object.entries(SPEEDS)) assert.ok(usual * factor <= 2900, `${name}: a ball every ${usual * factor} ms`); assert.ok(SPEEDS.slow > SPEEDS.normal && SPEEDS.normal > SPEEDS.fast);
+});
