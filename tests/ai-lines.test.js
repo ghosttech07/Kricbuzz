@@ -44,3 +44,9 @@ test('the live match gives every ball an AI-written line with every AI model dow
     for (let i = 0; i < 120; i++) { const { ball: b } = ctx.sim.bowl(); assert.ok(all.has(b.commentary.replaceAll(b.batter, '{batter}').replaceAll(b.bowler, '{bowler}').replace(/\b\d\b/, '{runs}')), b.commentary); }
   } finally { await ctx.close(); }
 });
+
+test('a line that names a place or a kind of delivery is refused, since none is recorded, and one kept earlier is not used', () => {
+  for (const s of ['Zane Kingsley strays down the leg side for a wide.', 'Zane Kingsley sends a wide bouncer.', 'A wide, and the keeper dives for Zane Kingsley.']) { assert.equal(consistentWithBall(s, kinds.wd), false, s); assert.equal(asPattern(s, kinds.wd), null); }
+  assert.equal(consistentWithBall('Om Rastogi drives through the covers for four.', kinds.four), false); assert.equal(consistentWithBall('Om Rastogi finds the boundary off Zane Kingsley.', kinds.four), true);
+  const c = createLines({ load: () => JSON.stringify({ wd: ['{bowler} strays down the leg side for a wide.'] }) }); assert.equal(c.size().fresh, 0);
+});

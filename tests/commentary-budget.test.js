@@ -20,7 +20,7 @@ test('looking ahead shows the balls that will really be bowled, up to the end of
 });
 
 test('while someone watches, every ball of the match gets a line the AI wrote from that ball, for one request a match', async () => {
-  const llm = model(), ctx = await createApp({ dbPath: ':memory:', autosim: false, secret: 's', redisUrl: null, llm, oversLimit: 2 });
+  const llm = model(), ctx = await createApp({ dbPath: ':memory:', autosim: false, secret: 's', redisUrl: null, llm, oversPerInnings: 2 });
   await ctx.listen(0); const base = `127.0.0.1:${ctx.server.address().port}`, late = [];
   try {
     for (let i = 0; i < 4; i++) ctx.sim.bowl(); await new Promise((r) => setTimeout(r, 50)); assert.equal(llm.calls.length, 0, 'nobody is watching');

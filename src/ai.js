@@ -62,7 +62,9 @@ const namesGrounded = (text, facts) => {
 const CLAIMS = [[/\b(boundary|boundaries|four|fours|six|sixes|maximum|rope|ropes)\b/i, (b) => b.runs >= 4 && !b.wicket],
   [/\b(wicket|bowled|lbw|caught|stumped|run[- ]?out|dismiss\w*|out)\b/i, (b) => b.wicket],
   [/\b(wide|no[- ]?ball|bye|byes|leg[- ]?bye)\b/i, (b) => b.extras > 0 || b.extraType]];
-export const consistentWithBall = (text, ball) => CLAIMS.every(([re, ok]) => !re.test(text) || ok(ball));
+// Nor may it name a place, a fielder, a kind of delivery or the state of the match: the ball data has none.
+export const UNRECORDED = /\b((leg|off|on)[- ]side|covers|point|mid[- ]?(wicket|on|off)|long[- ]?(on|off)|third man|(fine|square|long) leg|gully|slips?|yorker|bouncer|full toss|googly|kmph|kph|mph|crowd|fielders?|keeper|chase|target|partnership)\b/i;
+export const consistentWithBall = (text, ball) => !UNRECORDED.test(text) && CLAIMS.every(([re, ok]) => !re.test(text) || ok(ball));
 
 /* ---------- facts + deterministic answers ---------- */
 export function buildFacts(store, matchId) {
@@ -211,8 +213,8 @@ export function createAi({ store, llm = null, factsFor = (m) => buildFacts(store
       if (!llm || inflight >= 3) return [];
       inflight++;
       try {
-        const what = (b) => (b.wicket ? `wicket, ${b.wicketType}` : b.extraType === 'wd' ? 'wide' : b.extraType === 'nb' ? `no-ball, ${b.runs} off the bat` : `${b.runs} runs`);
-        const j = parseJson(await llm({ system: `${SYS_GUARD} You are the commentator. Each line of the message is one delivery: id|batter|bowler|what happened. For EACH delivery write ONE lively, natural commentary line of 6 to 16 words from that delivery only, and vary the wording. Use the full names given. No other names, no other numbers, no pronouns for players, and no fielders, places or speeds. Say boundary, four, six, wicket, wide or no-ball only when it happened. Reply JSON {"lines":{"1":"...","2":"..."}} with every id.`,
+        const what = (b) => (b.wicket ? `wicket, ${b.wicketType}` : b.extraType === 'wd' ? 'wide' : b.extraType === 'nb' ? `no-ball, ${b.runs} off the bat` : b.runs ? `${b.runs} ${b.runs === 1 ? 'run' : 'runs'}` : 'dot ball, no run');
+        const j = parseJson(await llm({ system: `${SYS_GUARD} You are the commentator. Each line of the message is one delivery: id|batter|bowler|what happened. For EACH delivery write ONE lively, natural commentary line of 6 to 16 words from that delivery only, and vary the wording. Do not say that anything started, ended or happened again. Use the full names given. No other names, no other numbers, no pronouns for players, and no fielders, places or speeds. Say boundary, four, six, wicket, wide or no-ball only when it happened. Reply JSON {"lines":{"1":"...","2":"..."}} with every id.`,
           user: balls.map((b, i) => `${i + 1}|${b.batter}|${b.bowler}|${what(b)}`).join('\n'), json: true, maxTokens: 200 + 45 * balls.length, timeoutMs: 30000 }));
         return Object.entries(j?.lines ?? {}).flatMap(([n, text]) => {
           const b = balls[n - 1], t = String(text ?? '').trim(); if (!b || !t || t.length > 200) return [];
