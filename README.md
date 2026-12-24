@@ -6,7 +6,7 @@
 
 **A live cricket match centre with an AI that only says what the scorebook can prove.**
 
-[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Product spec](SPEC.md) · [API](#api) · [Run it yourself](#quick-start)
+[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Architecture](ARCHITECTURE.md) · [Product spec](SPEC.md) · [API](#api) · [Run it yourself](#quick-start)
 
 ![Node 24+](https://img.shields.io/badge/Node-24%2B-11713f) ![No build step](https://img.shields.io/badge/build_step-none-d3122e) ![WebSocket](https://img.shields.io/badge/realtime-WebSocket-151a2d) ![PWA](https://img.shields.io/badge/PWA-installable-151a2d)
 
@@ -62,6 +62,31 @@ npm run load -- ws://localhost:3000 50 30     # 50 live connections for 30 secon
 ```
 
 Needs Node 24 or newer (it uses the built-in `node:sqlite`). It runs with no keys at all; keys switch on the AI, voice, sign-in codes and backup. `npm run check -- https://your-site` checks a live site by looking only; add `--signup` to also make a test account there.
+
+### Test logins
+
+| | Your own copy | The live site |
+|---|---|---|
+| **Fan** | Sign up with any email and a password | The same. No code or confirmation email is needed |
+| **Admin** | `admin@krikbuzz.live` / `Admin@12345` | The same email. The password is not published here; it is sent with the submission |
+
+`Admin@12345` works only on your own computer: in production the app refuses to start with it.
+
+## Feature status
+
+| | Feature | Status |
+|---|---|---|
+| M1 | Sign up, log in, fan and admin roles checked on the server | Done |
+| M2 | Every ball stored with a `seq`; runs, wickets, legal-ball overs, run rate | Done |
+| M3 | Live balls to every fan within a second; missed balls replayed in order | Done |
+| M4 | Predictions that lock, one per over, 10 and 3 points, live leaderboard | Done |
+| M5 | Live chat, 5 messages in 10 seconds, abuse blocked with 422 | Done |
+| M6 | An AI-written line for every ball; Ask the match from stored data | Done. Most lines are written ahead of time; fresh ones depend on free AI limits |
+| M7 | Phone layout, loading, empty and error states, keyboard and screen-reader basics | Done |
+| G1 | Two instances through Redis pub/sub | Done, tested on one computer. The live site runs one instance |
+| G2 | Innings summary with 3 highlights | Done |
+| Bonus | Wicket alerts, offline app, voice questions | Done |
+| Extra | Sign in with Google, email code or phone code | Built, off on the live site until its keys are added |
 
 ## How it works
 
@@ -138,7 +163,35 @@ Free-plan limits: the service sleeps after ~15 min idle (first request wakes it 
 
 - 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
-- **Not checked yet:** alerts and voice on a real phone, and the voice summaries with native speakers.
+- Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
+- The whole required contract on the live site, on 24 December 2026.
+
+## AI usage log
+
+**Building it.** The code, tests and documents were written with Claude Code (Claude Opus 5.6). The project owner chose the features and the design, gave the feedback, tried the app and set up the hosting and keys. Commits made with it carry a `Co-Authored-By: Claude` line.
+
+| Date | What AI helped with |
+|---|---|
+| 21 Dec 2026 | Spec, simulator, live hub, first tests, first designs, Gemini and Groq, match analysis |
+| 22 Dec 2026 | Security pass, encrypted emails and phone numbers, sign-in options, series pages |
+| 23 Dec 2026 | Red and white design, account, rankings, player and team pages, wicket alerts, encrypted backup |
+| 24 Dec 2026 | Spoken summaries, graphs, Test matches, admin panel, live checks, commentary for every ball, these documents |
+
+**What AI got wrong, and how it was caught**
+
+- Its slow match speed sent a ball every 5 seconds, against the 3-second rule. Found by timing the match against the brief.
+- A phone that lost signal kept showing "LIVE" with a frozen score. Found by freezing a connection on purpose.
+- A check command it wrote printed "PASS" after a failed sign-in. Found by running it, then corrected.
+- Its first commentary plan ran out of free AI requests. Found on the live admin page, and replaced with lines written ahead of time.
+
+**Inside the app**
+
+| Job | Model |
+|---|---|
+| Commentary, Ask, summaries, recaps | Gemini `gemini-flash-lite-latest`, then Groq `gpt-oss-20b`, then their spares `gemini-3.1-flash-lite` and `gpt-oss-120b` |
+| Checking chat | Groq `gpt-oss-safeguard-20b`, after the app's own word filter |
+| Commentary written ahead of time | Claude, stored in `src/lines.js` |
+| Spoken summaries | Sarvam |
 
 ## Where things are
 

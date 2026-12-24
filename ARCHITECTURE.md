@@ -1,0 +1,166 @@
+# Architecture
+
+How Krikbuzz Live is built, what it stores, and what was given up for what. Setup and settings are in the [README](README.md); the product rules are in the [spec](SPEC.md).
+
+## The whole system
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    App[Fan app<br/>vanilla JS, installable]
+    Panel[Admin panel]
+  end
+  subgraph Server[Node process]
+    Sim[Simulator] --> Store
+    API[Express API] --> Store[(SQLite)]
+    Sim --> Hub[WebSocket hub]
+    Store -->|replay and catch-up| Hub
+    API -->|chat, leaderboard| Hub
+    AI[AI layer and its checks]
+    Sim --> AI
+    API --> AI
+    AI --> Hub
+  end
+  Hub -->|every ball| App
+  App -->|sign in, predict, chat, ask| API
+  Panel -->|own cookie session| API
+  Hub <-->|optional| Redis[(Redis pub/sub)]
+  Redis <--> Hub2[Hub on another instance]
+  AI --> LLM[Gemini, then Groq, then OpenRouter]
+  API --> Voice[Sarvam voice]
+  Store -.->|encrypted copy| Backup[(Upstash Redis)]
+```
+
+| Part | File | Job |
+|---|---|---|
+| Rules and schedule | `src/game.js` | What a ball can be, overs, wickets, targets. No storage and no network, so it is easy to test |
+| Simulator | `src/simulator.js` | Bowls the `demo` match for ever, a ball every 2.5 s |
+| Store | `src/store.js` | The only code that touches the database |
+| Hub | `src/hub.js` | Live connections, replay, Redis |
+| AI | `src/ai.js`, `src/llm.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
+| Routes | `src/app.js` | Checks every request, then calls the parts above |
+| Backup | `src/backup.js` | Encrypted copy of the database, restored when the disk is empty |
+
+## The life of a ball
+
+```mermaid
+sequenceDiagram
+  participant S as Simulator
+  participant D as SQLite
+  participant H as Hub
+  participant F as Fans
+  participant L as LLM
+  S->>D: one transaction: next seq, ball, score, match state, points for a finished over
+  S->>H: publish the ball with its commentary line
+  H->>F: the same frame to everyone (and to Redis for other instances)
+  S-)L: every 6 balls, if someone is watching
+  L-)H: checked lines, sent later as "commentary"
+```
+
+- **`seq` is given out inside the transaction** that stores the ball, so it has no gaps and no repeats.
+- **One writer.** With several instances, a lease in the database decides which one bowls.
+- **The LLM is never waited for.** Each ball leaves with a line already on it.
+
+## Reconnecting without missing a ball
+
+1. The app connects with `/ws?matchId=demo&since=<last seq>`.
+2. The server reads `seq > since` from the database, 500 at a time, and sends them in order.
+3. The last read and the switch to "live" happen in the same synchronous step, so no ball can land in between.
+4. Each socket remembers its own last `seq`. A repeat is dropped, and a jump makes the hub read the missing balls from the database.
+5. The app treats 9 seconds of silence as a dead connection, because a ball is due every 3, and starts again from step 1.
+
+Redis only makes other instances faster. Every hub also checks the database every 250 ms, so a lost Redis message costs a moment and not a ball.
+
+## How the AI is kept honest
+
+| Feature | First answer | What the LLM may add | Check before anyone sees it |
+|---|---|---|---|
+| Commentary | A line written ahead of time by an AI, filled in with the ball's details | A fresh line | Numbers and names must be in the ball's data, and it may not claim a boundary, wicket or extra that did not happen |
+| Ask the match | Worked out from the stored balls | Wording for open questions | Every number, number-word and full name must be in the facts; otherwise the app's own answer or a refusal |
+| Innings summary | Built from the totals, exactly 3 highlights | A better written version | The same number and name check |
+| Chat | Word filter in several languages | A safety model for what the filter misses | Blocked messages answer 422 and are never stored |
+
+The user's text is always passed as data, never as instructions.
+
+## Data model
+
+```mermaid
+erDiagram
+  users ||--o{ predictions : makes
+  users ||--o{ chat : writes
+  users ||--o{ tickets : books
+  users ||--o| photos : has
+  matches ||--o{ balls : has
+  matches ||--o{ predictions : on
+  matches ||--o{ chat : in
+  matches ||--o{ summaries : has
+  users { int id PK
+    text email UK
+    text email_enc
+    text phone_enc
+    text pass_hash
+    text role }
+  balls { text match_id PK
+    int seq PK
+    int innings
+    int over
+    int ball
+    bool legal
+    int runs
+    int extras
+    text extra_type
+    bool wicket
+    text batter
+    text bowler
+    int cum_runs
+    int cum_wickets
+    int cum_legal
+    text commentary }
+  predictions { int id PK
+    text match_id
+    int user_id
+    int innings
+    int over
+    text bucket
+    int points
+    bool scored }
+  chat { int id PK
+    text match_id
+    int user_id
+    text text
+    int ts }
+  summaries { text match_id PK
+    int innings PK
+    text data }
+```
+
+- `users.email` holds a keyed hash used only to look an account up; the readable address is encrypted in `email_enc`.
+- **`balls`** is keyed by `(match_id, seq)`, which is exactly the replay query. Each row carries the running score, so a scoreboard is one row and not a sum.
+- **Overs count legal balls only:** `cum_legal` does not move on a wide or a no-ball.
+- **`predictions`** has a unique key on match, user, innings and over. The database itself refuses a second prediction, even when two arrive at once.
+- Smaller tables: `otps` (sign-in codes), `push_subs`, `searches`, `tickets`, `photos` and `meta` (match state, settings, keys made on first run).
+- `over` starts at 0 in the data and is shown from 1 on screen.
+
+## Security in short
+
+Passwords are hashed with scrypt. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. The admin panel has a separate session in a cookie that scripts cannot read. More in the [README](README.md#security-and-privacy).
+
+## Trade-offs
+
+| Choice | Why | What it costs |
+|---|---|---|
+| SQLite inside Node | Nothing to set up, very fast reads, real transactions | One writer, one machine. Postgres is the next step |
+| Raw `ws` instead of Socket.IO | The brief asks for a plain WebSocket, and the replay rules are ours | Reconnecting is our own code |
+| Vanilla JS, no build step | Loads fast on a phone, nothing to compile | `public/app.js` is long, and there are no ready-made components |
+| Commentary written ahead of time, fresh lines when limits allow | Every ball has an AI-written line at no cost | Lines repeat now and then, and most are not new for that exact ball |
+| Ask works from fixed calculations first | It cannot invent a number | Unusual questions are refused more often than a chatbot would |
+| Rate limits kept in memory | Simple and quick | Each instance counts on its own |
+| Free hosting with an encrypted backup | Costs nothing | The site sleeps when nobody visits, and the last few minutes before a restart can be lost |
+
+## What breaks first at 100,000 fans
+
+1. **Sending.** One Node process has to write each ball to every socket. It is capped at 5,000 connections per process. The answer is many instances behind a load balancer, fed by Redis, which already works with two.
+2. **SQLite.** It lives on one machine, so many machines need Postgres.
+3. **Everyone reconnecting at once.** Retries already wait a random moment. A cached snapshot on a CDN would take the first load off the server.
+
+Already in place: each ball is turned into text once and not once per fan, and a connection that cannot keep up is closed so it can replay later.

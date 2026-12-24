@@ -29,3 +29,12 @@ Each sign-in button appears on the live site only when its keys are there. Email
 - [x] Ask someone who speaks Hindi, Telugu, Tamil or Kannada to listen to the voice summaries.
 - [ ] Read the Terms and the Privacy Policy, and have them checked before real customers use the app.
 - [ ] Tell me when the project is 100% finished, and I will write the final README. The one there now is a first version.
+
+## 5. Before you submit
+
+- [x] The repository is public, and no key or password was ever saved in it.
+- [x] The live link works in a private window.
+- [x] README has set-up, test logins, feature status and the AI usage log. ARCHITECTURE.md has the diagrams, data model and trade-offs.
+- [x] The required endpoints are named exactly as in the brief.
+- [ ] **Commits across 5 days.** There are commits on 21, 22, 23 and 24 December. One more real commit on 25 December makes five.
+- [ ] **Send the admin email and password privately** with the submission. Do not put the password in the repository. Change it in Render afterwards.
