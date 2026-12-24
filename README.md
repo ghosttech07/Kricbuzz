@@ -186,7 +186,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 - 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
-- The whole required contract on the live site, on 24 and 25 December 2026.
+- The whole required contract on the live site, on 24 December 2026. The parts that need no account were checked there again on 25 December, after the audit.
 - A full audit on 25 December 2026: 28 screens on phone and computer sizes with no errors, no text from a name or chat message ever run as code, no known faults in the packages used, and a first screen in about 2 seconds on a slow phone. What it found is fixed and has tests.
 
 ## AI usage log
