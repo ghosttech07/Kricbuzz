@@ -1198,6 +1198,17 @@ function pickPhoto() {
 async function removePhoto() { try { await api('/me/photo', { method: 'DELETE' }); S.photo = null; showPhoto(); toast('Photo removed'); } catch (e) { toast(e.message); } }
 const photoRow = () => h('div', { class: 'photo-row' }, face('acc-av', S.user.name), h('div', {}, h('div', { class: 'photo-acts' }, h('button', { class: 'btn', type: 'button', onclick: pickPhoto }, S.photo ? 'Change photo' : 'Add photo'), S.photo ? h('button', { class: 'btn quiet', type: 'button', onclick: removePhoto }, 'Remove') : null), h('small', {}, 'JPG, PNG or WebP, up to 20 MB. Only you can see it.')));
 
+/** The user ID box, with a line under it that says whether it is still free while the person types. */
+function idBox(id, onType = () => {}) {
+  const rule = 'Letters, numbers and underscore, 3 to 20. You can’t change it later.', say = h('small', { class: 'id-say', id: `${id}Say`, role: 'status' }, rule); let timer = 0, turn = 0;
+  const show = (t, how) => { say.textContent = t; say.className = `id-say ${how}`; input.setAttribute('aria-invalid', how === 'no'); };
+  const input = h('input', { id, maxlength: '20', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'aria-describedby': `${id}Say`, oninput: () => {
+    clearTimeout(timer); onType(); const v = input.value.trim(), mine = ++turn;
+    if (/[^A-Za-z0-9_]/.test(v)) return show('Only letters, numbers and underscore can be used', 'no'); if (v.length < 3) return show(rule, '');
+    show('Checking…', ''); timer = setTimeout(async () => { try { const r = await api(`/auth/user-id/${v}`); if (mine === turn) show(r.available ? `${v} is free` : r.message, r.available ? 'yes' : 'no'); } catch { if (mine === turn) show(rule, ''); } }, 350);
+  } });
+  return { input, say };
+}
 async function accountView() {
   const v = $('#view'), tok = S.nav;
   if (!S.user) {
@@ -1212,16 +1223,16 @@ async function accountView() {
   let shown = false; // email and phone stay hidden until their owner taps Show
   const draw = () => {
     const u = S.acct?.user ?? S.user, st = S.acct?.stats;
-    const rows = kvRows([['Name', u.name], ['Email', u.email ? (shown ? u.email : maskEmail(u.email)) : S.acct ? 'Not added' : '…'], ['Phone number', u.phone ? (shown ? u.phone : maskPhone(u.phone)) : S.acct ? 'Not added' : '…'], ['Member since', u.createdAt ? since(u.createdAt) : '—']]);
+    const rows = kvRows([['Name', u.name], ['User ID', u.username ?? '…'], ['Email', u.email ? (shown ? u.email : maskEmail(u.email)) : S.acct ? 'Not added' : '…'], ['Phone number', u.phone ? (shown ? u.phone : maskPhone(u.phone)) : S.acct ? 'Not added' : '…'], ['Member since', u.createdAt ? since(u.createdAt) : '—']]);
     const peek = u.email || u.phone ? h('button', { class: 'peek', type: 'button', 'aria-pressed': shown, onclick: () => { shown = !shown; draw(); $('.peek')?.focus({ preventScroll: true }); } }, icon(shown ? 'eye-off' : 'eye'), shown ? 'Hide' : 'Show') : null;
     const form = () => {
       const name = h('input', { id: 'eName', value: u.name, maxlength: '50', autocomplete: 'name' }), phone = h('input', { id: 'ePhone', value: u.phone || '', type: 'tel', inputmode: 'tel', maxlength: '20', autocomplete: 'tel', placeholder: '+91 98765 43210' });
-      const err = h('p', { class: 'error', role: 'alert', hidden: true });
+      const err = h('p', { class: 'error', role: 'alert', hidden: true }), uid = u.usernameChosen === false && u.role !== 'admin' ? idBox('eUser', () => { err.hidden = true; }) : null;
       return h('form', { class: 'acc-form', onsubmit: async (e) => {
         e.preventDefault(); err.hidden = true;
-        try { const r = await api('/me', { method: 'PATCH', body: { name: name.value, phone: phone.value } }); S.acct = r; S.user = slimUser(r.user); localStorage.setItem('kb_user', JSON.stringify(S.user)); S.editing = false; paintAuth(); toast('Profile updated'); draw(); }
+        try { const r = await api('/me', { method: 'PATCH', body: { name: name.value, phone: phone.value, ...(uid?.input.value.trim() ? { username: uid.input.value } : {}) } }); S.acct = r; S.user = slimUser(r.user); localStorage.setItem('kb_user', JSON.stringify(S.user)); S.editing = false; paintAuth(); toast('Profile updated'); draw(); }
         catch (x) { err.textContent = x.message; err.hidden = false; }
-      } }, photoRow(), h('label', {}, 'Name', name), h('label', {}, 'Mobile number (optional)', phone), err,
+      } }, photoRow(), h('label', {}, 'Name', name), uid ? h('label', { for: 'eUser' }, 'User ID', uid.input) : null, uid?.say ?? null, h('label', {}, 'Mobile number (optional)', phone), err,
         h('div', { class: 'dlg-actions' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'), h('button', { class: 'btn quiet', type: 'button', onclick: () => { S.editing = false; draw(); } }, 'Cancel')));
     };
     if (tok !== S.nav) return;
@@ -1229,6 +1240,7 @@ async function accountView() {
       h('section', { class: 'card acc-head' }, h('button', { class: 'av-btn', type: 'button', 'aria-label': S.photo ? 'Change your photo' : 'Add your photo', onclick: pickPhoto }, face('acc-av', u.name), h('span', { class: 'av-cam' }, icon('camera'))), h('div', { class: 'li-m' }, h('h1', { class: 'acc-name' }, u.name), h('div', { class: 'acc-mail' }, u.email ? maskEmail(u.email) : u.phone ? maskPhone(u.phone) : ''), u.role === 'admin' ? h('span', { class: 'pillrole' }, 'Admin') : null),
         S.editing ? null : h('button', { class: 'btn', type: 'button', 'aria-label': 'Edit your details', onclick: () => { S.editing = true; draw(); $('#eName')?.focus(); } }, 'Edit')),
       tilesCard([['Predictions', st?.predictions], ['Points', st?.points], ['Exact', st?.exact]].map(([k, n]) => [n == null ? '–' : num(n), k])),
+      u.usernameChosen === false && u.role !== 'admin' && !S.editing ? h('section', { class: 'card id-ask' }, h('div', {}, h('b', {}, 'Choose your user ID'), h('p', {}, `Yours is ${u.username} for now. Pick one that nobody else has.`)), h('button', { class: 'btn primary', type: 'button', onclick: () => { S.editing = true; draw(); $('#eUser')?.focus(); } }, 'Choose')) : null,
       subHead('Your details', S.editing ? null : peek), S.editing ? h('section', { class: 'card' }, form()) : rows,
       moreCard(), settingsCard(), safetyCard(), aboutCard(),
       h('div', { class: 'acc-end' }, h('button', { class: 'btn out', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'))));
@@ -1269,7 +1281,7 @@ async function deleteView() {
   if (S.user.role === 'admin') return wrap(h('p', { class: 'p-lead' }, 'The admin account can’t be deleted.'), h('a', { class: 'btn block', href: '#/account' }, 'Back to Account'));
   const secret = S.acct.hasPassword, pass = secret ? passBox('dPass', 'current-password') : null, word = secret ? pass.input : h('input', { id: 'dWord', autocomplete: 'off', autocapitalize: 'characters', maxlength: '10' });
   const say = h('p', { class: 'error', role: 'alert', hidden: true }), go = h('button', { class: 'btn danger block', type: 'submit' }, 'Delete my account');
-  wrap(h('p', { class: 'p-lead' }, 'This removes your name, email, phone number, photo, predictions, points, chat messages and tickets. It can’t be undone.'),
+  wrap(h('p', { class: 'p-lead' }, 'This removes your name, email, phone number, photo, predictions, points, chat messages and tickets. Nobody else can use your user ID afterwards. It can’t be undone.'),
     h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => {
       e.preventDefault(); say.hidden = true; go.disabled = true; pass?.hide();
       try { await api('/me', { method: 'DELETE', body: secret ? { password: word.value } : { confirm: word.value.trim().toUpperCase() } }); location.hash = '#/account'; signOut(); toast('Your account is deleted'); }
@@ -1288,15 +1300,15 @@ const LEGAL = {
     ['Availability', 'The app is offered as it is. It can stop, change or lose saved data at any time.'],
   ]],
   privacy: ['Privacy Policy', [
-    ['What we keep', 'Your name, and the email or phone number you sign in with. We also keep your predictions, chat messages and demo ticket bookings, and a profile photo if you add one.'],
+    ['What we keep', 'Your name, your user ID, and the email or phone number you sign in with. We also keep your predictions, chat messages and demo ticket bookings, and a profile photo if you add one.'],
     ['How it is protected', 'Your email, phone number and photo are encrypted in our database. A photo is made smaller on your device first, which also removes the location saved in it. Your password is stored only as a scrambled hash that cannot be turned back into the password.'],
-    ['Who can see it', 'Other fans can see your name, chat messages and leaderboard points. They never see your email, phone number or photo.'],
-    ['What the admin can see', 'The person who runs Krikbuzz can see your name, the day you joined and your chat messages, plus totals such as how many people are watching or how many seats are booked. The admin panel never shows an email, phone number, photo or password. The admin can remove a chat message, stop someone from chatting, or remove an account together with its predictions, messages, tickets and photo.'],
+    ['Who can see it', 'Other fans can see your name, chat messages and leaderboard points. They never see your user ID, email, phone number or photo.'],
+    ['What the admin can see', 'The person who runs Krikbuzz can see your name, your user ID, the day you joined and your chat messages, plus totals such as how many people are watching or how many seats are booked. The admin panel never shows an email, phone number, photo or password. The admin can remove a chat message, stop someone from chatting, or remove an account together with its predictions, messages, tickets and photo.'],
     ['What we do not collect', 'We do not ask for or keep your location, contacts, date of birth, address, or bank or card details, and we do not track you on other sites. Your internet address is used for a short time to stop spam and password guessing, and is not saved with your account. Totals such as the most searched players never record who searched.'],
     ['Services we use', 'If you sign in with a code, your email or phone number goes to the company that delivers it. If you use Google sign-in, Google handles that step. Chat messages and Ask AI questions can be sent to an AI service to be checked or answered, without your name, email or phone number. If you ask a question by voice, your browser turns the speech into text, and we only receive the text. The company that hosts the site handles the traffic to it. An encrypted copy of our database is kept with a storage company, which cannot read it.'],
     ['On your device', 'The app saves your sign-in, the teams and players you follow and your settings in this browser. Signing out removes the sign-in. If you turn on match alerts, we keep the address your browser gives us for sending them.'],
     ['What we do not do', 'We do not show ads, and we do not sell your details.'],
-    ['Your choices', 'You can change your name and phone number from Account at any time. You can also delete your account there. That removes your details, photo, predictions, chat messages and tickets at once. Our encrypted copy keeps them until it is next replaced, which takes up to an hour.'],
+    ['Your choices', 'You can change your name and phone number from Account at any time. You can also delete your account there. That removes your details, photo, predictions, chat messages and tickets at once. Your user ID is kept in a scrambled form, only so that nobody else can take it. Our encrypted copy keeps them until it is next replaced, which takes up to an hour.'],
   ]],
 };
 function legalView(which) {
@@ -1330,12 +1342,12 @@ async function signInView() {
   function passwordStep() {
     let making = false;
     const name = h('input', { id: 'pName', autocomplete: 'name', maxlength: '50' }), email = h('input', { id: 'pEmail', type: 'email', autocomplete: 'email', maxlength: '254' }), pw = passBox('pPass', 'current-password'), pass = pw.input;
-    const nameRow = h('div', { hidden: true }, h('label', { for: 'pName' }, 'Name'), name), title = h('h1', {}, 'Sign in'), go = h('button', { class: 'btn primary block', type: 'submit' }, 'Sign in');
+    const uid = idBox('pUser', () => { say.hidden = true; }), nameRow = h('div', { hidden: true }, h('label', { for: 'pName' }, 'Name'), name, h('label', { for: 'pUser' }, 'User ID'), uid.input, uid.say), title = h('h1', {}, 'Sign in'), go = h('button', { class: 'btn primary block', type: 'submit' }, 'Sign in');
     const swap = h('button', { class: 'btn quiet', type: 'button', onclick: () => { making = !making; nameRow.hidden = !making; say.hidden = true; pass.autocomplete = making ? 'new-password' : 'current-password'; title.textContent = go.textContent = making ? 'Create account' : 'Sign in'; swap.textContent = making ? 'I already have an account' : 'Create a new account'; } }, 'Create a new account');
     return [title, h('p', { class: 'p-lead' }, 'Use your email and a password of at least 8 characters.'),
       h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => {
         e.preventDefault(); say.hidden = true; go.disabled = true; pw.hide(); // back to dots before it is sent
-        try { finishSignIn(await api(`/auth/${making ? 'signup' : 'login'}`, { method: 'POST', body: making ? { name: name.value, email: email.value, password: pass.value } : { email: email.value, password: pass.value } })); }
+        try { finishSignIn(await api(`/auth/${making ? 'signup' : 'login'}`, { method: 'POST', body: making ? { name: name.value, username: uid.input.value, email: email.value, password: pass.value } : { email: email.value, password: pass.value } })); }
         catch (x) { fail(x.message); go.disabled = false; }
       } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), pw.box, say, go), swap, cfg.google || cfg.email || cfg.phone ? back('‹ Other ways to sign in', () => { step = 'choose'; draw(); }) : null].filter(Boolean);
   }

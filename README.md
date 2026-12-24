@@ -59,7 +59,7 @@ Home shows what is happening, what needs attention, and a map of every section w
 - **Fans:** members, fan chat, predictions, tickets. Remove a message, stop someone from chatting, delete an account, cancel the bookings of a match.
 - **App:** colours, show and hide, health, security. A part that is switched off closes for everyone at once, on the server too.
 
-It never shows an email, a phone number, a photo or a password.
+It never shows an email, a phone number, a photo or a password. Members are listed by name and user ID.
 
 ## Quick start
 
@@ -145,7 +145,7 @@ flowchart LR
 
 | | |
 |---|---|
-| Accounts | `POST /api/auth/signup` · `POST /api/auth/login` |
+| Accounts | `POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/user-id/:id` (is it free?) |
 | Match | `GET /api/health` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` (or `?match=` for one whole match) · `WS /ws?matchId=&since=` |
 | Fans | `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET, POST .../chat` · `POST .../ask` · `GET .../summary?innings=` |
 | Admin | `POST /api/matches/:id/simulate` with the admin's normal login. Everything under `/api/admin` needs the session from `/admin` |
@@ -187,7 +187,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Checked
 
-- 358 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 369 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.

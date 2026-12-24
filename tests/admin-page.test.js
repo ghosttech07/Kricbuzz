@@ -64,7 +64,7 @@ test('guessing is stopped after five tries, and signing out ends the session eve
 test('the overview tells the admin how many people use the app, and never shows an email or phone', async () => {
   const r = await get('/api/admin/overview'); assert.equal(r.status, 200); assert.equal(r.body.counts.members, 2); assert.equal(r.body.counts.joinedToday, 2); assert.equal(r.body.fansOnline, 0);
   assert.ok(r.body.wrongTries >= 1); assert.equal(r.body.upcoming.length, 20); assert.equal(r.body.live.matchNo, 1);
-  const m = await get('/api/admin/members?q=ash'); assert.deepEqual(m.body.members.map((x) => x.name), ['Asha']); assert.deepEqual(Object.keys(m.body.members[0]).sort(), ['createdAt', 'id', 'muted', 'name', 'role']); assert.equal((await get('/api/admin/members?q=%25')).body.members.length, 0);
+  const m = await get('/api/admin/members?q=ash'); assert.deepEqual(m.body.members.map((x) => x.name), ['Asha']); assert.deepEqual(Object.keys(m.body.members[0]).sort(), ['createdAt', 'id', 'muted', 'name', 'role', 'username']); assert.equal((await get('/api/admin/members?q=%25')).body.members.length, 0);
   for (const x of [r, m]) assert.doesNotMatch(x.text, /x\.dev|"email"|"phone"|98765|pass_hash|boss/);
 });
 

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
 import { DatabaseSync } from 'node:sqlite';
 import { bucketOf, pointsFor, newInnings } from './game.js';
@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS predictions(
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY AUTOINCREMENT, match_id TEXT NOT NULL, user_id INTEGER NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS summaries(match_id TEXT NOT NULL, innings INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(match_id, innings));
 CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE NOT NULL, user_id INTEGER NOT NULL, match_id TEXT NOT NULL, match_no INTEGER NOT NULL, stand TEXT NOT NULL, qty INTEGER NOT NULL, total INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS used_ids(hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS photos(user_id INTEGER PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS searches(kind TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(kind, id));
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -49,6 +50,11 @@ const toBall = (r) => ({
     runRate: r.cum_legal ? Math.round((r.cum_runs / (r.cum_legal / 6)) * 100) / 100 : 0 },
 });
 
+/** A user ID: letters, numbers and underscore. Capitals are kept as typed, but do not make it a different one. */
+export const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
+const RESERVED = new Set(['admin', 'administrator', 'krikbuzz', 'moderator', 'official', 'support', 'system']); // nobody may pose as the people who run the app
+const freeId = () => `fan_${Array.from({ length: 6 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[randomInt(32)]).join('')}`;
+
 export class Store {
   constructor(path = ':memory:', { oversLimit = 5 } = {}) {
     this.oversLimit = oversLimit;
@@ -59,9 +65,13 @@ export class Store {
     for (const c of ['phone', 'email_enc', 'phone_enc', 'phone_hash']) if (!have.has(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} TEXT`);
     if (!have.has('token_v')) this.db.exec('ALTER TABLE users ADD COLUMN token_v INTEGER NOT NULL DEFAULT 0');
     if (!have.has('proof')) this.db.exec('ALTER TABLE users ADD COLUMN proof INTEGER NOT NULL DEFAULT 0'); // 1: the email was proved to be theirs, 2: the phone was
-    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash)');
+    if (!have.has('username')) this.db.exec('ALTER TABLE users ADD COLUMN username TEXT');
+    if (!have.has('username_set')) this.db.exec('ALTER TABLE users ADD COLUMN username_set INTEGER NOT NULL DEFAULT 0'); // 1: the person chose it, so it stays
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash); CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE)');
     this.privacy = makePrivacy('krikbuzz-unconfigured-store'); // only until the app calls usePrivacy() with the real key
     this.cache = new Map();
+    const bare = this.q('SELECT id,role FROM users WHERE username IS NULL ORDER BY id').all(); // accounts from before user IDs
+    if (bare.length) this.tx(() => { for (const u of bare) this.q('UPDATE users SET username=? WHERE id=?').run(this._newUsername(u.role), u.id); });
     if (!this.getMeta('history')) this.setMeta('history', randomUUID()); // tells an open page whether the server still has the match history the page knows
     // Ball history only makes sense against the schedule it was played on. When the schedule changes, start match data fresh once. Users are kept.
     if (this.getMeta('schedule') !== 'v3') {
@@ -110,13 +120,29 @@ export class Store {
   _user(r, withHash = false) {
     if (!r) return null;
     const un = (v) => { if (!v) return null; const t = this.privacy.open(v); return t === '' ? null : t; };
-    return { id: r.id, email: un(r.email_enc), name: r.name, role: r.role, phone: un(r.phone_enc), createdAt: r.created_at, created_at: r.created_at, tokenV: Number(r.token_v), ...(withHash ? { pass_hash: r.pass_hash } : {}) };
+    return { id: r.id, email: un(r.email_enc), name: r.name, username: r.username, usernameChosen: !!r.username_set, role: r.role, phone: un(r.phone_enc), createdAt: r.created_at, created_at: r.created_at, tokenV: Number(r.token_v), ...(withHash ? { pass_hash: r.pass_hash } : {}) };
   }
-  createUser({ email = null, name, passHash, role = 'fan', phone = null }) {
+  userByUsername(u) { return this._user(this.q('SELECT * FROM users WHERE username=? COLLATE NOCASE').get(u)); }
+  _usedHash(u) { return this.privacy.blind(`user-id|${u.toLowerCase()}`); }
+  /** Free means: not reserved, nobody has it, and nobody ever had it. */
+  usernameFree(u) { return !RESERVED.has(u.toLowerCase()) && !this.q('SELECT 1 FROM users WHERE username=? COLLATE NOCASE').get(u) && !this.q('SELECT 1 FROM used_ids WHERE hash=?').get(this._usedHash(u)); }
+  _newUsername(role) {
+    if (role === 'admin' && !this.userByUsername('admin')) return 'admin';
+    for (;;) { const u = freeId(); if (this.usernameFree(u)) return u; }
+  }
+  /** Once chosen it stays. False when it is taken or already chosen. */
+  chooseUsername(id, u) {
+    return this.tx(() => {
+      const me = this.userById(id); if (!me || me.usernameChosen || !this.usernameFree(u)) return false;
+      this.q('INSERT OR IGNORE INTO used_ids(hash) VALUES(?)').run(this._usedHash(me.username)); this.q('UPDATE users SET username=?, username_set=1 WHERE id=?').run(u, id); this.touch(); return true;
+    });
+  }
+  createUser({ email = null, name, passHash, role = 'fan', phone = null, username = null }) {
     const e = email ? String(email).toLowerCase() : null, p = this.privacy;
     if (!e && !phone) throw new Error('An email or a phone number is required');
-    const r = this.q('INSERT INTO users(email,name,pass_hash,role,phone,email_enc,phone_enc,phone_hash,created_at) VALUES(?,?,?,?,NULL,?,?,?,?)')
-      .run(p.blind(e ?? `tel:${phone}`), name, passHash, role, p.seal(e ?? ''), phone ? p.seal(phone) : null, phone ? p.blind(phone) : null, Date.now());
+    if (username && !this.usernameFree(username)) throw new Error('UNIQUE: users.username');
+    const r = this.q('INSERT INTO users(email,name,pass_hash,role,phone,email_enc,phone_enc,phone_hash,created_at,username,username_set) VALUES(?,?,?,?,NULL,?,?,?,?,?,?)')
+      .run(p.blind(e ?? `tel:${phone}`), name, passHash, role, p.seal(e ?? ''), phone ? p.seal(phone) : null, phone ? p.blind(phone) : null, Date.now(), username ?? this._newUsername(role), username ? 1 : 0);
     return this.userById(Number(r.lastInsertRowid));
   }
   userByEmail(email) { return this._user(this.q('SELECT * FROM users WHERE email=?').get(this.privacy.blind(String(email).toLowerCase())), true); }
@@ -129,7 +155,7 @@ export class Store {
     if (r.proof & bit) return u;
     if (own) { this.q('UPDATE users SET proof=proof|? WHERE id=?').run(bit, u.id); return this.userById(u.id); }
     if (ch === 'phone') { this.q('UPDATE users SET phone_enc=NULL, phone_hash=NULL WHERE id=?').run(u.id); this.touch(); return null; }
-    this.q("UPDATE users SET pass_hash='!', token_v=token_v+1, proof=1, phone_enc=CASE WHEN proof&2 THEN phone_enc END, phone_hash=CASE WHEN proof&2 THEN phone_hash END WHERE id=?").run(u.id);
+    this.q("UPDATE users SET pass_hash='!', token_v=token_v+1, proof=1, username_set=0, phone_enc=CASE WHEN proof&2 THEN phone_enc END, phone_hash=CASE WHEN proof&2 THEN phone_hash END WHERE id=?").run(u.id);
     this.touch(); return this.userById(u.id);
   }
   /** Ends every session of this person; the caller then signs a new one for the device in hand. */
@@ -293,15 +319,15 @@ export class Store {
   /** For the admin panel. Names only: a member's email and phone are for that member alone. */
   adminCounts() { const n = (t) => Number(this.q(`SELECT COUNT(*) n FROM ${t}`).get().n); return { members: n('users'), predictions: n('predictions'), chat: n('chat'), tickets: n('tickets'), balls: n('balls') + n('kept_balls') }; }
   joinedSince(ts) { return Number(this.q('SELECT COUNT(*) n FROM users WHERE created_at>=?').get(ts).n); }
-  /** Newest first, 30 at a time: `before` is the last id already shown, `q` part of a name. */
-  members({ q = '', before = null, limit = 30 } = {}) { return this.q("SELECT id,name,role,created_at createdAt FROM users WHERE id<? AND name LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT ?").all(before ?? Number.MAX_SAFE_INTEGER, `%${q.replace(/[!%_]/g, '!$&')}%`, limit); }
+  /** Newest first, 30 at a time: `before` is the last id already shown, `q` part of a name or a user ID. */
+  members({ q = '', before = null, limit = 30 } = {}) { return this.q("SELECT id,name,username,role,created_at createdAt FROM users WHERE id<? AND (name LIKE ? ESCAPE '!' OR username LIKE ? ESCAPE '!') ORDER BY id DESC LIMIT ?").all(before ?? Number.MAX_SAFE_INTEGER, ...Array(2).fill(`%${q.replace(/[!%_]/g, '!$&')}%`), limit); }
   /** Removes a fan and everything they left. Answers with the ids of their chat messages, or null when there is no such fan. */
   deleteUser(id) {
     return this.tx(() => {
       const u = this.userById(id); if (!u || u.role === 'admin') return null;
       const chat = this.q('SELECT id FROM chat WHERE user_id=?').all(id).map((r) => Number(r.id));
       for (const t of ['chat', 'predictions', 'tickets', 'photos']) this.q(`DELETE FROM ${t} WHERE user_id=?`).run(id);
-      this.q('DELETE FROM users WHERE id=?').run(id); this.touch(); return chat;
+      this.q('INSERT OR IGNORE INTO used_ids(hash) VALUES(?)').run(this._usedHash(u.username)); this.q('DELETE FROM users WHERE id=?').run(id); this.touch(); return chat;
     });
   }
   /** Tells the backup that the admin changed something. */

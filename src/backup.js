@@ -14,12 +14,13 @@ import { DatabaseSync } from 'node:sqlite';
 const NAME = 'krikbuzz:snapshot', PEOPLE = 'krikbuzz:people', LEAVE = 'krikbuzz:leave', LEFT = 'krikbuzz:left', TAKEN = 'krikbuzz:taken', MAX = 9 * 1024 * 1024; // Upstash refuses a request over 10 MB
 
 /* What people and the admin did. Photos are too big for this and wait for the whole copy; whatever belongs to a ball or a match number stays with the balls it came with. */
-const TABLES = ['users', 'predictions', 'chat', 'tickets', 'push_subs'], META = "key NOT IN ('schedule','history','seasons','ai_lines','pruned','copy_id') AND key NOT GLOB 'state:*' AND key NOT GLOB 'lease:*' AND key NOT GLOB 'toss:*' AND key NOT GLOB 'recap:*' AND key NOT GLOB 'story4:*'";
+const TABLES = ['users', 'used_ids', 'predictions', 'chat', 'tickets', 'push_subs'], META = "key NOT IN ('schedule','history','seasons','ai_lines','pruned','copy_id') AND key NOT GLOB 'state:*' AND key NOT GLOB 'lease:*' AND key NOT GLOB 'toss:*' AND key NOT GLOB 'recap:*' AND key NOT GLOB 'story4:*'";
 const readPeople = (db) => Object.fromEntries([...TABLES.map((t) => [t, db.prepare(`SELECT * FROM ${t}`).all()]), ['meta', db.prepare(`SELECT * FROM meta WHERE ${META}`).all()]]);
 function writePeople(db, tables) {
   db.exec('BEGIN');
   try {
     for (const t of [...TABLES, 'meta']) {
+      if (!tables[t]) continue; // saved by a version that did not have this table yet
       db.exec(`DELETE FROM ${t}${t === 'meta' ? ` WHERE ${META}` : ''}`); const cols = tables[t][0] && Object.keys(tables[t][0]); if (!cols) continue;
       const add = db.prepare(`INSERT INTO ${t}(${cols.map((k) => `"${k}"`)}) VALUES(${cols.map(() => '?')})`); for (const r of tables[t]) add.run(...cols.map((k) => r[k]));
     }

@@ -108,6 +108,7 @@ erDiagram
   matches ||--o{ chat : in
   matches ||--o{ summaries : has
   users { int id PK
+    text username UK
     text email UK
     text email_enc
     text phone_enc
@@ -149,6 +150,7 @@ erDiagram
 ```
 
 - `users.email` holds a keyed hash used only to look an account up; the readable address is encrypted in `email_enc`.
+- `users.username` is the user ID: 3 to 20 letters, numbers or underscores, unique whatever the capitals. A sign-up without one gets a free `fan_...` ID, which its owner can replace once. IDs of deleted accounts stay in `used_ids` as a keyed hash, so nobody can take them over.
 - `users.proof` records whether the email or the phone was proved with a code or Google. Typing an address at sign-up proves nothing, so the person who proves it later takes it over.
 - **`kept_balls`** has the same columns. `balls` holds the newest 60,000 balls in one unbroken run. When a match leaves it, it moves here if it is one of the last five of its series and is removed otherwise, so the database stays small and no series loses its results.
 - **`balls`** is keyed by `(match_id, seq)`, which is exactly the replay query. Each row carries the running score, so a scoreboard is one row and not a sum.

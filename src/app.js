@@ -2,7 +2,7 @@ import http from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import express from 'express';
 import { fileURLToPath } from 'node:url';
-import { Store } from './store.js';
+import { Store, USERNAME } from './store.js';
 import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
@@ -173,9 +173,15 @@ export async function createApp(o = {}) {
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
   const credentials = (b) => ({ email: str(b?.email).trim().toLowerCase(), password: str(b?.password), name: str(b?.name).trim() });
-  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, phone: u.phone ?? null, createdAt: u.createdAt ?? u.created_at });
+  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, username: u.username, usernameChosen: u.usernameChosen, role: u.role, phone: u.phone ?? null, createdAt: u.createdAt ?? u.created_at });
   const session = (user) => ({ token: signToken({ sub: user.id, v: user.tokenV }, secret), user: publicUser(user) });
   const cleanPhone = (v) => { if (v == null || str(v).trim() === '') return { ok: v == null || typeof v === 'string', value: null }; const p = str(v).replace(/[\s\-().]/g, ''); return /^\+?\d{7,15}$/.test(p) ? { ok: true, value: p } : { ok: false }; };
+  const badId = (res) => err(res, 400, 'invalid_username', 'A user ID needs 3 to 20 letters, numbers or underscores'), idTaken = (res) => err(res, 409, 'username_taken', 'That user ID is taken. Try another one');
+  const userId = (v) => { const t = typeof v === 'string' ? v.trim() : ''; return USERNAME.test(t) ? t : null; };
+  app.get('/api/auth/user-id/:id', (req, res) => {
+    const wait = window(authHits, `u:${req.from}`, 60, 60000); if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', 'Too many checks. Try again in a minute');
+    const id = userId(req.params.id), message = !id ? 'Use 3 to 20 letters, numbers or underscores' : store.usernameFree(id) ? null : 'That user ID is taken. Try another one'; res.json(message ? { available: false, message } : { available: true });
+  });
   app.post('/api/auth/signup', later(async (req, res) => {
     if (window(authHits, `s:${req.from}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
     const { email, password, name } = credentials(req.body);
@@ -183,11 +189,13 @@ export async function createApp(o = {}) {
     if (password.length < 8 || password.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
     if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
     const phone = cleanPhone(req.body?.phone); if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
+    const username = req.body.username === undefined ? null : userId(req.body.username); if (req.body.username !== undefined && !username) return badId(res); // left out: a free one is given, and can be replaced once
     if (store.userByEmail(email)) return err(res, 409, 'email_taken', 'Email already registered');
+    if (username && !store.usernameFree(username)) return idTaken(res);
     if (phone.value && store.userByPhone(phone.value)) return err(res, 409, 'phone_taken', 'That phone number is already in use');
     const passHash = await hashPassword(password);
-    let u; try { u = store.createUser({ email, name, phone: phone.value, passHash }); } // role is always "fan"
-    catch (e) { if (!/UNIQUE/.test(e.message)) throw e; return err(res, 409, /phone/.test(e.message) ? 'phone_taken' : 'email_taken', /phone/.test(e.message) ? 'That phone number is already in use' : 'Email already registered'); } // someone took it a moment ago
+    let u; try { u = store.createUser({ email, name, phone: phone.value, passHash, username }); } // role is always "fan"
+    catch (e) { if (!/UNIQUE/.test(e.message)) throw e; if (/username/.test(e.message)) return idTaken(res); return err(res, 409, /phone/.test(e.message) ? 'phone_taken' : 'email_taken', /phone/.test(e.message) ? 'That phone number is already in use' : 'Email already registered'); } // someone took it a moment ago
     remember(`${email}|${req.from}`); res.status(201).json(session(u));
   }));
   app.post('/api/auth/login', later(async (req, res) => {
@@ -273,6 +281,9 @@ export async function createApp(o = {}) {
     const phone = req.body?.phone === undefined ? { ok: true, value: req.user.phone } : cleanPhone(req.body.phone);
     if (!phone.ok) return err(res, 400, 'invalid_phone', 'Enter a valid phone number');
     const owner = phone.value && store.userByPhone(phone.value); if (owner && owner.id !== req.user.id) return err(res, 409, 'phone_taken', 'That phone number is already in use');
+    if (req.body?.username !== undefined && req.body.username !== req.user.username) {
+      const id = userId(req.body.username); if (!id) return badId(res); if (req.user.usernameChosen) return err(res, 409, 'username_fixed', 'You have already chosen your user ID'); if (!store.chooseUsername(req.user.id, id)) return idTaken(res);
+    }
     res.json({ user: publicUser(store.updateUser(req.user.id, { name, phone: phone.value })), stats: store.userStats(req.user.id), hasPassword: canChange(req.user) });
   });
   /** The app shrinks a picture before sending it (people can pick files up to 20 MB), so what arrives here is small. The first bytes decide the type, not the header. */
