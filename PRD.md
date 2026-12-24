@@ -87,7 +87,7 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 | **P8** | **Players, teams and rankings,** with search and a list of those followed |
 | **P9** | **Account:** details hidden until the owner taps Show, photo, password, signing out other devices, deleting the account, alerts, demo tickets, terms and privacy |
 | **P10** | **Other ways to sign in:** Google, email code and phone code. Each appears only when its keys are set |
-| **P11** | **Admin panel** at `/admin` with its own sign-in: matches, series, players, rankings, news, AI reports, chat, members, theme, a notice, switches for each part of the app, and the pace of the live match |
+| **P11** | **Admin panel** at `/admin` with its own sign-in: matches, series, players, rankings, news, match reports, a notice, the welcome screen, members, chat (remove a message or stop a fan from chatting), predictions, ticket totals, colours, health, security, switches for each part of the app, and the pace of the live match |
 | **P12** | **Design:** light, red and white, with four tabs: Matches, News, Play and Account |
 
 ## Rules that always hold

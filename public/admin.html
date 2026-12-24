@@ -35,6 +35,13 @@
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10-6.500Z"/></symbol>
 <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.800 19.500h18.400Z"/><path d="M12 10v4.500M12 17v.01"/></symbol>
 <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.500"/><rect x="4" y="13" width="16" height="7" rx="1.500"/><path d="M8 7.500v.01M8 16.500v.01"/></symbol>
+<symbol id="i-shirt" viewBox="0 0 24 24"><path d="M8.500 4 3 7l2 4 2.500-1V20h9V10l2.500 1 2-4-5.500-3a3.500 3.500 0 0 1-7 0Z"/></symbol>
+<symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4Z"/><path d="M14 6v2.500M14 11v2M14 15.500V18"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v1.500"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2.500"/><path d="M9.500 8h5M9.500 11.500h5M9.500 17h5"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M9 5h11v11h-3M14 16h-4l-4 4v-4H4V6M3 3l18 18"/></symbol>
+<symbol id="i-go" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m14.500 6-6 6 6 6"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 </svg>
 <main id="door" hidden>
@@ -53,7 +60,7 @@
   <header class="bar"><h1><a href="#home" aria-label="Krikbuzz admin, home"><img src="/logo-word.webp" alt="" width="169" height="34"></a></h1><a class="bar-b" href="/" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-open"/></svg><span>Open the app</span></a><button id="out" class="bar-b" type="button"><svg aria-hidden="true"><use href="#i-out"/></svg><span>Sign out</span></button></header>
   <nav id="nav" aria-label="Areas"></nav>
   <div class="shell">
-    <nav id="tabs" aria-label="In this area"></nav>
+    <a id="back" hidden><svg aria-hidden="true"><use href="#i-back"/></svg><span></span></a>
     <p id="offline" class="offline" role="status" hidden>No connection. Trying again…</p>
     <main id="body" tabindex="-1"></main>
   </div>

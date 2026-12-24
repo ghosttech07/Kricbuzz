@@ -289,6 +289,7 @@ export class Store {
   recentChat(id, limit = 50) { return this.q('SELECT id,user_id userId,name,text,ts FROM chat WHERE match_id=? ORDER BY id DESC LIMIT ?').all(id, limit).reverse(); }
 
   deleteChat(id, chatId) { return this.q('DELETE FROM chat WHERE match_id=? AND id=?').run(id, chatId).changes > 0; }
+  chatBy(id, chatId) { const r = this.q('SELECT user_id n FROM chat WHERE match_id=? AND id=?').get(id, chatId); return r ? Number(r.n) : null; }
   /** For the admin panel. Names only: a member's email and phone are for that member alone. */
   adminCounts() { const n = (t) => Number(this.q(`SELECT COUNT(*) n FROM ${t}`).get().n); return { members: n('users'), predictions: n('predictions'), chat: n('chat'), tickets: n('tickets'), balls: n('balls') + n('kept_balls') }; }
   joinedSince(ts) { return Number(this.q('SELECT COUNT(*) n FROM users WHERE created_at>=?').get(ts).n); }
@@ -306,6 +307,8 @@ export class Store {
   /** Tells the backup that the admin changed something. */
   touch() { this.setMeta('admin_edits', Number(this.getMeta('admin_edits') ?? 0) + 1); }
   bookedFor(id, matchNo) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=?').get(id, matchNo).n); }
+  /** Bookings of each match from `from` on, as totals. */
+  bookings(id, from) { return this.q('SELECT match_no matchNo,COUNT(*) bookings,SUM(qty) seats,SUM(total) total FROM tickets WHERE match_id=? AND match_no>=? GROUP BY match_no ORDER BY match_no').all(id, from).map((r) => ({ ...r })); }
   cancelTickets(id, matchNo) { return Number(this.q('DELETE FROM tickets WHERE match_id=? AND match_no=?').run(id, matchNo).changes); }
   shiftTickets(id, from, by) { this.q('UPDATE tickets SET match_no=match_no+? WHERE match_id=? AND match_no>=?').run(by, id, from); }
 

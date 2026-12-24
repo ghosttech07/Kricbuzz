@@ -128,8 +128,8 @@ export async function createApp(o = {}) {
     return n > apiLimit ? res.set('retry-after', String(Math.ceil((askedFrom + 60000 - now) / 1000))) && err(res, 429, 'rate_limited', 'Too many requests. Try again in a minute') : next();
   });
   app.use('/api', (req, res, next) => {
-    res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS', 'x-content-type-options': 'nosniff' });
-    if (/^\/(auth|me|admin)(\/|$)/.test(req.path)) res.set('cache-control', 'no-store');
+    if (!/^\/admin(\/|$)/i.test(req.path)) res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS' }); // the admin API is for its own page only
+    if (/^\/(auth|me|admin)(\/|$)/i.test(req.path)) res.set('cache-control', 'no-store');
     refresh();
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     const shut = content.closed(req.path); return shut ? err(res, 403, 'switched_off', `${shut.name}: switched off right now`) : next();
@@ -198,7 +198,7 @@ export async function createApp(o = {}) {
     const lock = fails.length >= LOCK_N ? fails : spread.length >= LOCK_N * 3 ? spread : null;
     if (lock) { const wait = Math.ceil((lock[0] + LOCK_MS - Date.now()) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'account_locked', `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} min`); }
     failHits.set(all, [...recentFails(all), Date.now()]);
-    if (!(await guess(failHits, key, fails, async () => (await verifyPassword(password, u ? u.pass_hash : DUMMY_HASH)) && !!u))) return err(res, 401, 'bad_credentials', 'Wrong email or password');
+    if (!(await guess(failHits, key, fails, async () => (await verifyPassword(password, u ? u.pass_hash : DUMMY_HASH)) && !!u))) { if (u?.role === 'admin') wrongAdmin(); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
     failHits.get(all)?.pop(); remember(key); if (!held && isWeak(u.pass_hash)) store.rehash(u.id, await hashPassword(password));
     res.json(session(u));
   }));
@@ -293,7 +293,7 @@ export async function createApp(o = {}) {
   };
   /** Removes a fan and everything they left, here and on every open page. */
   const forgetFan = (id) => {
-    const chat = store.deleteUser(id); if (!chat) return false;
+    const chat = store.deleteUser(id); if (!chat) return false; if (content.isMuted(id)) content.mute(id, false);
     for (const c of chat) hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id: c });
     hub.publish('demo', { type: 'leaderboard', matchId: 'demo', entries: store.leaderboard('demo', 10) }); return true;
   };
@@ -510,6 +510,7 @@ export async function createApp(o = {}) {
     if (!text || text.length > 280) return err(res, 400, 'invalid_text', 'Message must be 1–280 characters');
     const wait = window(chatHits, req.user.id, 5, 10000);
     if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', `Slow down — try again in ${wait}s`);
+    if (content.isMuted(req.user.id)) return err(res, 403, 'muted', 'You cannot send messages in the chat');
     const verdict = await ai.moderate(text);
     if (verdict.blocked) return err(res, 422, 'blocked', 'Message blocked by moderation');
     if (!store.userById(req.user.id)) return err(res, 401, 'unauthorized', 'Sign in required'); // removed while the message was being checked
@@ -538,16 +539,22 @@ export async function createApp(o = {}) {
   });
 
   /* ---- the admin panel at /admin. It has its own sign-in; see auth.panel ---- */
-  const ADMIN_TRIES = 5, ADMIN_HOURS = 4;
-  const today = () => new Date().toISOString().slice(0, 10), wrongToday = () => { const [d, n] = (store.getMeta('admin_wrong') ?? '').split(':'); return d === today() ? Number(n) : 0; };
+  const ADMIN_TRIES = 5, ADMIN_ALL = 30, ADMIN_HOURS = 4;
+  const today = () => new Date().toISOString().slice(0, 10), wrongToday = () => { const [d, n] = (store.getMeta('admin_wrong') ?? '').split(':'); return d === today() ? Number(n) : 0; }, wrongAdmin = () => store.setMeta('admin_wrong', `${today()}:${wrongToday() + 1}`);
+  const adminHomes = () => JSON.parse(store.getMeta('admin_homes') ?? '[]'); // where the admin has signed in from, scrambled, so a restart remembers it
   const adminCookie = (req, value, age) => `kb_admin=${value}; Path=/api/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
   app.post('/api/admin/login', later(async (req, res) => {
     // counted per address, not per email, so a stranger guessing cannot lock the real admin out
     const now = Date.now(), fails = (adminFails.get(req.from) ?? []).filter((t) => now - t < LOCK_MS);
     if (fails.length >= ADMIN_TRIES) { const wait = Math.ceil((fails[0] + LOCK_MS - now) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'locked', `Too many wrong tries. Try again in ${Math.ceil(wait / 60)} min`); }
+    // guesses spread over many addresses: a new address has to wait, one the admin used before does not
+    const home = privacy.blind(`admin-home|${req.from}`), all = (adminFails.get('all') ?? []).filter((t) => now - t < LOCK_MS);
+    if (all.length >= ADMIN_ALL && !adminHomes().includes(home)) { const wait = Math.ceil((all[0] + LOCK_MS - now) / 1000); return res.set('retry-after', String(wait)) && err(res, 429, 'locked', `Too many wrong tries. Try again in ${Math.ceil(wait / 60)} min`); }
+    adminFails.set('all', [...all, now]);
     const { email, password } = credentials(req.body), u = store.userByEmail(email), admin = u?.role === 'admin' ? u : null;
     const ok = await guess(adminFails, req.from, fails, async () => password.length <= 128 && (await verifyPassword(password, admin ? admin.pass_hash : DUMMY_HASH)) && !!admin);
-    if (!ok) { store.setMeta('admin_wrong', `${today()}:${wrongToday() + 1}`); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
+    if (!ok) { wrongAdmin(); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
+    adminFails.get('all')?.pop(); if (!adminHomes().includes(home)) store.setMeta('admin_homes', JSON.stringify([home, ...adminHomes()].slice(0, 10))); noted('Signed in to the admin panel');
     if (isWeak(admin.pass_hash)) store.rehash(admin.id, await hashPassword(password));
     const token = signToken({ panel: true, sub: admin.id, v: admin.tokenV, g: Number(store.getMeta('admin_gen') ?? 0) }, secret, ADMIN_HOURS * 3600);
     res.set('set-cookie', adminCookie(req, token, ADMIN_HOURS * 3600)).json({ ok: true });
@@ -555,7 +562,7 @@ export async function createApp(o = {}) {
   /** What was changed in the panel, newest first. No email, phone or member name goes in. */
   const noteList = () => JSON.parse(store.getMeta('admin_log') ?? '[]'), noted = (text) => store.setMeta('admin_log', JSON.stringify([{ ts: Date.now(), text }, ...noteList()].slice(0, 60)));
   app.use('/api/admin', auth.panel); // everything below needs the panel session
-  app.post('/api/admin/logout', (req, res) => { store.setMeta('admin_gen', Number(store.getMeta('admin_gen') ?? 0) + 1); res.set('set-cookie', adminCookie(req, '', 0)).sendStatus(204); });
+  app.post('/api/admin/logout', (req, res) => { noted('Signed out on every device'); store.setMeta('admin_gen', Number(store.getMeta('admin_gen') ?? 0) + 1); res.set('set-cookie', adminCookie(req, '', 0)).sendStatus(204); });
   const AHEAD = 20, brief = (no) => { const f = fixtureOf(no); return { matchNo: no, competition: f.competition, venue: `${f.venue.name}, ${f.venue.city}`, teams: f.teams.map(({ name, short, logo }) => ({ name, short, logo })), added: !!f.added, booked: store.bookedFor('demo', no) }; };
   app.get('/api/admin/overview', (_req, res) => {
     const cur = curNo('demo'), st = store.getState('demo'), sb = scoreboard(store.ballsOfInnings('demo', st.innings)), day = new Date().setHours(0, 0, 0, 0);
@@ -597,7 +604,15 @@ export async function createApp(o = {}) {
     const id = Number(req.params.chatId); if (!store.deleteChat('demo', id)) return err(res, 404, 'not_found', 'That message is already gone');
     store.touch(); noted('Removed a chat message'); hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id }); res.json({ removed: id });
   });
-  app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }) })); // names only: never an email or a phone number
+  const setChat = (res, id, on) => {
+    const u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone'); if (u.role === 'admin') return err(res, 409, 'admin', 'The admin account can always chat');
+    content.mute(id, !on); noted(on ? 'Let a fan chat again' : 'Stopped a fan from chatting'); res.json({ muted: !on });
+  };
+  app.post('/api/admin/chat/:chatId/mute', (req, res) => { const by = store.chatBy('demo', Number(req.params.chatId)); return by === null ? err(res, 404, 'not_found', 'That message is already gone') : setChat(res, by, false); });
+  app.put('/api/admin/members/:userId/chat', (req, res) => (typeof req.body?.on === 'boolean' ? setChat(res, Number(req.params.userId), req.body.on) : err(res, 400, 'invalid', 'Send on as true or false')));
+  app.get('/api/admin/tickets', (_req, res) => { const rows = store.bookings('demo', curNo('demo')); res.json({ seats: rows.reduce((n, x) => n + x.seats, 0), bookings: rows.reduce((n, x) => n + x.bookings, 0), matches: rows.map((x) => ({ ...brief(x.matchNo), seats: x.seats, bookings: x.bookings, total: x.total, live: x.matchNo === curNo('demo') })) }); }); // totals only: never who booked
+  app.delete('/api/admin/tickets/:no', (req, res) => { const no = Number(req.params.no), n = Number.isInteger(no) && no >= curNo('demo') ? store.cancelTickets('demo', no) : 0; if (!n) return err(res, 404, 'not_found', 'No bookings for that match'); store.touch(); noted(`Cancelled the bookings for ${versus(no)}`); res.json({ cancelled: n }); });
+  app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }).map((m) => ({ ...m, muted: content.isMuted(m.id) })) })); // names only: never an email or a phone number
   app.delete('/api/admin/members/:userId', (req, res) => {
     const id = Number(req.params.userId), u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone');
     if (!forgetFan(id)) return err(res, 409, 'admin', 'The admin account cannot be removed');
@@ -669,7 +684,7 @@ export async function createApp(o = {}) {
   app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(str(req.body?.endpoint)); res.sendStatus(204); });
 
   app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));
-  app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); else if (p.endsWith('.woff2')) r.set('cache-control', 'public, max-age=31536000, immutable'); } }));
+  app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (/admin\.html$/i.test(p)) r.set({ 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' }); else if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); else if (p.endsWith('.woff2')) r.set('cache-control', 'public, max-age=31536000, immutable'); } }));
   app.use((e, _req, res, next) => (res.headersSent ? next(e) : e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : e.type === 'entity.too.large' ? err(res, 413, 'too_large', 'Request body is too large') : e.status >= 400 && e.status < 500 ? err(res, e.status, 'bad_request', 'The request could not be read') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
 
   await hub.initRedis();

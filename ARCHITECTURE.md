@@ -159,7 +159,7 @@ erDiagram
 
 ## Security in short
 
-Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of sign-ins cannot slow the match. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. The admin panel has a separate session in a cookie that scripts cannot read. More in the [README](README.md#security-and-privacy).
+Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of sign-ins cannot slow the match. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. The admin panel has a separate session in a cookie that scripts cannot read, and no other website is allowed to call its API. More in the [README](README.md#security-and-privacy).
 
 ## How it is tested
 

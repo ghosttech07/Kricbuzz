@@ -70,34 +70,58 @@ function ask(name, fields, save, run) {
 const both = (t) => COUNTRIES.has(t);
 const groups = () => [{ name: 'Countries, men', teams: [...COUNTRIES].filter((t) => !t.women) }, { name: 'Countries, women', teams: [...COUNTRIES].filter((t) => t.women) }, ...SERIES.filter((s) => !s.custom && s.hasTable && !s.teams.some(both)).map((s) => ({ name: s.name, teams: s.teams }))];
 
-const JOBS = [['matches', 'Add a match', () => addMatch(), 'matches'], ['news', 'Write a story', () => writeStory(), 'news'], ['players', 'Add a player', () => openPlayer(), 'people'], ['notice', 'Put up a notice', null, 'bell'], ['theme', 'Change the colours', null, 'drop'], ['parts', 'Show or hide a part', null, 'eye']];
+/** Jobs the search on Home can open straight away: words to look for, the section, and the form. */
+const JOBS = [['Add a match', 'matches', () => addMatch(), 'new fixture'], ['Write a story', 'news', () => writeStory(), 'new article post'], ['Add a player', 'players', () => openPlayer(), 'new squad team'], ['Add a series', 'series', () => addSeries(), 'new tournament tour cup'], ['Set ranking points', 'rankings', null, 'icc'], ['Pause or start the match', 'live', null, 'stop play resume'], ['Bowl a ball by hand', 'live', null, 'simulate over'], ['Change the match speed', 'live', null, 'slow fast'], ['Stop a fan from chatting', 'members', null, 'mute block ban'], ['Delete a member', 'members', null, 'remove account ban'], ['Cancel ticket bookings', 'tickets', null, 'seats refund'], ['Check the AI models', 'system', null, 'gemini groq key limit'], ['Sign out on every device', 'security', null, 'log out session']];
 const ago = (ts) => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : here(ts); };
 const changes = (n) => (data.log.length ? h('ul', { class: 'list log' }, data.log.slice(0, n).map((x) => h('li', {}, h('div', {}, h('b', {}, x.text)), h('time', {}, ago(x.ts))))) : h('p', { class: 'empty' }, 'Nothing has been changed yet.'));
 const setRun = (next, said) => async () => { await api('/live', 'PUT', { ...data.live.run, ...next }); return said; };
 /** What needs the admin's eye, in plain words. Empty when all is well. */
 function attention() {
   const d = data, out = [], add = (t, s, to, word, fine) => out.push(h('li', { class: fine ? 'fine' : null }, ic(fine ? 'eye' : 'warn'), h('div', {}, h('b', {}, t), h('small', {}, s)), h('a', { class: 'go', href: `#${to}` }, word)));
-  if (d.live.run.paused) add('The live match is paused', 'Fans see no new balls until you start it.', 'system', 'Open');
+  if (d.live.run.paused) add('The live match is paused', 'Fans see no new balls until you start it.', 'live', 'Open');
   if (!d.backup) add('Accounts are not backed up', 'A restart of the server can wipe them. Add the Redis address in Render.', 'system', 'See');
   if (!d.ai.some((x) => x.ready)) add('The AI is not answering', d.ai.length ? 'Its free limit is used up for now. Built-in texts are used.' : 'No AI key is set. Built-in texts are used.', 'system', 'See');
-  if (d.wrongTries >= 5) add(`${num(d.wrongTries)} wrong admin sign-ins today`, 'If that was not you, choose a new admin password in Render.', 'system', 'See');
+  if (d.wrongTries >= 5) add(`${num(d.wrongTries)} wrong admin sign-ins today`, 'If that was not you, choose a new admin password in Render.', 'security', 'See');
   if (d.content.hidden.length) add(`${many(d.content.hidden.length, 'part')} of the app ${d.content.hidden.length === 1 ? 'is' : 'are'} hidden`, 'Fans cannot open them.', 'parts', 'Open', true);
   if (d.content.notice) add('A notice is up', d.content.notice.text, 'notice', 'Open', true);
   return out;
 }
+let finding = '';
+/** Every section with what it is for, under its area. Typing narrows it, and finds single jobs too. */
+function directory() {
+  const box = h('div', { class: 'dir' }), input = h('input', { type: 'search', placeholder: 'Find a setting, like pause or colours', 'aria-label': 'Find a setting', maxlength: 40, autocomplete: 'off', oninput: () => { finding = input.value; draw(); } }); input.value = finding;
+  const draw = () => {
+    const q = finding.trim().toLowerCase(), hit = (...w) => q.split(/\s+/).every((x) => w.join(' ').toLowerCase().includes(x));
+    if (!q) return box.replaceChildren(...AREAS.slice(1).map(([name, , , p]) => h('section', {}, h('h3', {}, name), menu(p))));
+    const jobs = JOBS.filter(([t, , , w]) => hit(t, w)), found = PAGES.filter(([k, t, , , , sub]) => k !== 'home' && sub && hit(k, t, sub));
+    box.replaceChildren(jobs.length || found.length ? h('ul', { class: 'menu' }, jobs.map(([t, k, open]) => entry(k, t, `In ${titleOf(k)}`, 'go', open)), found.map(([k, t, , , icon, sub]) => entry(k, t, sub, icon))) : h('p', { class: 'empty' }, 'Nothing found. Try another word, like match, news, chat or colour.'));
+  };
+  draw(); return h('section', { class: 'card' }, h('h3', {}, 'Where is everything?'), input, box);
+}
+const entry = (k, t, sub, icon, open) => h('li', {}, h('a', { href: `#${k}`, onclick: () => { after = open ?? null; } }, ic(icon), h('span', {}, h('b', {}, t), h('small', {}, sub))));
+const menu = (p) => h('ul', { class: 'menu' }, p.map(([k, t, , , icon, sub]) => entry(k, t, sub, icon)));
+/** What a phone shows when an area is tapped: its sections, each with what it is for. */
+const landing = (name, p) => [head(name), card(null, menu(p))];
+const scoreCard = (...more) => { const l = data.live, off = l.run.paused; return card(null, h('div', { class: off ? 'live off' : 'live' }, h('h3', {}, off ? 'Paused' : 'Live now'), h('small', {}, `${l.competition}, match ${l.matchNo}`)), h('div', { class: 'sides' }, l.teams.map((t) => h('div', {}, h('img', { src: t.logo, alt: '', width: 48, height: 48 }), h('b', {}, t.name)))), h('p', { class: 'score' }, l.score), more); };
 function home() {
-  const d = data, c = d.counts, l = d.live, off = l.run.paused, look = attention(), tile = ([n, t]) => h('div', {}, h('b', {}, num(n)), h('span', {}, t));
-  return [head('Home'),
-    h('div', { class: 'duo' }, card(null, h('div', { class: off ? 'live off' : 'live' }, h('h3', {}, off ? 'Paused' : 'Live now'), h('small', {}, `${l.competition}, match ${l.matchNo}`)), h('div', { class: 'sides' }, l.teams.map((t) => h('div', {}, h('img', { src: t.logo, alt: '', width: 48, height: 48 }), h('b', {}, t.name)))), h('p', { class: 'score' }, l.score),
-      h('div', { class: 'row3' }, [1, 6, 30].map((n) => now(n === 1 ? 'Bowl 1 ball' : `Bowl ${n}`, async () => `${many((await api('/bowl', 'POST', { balls: n })).bowled, 'ball')} bowled`)))),
-    h('div', { class: 'jobs' }, JOBS.map(([k, t, open, icon]) => h('a', { href: `#${k}`, onclick: () => { after = open; } }, ic(icon), t)))),
-    look.length ? card('Have a look', h('ul', { class: 'list look' }, look)) : null,
+  const d = data, c = d.counts, look = attention(), tile = ([n, t]) => h('div', {}, h('b', {}, num(n)), h('span', {}, t));
+  return [head('Home', 'What is happening now, and the way to everything you can change.'),
+    h('div', { class: 'duo' }, scoreCard(h('a', { class: 'btn wide', href: '#live' }, 'Control the live match')),
+      card('Needs your attention', look.length ? h('ul', { class: 'list look' }, look) : h('p', { class: 'empty yes' }, 'Everything is fine.'))),
     card(null, h('div', { class: 'tiles' }, [[d.fansOnline, 'Watching now'], [c.members, 'Members'], [c.joinedToday, 'Joined today'], [c.joinedWeek, 'Joined this week'], [c.predictions, 'Predictions'], [c.tickets, 'Ticket bookings']].map(tile))),
-    card('Your last changes', changes(5))];
+    directory()];
+}
+
+function live() {
+  const run = data.live.run, flip = now(run.paused ? 'Start the match' : 'Pause the match', setRun({ paused: !run.paused }, run.paused ? 'The match goes on' : 'The match is paused')); flip.classList.add('run'); if (run.paused) flip.classList.add('main'); flip.prepend(ic(run.paused ? 'play' : 'pause'));
+  return [head('Live match', 'The match every fan is watching right now.'), scoreCard(),
+    card('Pause or start', h('p', { class: 'lead' }, run.paused ? 'The match is standing still. Fans see that it is paused.' : 'Balls come by themselves. Pausing stops them for every fan.'), flip),
+    card('Speed', h('p', { class: 'lead' }, 'How fast the balls come: slow is one every 2.9 seconds, normal 2.5, fast 1.'), h('div', { style: 'margin-top:12px' }, seg('Speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], run.speed, (v) => setRun({ speed: v }, `Speed: ${v}`)().then((t) => { toast(t); return show(); }).catch(oops)))),
+    card('Bowl by hand', h('p', { class: 'lead' }, 'Plays extra balls at once. Useful to reach the end of an over or an innings. It cannot be undone.'), h('div', { class: 'row3' }, [1, 6, 30].map((n) => now(n === 1 ? '1 ball' : `${n} balls`, async () => `${many((await api('/bowl', 'POST', { balls: n })).bowled, 'ball')} bowled`))))];
 }
 
 function matches() {
-  return [head('Matches', 'The next 20 matches, in the order they are played. The live one cannot be changed.', ['Add match', () => addMatch()]), card(null, list(data.upcoming.map((m) => li(null, pair(m), [`Match ${m.matchNo}, ${m.competition}`, m.venue, m.added ? mine('Added by you') : null, m.booked ? `${many(m.booked, 'seat')} booked` : null],
+  return [head('Coming matches', 'The next 20 matches, in the order they are played. The live one cannot be changed.', ['Add match', () => addMatch()]), card(null, list(data.upcoming.map((m) => li(null, pair(m), [`Match ${m.matchNo}, ${m.competition}`, m.venue, m.added ? mine('Added by you') : null, m.booked ? `${many(m.booked, 'seat')} booked` : null],
     h('div', { class: 'acts' }, edit(title(m), () => addMatch(m)), sure('Remove', title(m), m.booked ? `The ${many(m.booked, 'booked seat')} will be cancelled, and the later matches move up by one.` : 'The later matches move up by one.', async () => { const r = await api(`/matches/${m.matchNo}`, 'DELETE'); return r.cancelled ? `Match removed, ${many(r.cancelled, 'booking')} cancelled` : 'Match removed'; }))))))];
 }
 /** One form for a new match and for changing a coming one. */
@@ -164,7 +188,7 @@ async function news() {
 const KINDS = [['recap', 'Written recap'], ['en', 'Spoken summary, English'], ['hi', 'Spoken summary, Hindi'], ['kn', 'Spoken summary, Kannada'], ['te', 'Spoken summary, Telugu'], ['ta', 'Spoken summary, Tamil']], BY = { you: 'Written by you', ai: 'Written by AI', 'built-in': 'Written from the scorecard' };
 async function reports() {
   const { reports: rows, voice, votes } = await api('/reports'), any = Object.values(votes).some((v) => v.up || v.down);
-  return [head('AI reports', 'What fans read and hear after a match. Correct the words, or have them written again.'), card('What fans think of the spoken summary', any ? h('dl', {}, KINDS.slice(1).map(([k, t]) => h('div', {}, h('dt', {}, t.split(', ')[1]), h('dd', {}, votes[k].up || votes[k].down ? `${num(votes[k].up)} liked, ${num(votes[k].down)} did not` : 'No votes yet')))) : h('p', { class: 'empty' }, 'No votes yet. Fans can like or dislike a summary after they listen.')),
+  return [head('Match reports', 'The recap fans read and the summary they hear after a match. Correct the words, or have them written again.'), card('What fans think of the spoken summary', any ? h('dl', {}, KINDS.slice(1).map(([k, t]) => h('div', {}, h('dt', {}, t.split(', ')[1]), h('dd', {}, votes[k].up || votes[k].down ? `${num(votes[k].up)} liked, ${num(votes[k].down)} did not` : 'No votes yet')))) : h('p', { class: 'empty' }, 'No votes yet. Fans can like or dislike a summary after they listen.')),
     card(null, list(rows.map((r) => li(null, pair(r), [r.result, r.by === 'you' ? mine(BY.you) : BY[r.by]], btn('Open', () => openReport(r, voice), title(r)))), 'The first report comes when a match ends.'))];
 }
 /** Plays the words fans hear now. The clip is only made when Listen is pressed, because each one costs a little. */
@@ -188,17 +212,27 @@ async function openReport(r, voice) {
 async function predictions() {
   const d = await api('/predictions'), all = (c) => Object.values(c).reduce((a, b) => a + b, 0), o = d.open, n = o ? all(o.counts) : 0;
   return [head('Predictions', 'What fans think the next over will bring. Totals only, never who picked what.'),
-    card(o ? `${o.team}, over ${o.over + 1}` : 'Next over', o ? [h('div', { class: 'bars' }, BUCKETS.map((k) => h('div', {}, h('span', {}, `${k} runs`), h('u', {}, h('i', { style: `width:${n ? (100 * o.counts[k]) / n : 0}%` })), h('b', {}, o.counts[k])))), h('p', { class: 'note' }, n ? `${many(n, 'prediction')} so far` : 'No predictions for this over yet')] : h('p', { class: 'empty' }, 'The next innings opens for predictions soon.')),
+    card(o ? `Next to predict: ${o.team}, over ${o.over + 1}` : 'Next over', o ? [h('div', { class: 'bars' }, BUCKETS.map((k) => h('div', {}, h('span', {}, `${k} runs`), h('u', {}, h('i', { style: `width:${n ? (100 * o.counts[k]) / n : 0}%` })), h('b', {}, o.counts[k])))), h('p', { class: 'note' }, n ? `${many(n, 'prediction')} so far` : 'No predictions for this over yet')] : h('p', { class: 'empty' }, 'The next innings opens for predictions soon.')),
     card('Finished overs', list(d.recent.map((x) => li(null, `${x.team}, over ${x.over + 1}`, [`Match ${x.matchNo}, ${x.runs} runs`], h('span', { class: 'pts' }, `${x.counts[x.actual]} of ${all(x.counts)} right`))), 'No finished predictions yet.')),
     card('Leaderboard', list(d.top.map((x, i) => li(h('span', { class: 'num' }, i + 1), x.name, [many(x.predictions, 'prediction')], h('span', { class: 'pts' }, many(x.points, 'point')))), 'Nobody has predicted yet.'))];
 }
-const chat = () => [head('Fan chat', 'The newest 30 messages. A removed message disappears for everyone.'), card(null, list(data.chat.map((m) => li(null, m.name, [h('small', { 'data-id': m.id }, m.text)], sure('Remove', `the message from ${m.name}`, 'It disappears for everyone. This cannot be undone.', async () => { await api(`/chat/${m.id}`, 'DELETE'); return 'Message removed'; }))), 'No messages yet.'))];
+const chat = () => [head('Fan chat', 'The newest 30 messages. You can remove a message, or stop the fan who wrote it from chatting.'), card(null, list(data.chat.map((m) => li(null, m.name, [h('small', { 'data-id': m.id }, m.text), ago(m.ts)], h('div', { class: 'acts' },
+  h('button', { class: 'btn ib', type: 'button', title: 'Stop from chatting', 'aria-label': `Stop ${m.name} from chatting`, onclick: () => ask(`Stop ${m.name} from chatting?`, h('p', { class: 'lead' }, 'They can still use the rest of the app. You can let them chat again under Members.'), 'Stop chatting', async () => { await api(`/chat/${m.id}/mute`, 'POST'); return `${m.name} can no longer chat`; }) }, ic('mute')),
+  sure('Remove', `the message from ${m.name}`, 'It disappears for everyone. This cannot be undone.', async () => { await api(`/chat/${m.id}`, 'DELETE'); return 'Message removed'; })))), 'No messages yet.'))];
+
+async function tickets() {
+  const d = await api('/tickets'), open = !data.content.hidden.includes('tickets'), rs = (n) => `$${num(n)}`;
+  return [head('Tickets', 'Demo bookings for the live match and the coming ones. Totals only, never who booked. No money is taken.'),
+    card(null, h('div', { class: 'tiles two-up' }, [[d.seats, 'Seats booked'], [d.bookings, 'Bookings']].map(([n, t]) => h('div', {}, h('b', {}, num(n)), h('span', {}, t))))),
+    card('Ticket booking', h('ul', { class: 'list' }, li(null, open ? 'Fans can book' : 'Booking is closed', ['Seats already booked stay valid.'], sw('Ticket booking', open, async (on) => { await api('/sections/tickets', 'PUT', { on }); return on ? 'Booking is open' : 'Booking is closed'; })))),
+    card('Booked matches', list(d.matches.map((m) => li(null, pair(m), [m.live ? 'Being played now' : `Match ${m.matchNo}, ${m.competition}`, `${many(m.seats, 'seat')} in ${many(m.bookings, 'booking')}, ${rs(m.total)}`], sure('Cancel', `the bookings for ${title(m)}`, `${many(m.seats, 'seat')} will be cancelled for the fans who booked them. This cannot be undone.`, async () => `${many((await api(`/tickets/${m.matchNo}`, 'DELETE')).cancelled, 'booking')} cancelled`, 'Cancel bookings'))), 'Nobody has booked a seat for a coming match.'))];
+}
 
 async function members() {
   let got = (await api('/members')).members, q = '', typing = 0; const box = h('div'), more = btn('Show more', () => find(true).catch(oops)), input = h('input', { type: 'search', placeholder: 'Find by name', 'aria-label': 'Find a member by name', maxlength: 50, oninput: () => { clearTimeout(typing); typing = setTimeout(() => find().catch(oops), 250); } });
-  const draw = (last) => { more.hidden = last < 30; box.replaceChildren(list(got.map((m) => li(null, m.name, [m.role === 'admin' ? 'Admin' : `Joined ${here(m.createdAt)}`], m.role === 'admin' ? null : sure('Remove', m.name, 'The account and everything in it is deleted: predictions, chat, tickets and photo. This cannot be undone.', async () => { await api(`/members/${m.id}`, 'DELETE'); return `${m.name} removed`; }, 'Delete account'))), 'Nobody by that name.')); };
+  const draw = (last) => { more.hidden = last < 30; box.replaceChildren(list(got.map((m) => li(null, m.name, [m.role === 'admin' ? 'Admin' : `Joined ${here(m.createdAt)}`, m.muted ? h('small', { class: 'warned' }, 'Cannot chat') : null], m.role === 'admin' ? null : h('div', { class: 'acts' }, btn(m.muted ? 'Let chat' : 'Stop chat', async (e) => { const b = e.currentTarget; b.disabled = true; try { await api(`/members/${m.id}/chat`, 'PUT', { on: m.muted }); m.muted = !m.muted; toast(m.muted ? `${m.name} can no longer chat` : `${m.name} can chat again`); draw(last); } catch (x) { oops(x); b.disabled = false; } }, m.name), sure('Remove', m.name, 'The account and everything in it is deleted: predictions, chat, tickets and photo. This cannot be undone.', async () => { await api(`/members/${m.id}`, 'DELETE'); return `${m.name} removed`; }, 'Delete account')))), 'Nobody by that name.')); };
   async function find(next = false) { q = input.value.trim(); const mineQ = q, d = await api(`/members?q=${encodeURIComponent(q)}${next && got.length ? `&before=${got.at(-1).id}` : ''}`); if (mineQ !== q) return; got = next ? [...got, ...d.members] : d.members; draw(d.members.length); }
-  draw(got.length); return [head('Members', 'Emails, phone numbers and photos are private, so they are never shown here. Removing a member deletes everything in the account.'), input, card(null, box), more];
+  draw(got.length); return [head('Members', 'Everyone with an account. Emails, phone numbers and photos are private, so they are never shown here.'), input, card(null, box), more];
 }
 
 const PARTS = [['news', 'News', 'The News page'], ['play', 'Predictions and leaderboard', 'The Play page and the Predict button'], ['chat', 'Fan chat', 'Chat in the live match'], ['ask', 'Ask AI', 'Questions about the match'], ['tickets', 'Ticket booking', 'Tickets already booked stay in Account'], ['rankings', 'ICC rankings', 'The rankings pages'], ['tests', 'Test matches', 'Tests on the Matches and Series pages'], ['recap', 'AI match recap', 'The written recap of a finished match'], ['voice', 'AI match summary', 'The spoken summary in five languages']];
@@ -217,7 +251,7 @@ function theme() {
     bg.replaceChildren(seg('Background', PAGE_NAMES, draft.page, (v) => { draft.page = v; paint(); })); save.disabled = draft.color === saved.color && draft.page === saved.page; usual.hidden = !data.content.theme;
   };
   own.oninput = () => { draft.color = readable(own.value); said.textContent = draft.color === own.value ? '' : 'Made a little darker, so white words on it stay easy to read.'; paint(); }; paint();
-  return [head('Theme', 'The colour of the whole app. Wickets and errors stay red.'), h('div', { class: 'looks' }, h('div', { class: 'stack' }, card('Main colour', sws, h('div', { class: 'own' }, h('label', { for: 'ownColor' }, 'Your own colour'), own), said), card('Background', bg)), h('div', { class: 'look-see' }, card('Preview', see, h('div', { class: 'acts2' }, save, usual))))];
+  return [head('Colours', 'The colour of the whole app. Wickets and errors stay red.'), h('div', { class: 'looks' }, h('div', { class: 'stack' }, card('Main colour', sws, h('div', { class: 'own' }, h('label', { for: 'ownColor' }, 'Your own colour'), own), said), card('Background', bg)), h('div', { class: 'look-see' }, card('Preview', see, h('div', { class: 'acts2' }, save, usual))))];
 }
 function form(titleText, fields, label, run, extra) {
   const why = h('p', { class: 'bad', role: 'alert', hidden: true }), go = h('button', { class: 'btn main', type: 'submit' }, label);
@@ -225,11 +259,14 @@ function form(titleText, fields, label, run, extra) {
 }
 let kind = 'info';
 function notice() {
-  const n = data.content.notice, w = data.content.welcome, text = h('textarea', { maxlength: 160, style: 'min-height:88px' }, n?.text ?? ''), hours = h('select', {}, options([[24, 'For a day'], [1, 'For an hour'], [72, 'For three days'], [168, 'For a week'], [0, 'Until I take it down']])), kinds = h('div'), t = h('input', { maxlength: 70, value: w?.title ?? 'Live cricket, with an AI that knows the match' }), s = h('textarea', { maxlength: 140, style: 'min-height:88px' }, w?.sub ?? 'Follow every ball, ask the match anything and predict the next over.');
+  const n = data.content.notice, text = h('textarea', { maxlength: 160, style: 'min-height:88px' }, n?.text ?? ''), hours = h('select', {}, options([[24, 'For a day'], [1, 'For an hour'], [72, 'For three days'], [168, 'For a week'], [0, 'Until I take it down']])), kinds = h('div');
   const drawKind = () => kinds.replaceChildren(seg('Kind of notice', [['info', 'Normal'], ['important', 'Important']], kind, (v) => { kind = v; drawKind(); })); drawKind();
-  return [head('Notice and welcome', 'Short words that every fan sees.'),
-    form(n ? 'The notice that is up' : 'Put up a notice', [h('p', { class: 'lead' }, n ? `Shown at the top of the Matches page${n.until ? ` until ${new Date(n.until).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ' until you take it down'}.` : 'It is shown at the top of the Matches page. Fans can close it.'), field('Words', text), h('label', {}, 'Kind'), kinds, field('How long', hours)], n ? 'Save the notice' : 'Put it up', async () => { await api('/notice', 'PUT', { text: text.value, kind, hours: Number(hours.value) }); return 'The notice is up'; }, n ? now('Take it down', async () => { await api('/notice', 'DELETE'); return 'The notice is down'; }) : null),
-    form('Welcome screen', [h('p', { class: 'lead' }, 'What a fan reads on the first visit.'), field('Headline', t), field('Line under it', s)], 'Save', async () => { await api('/welcome', 'PUT', { title: t.value, sub: s.value }); return 'Welcome screen saved'; }, w ? now('Back to the usual', async () => { await api('/welcome', 'DELETE'); return 'The usual words are back'; }) : null)];
+  return [head('Notice', 'A short message at the top of the Matches page, for every fan.'),
+    form(n ? 'The notice that is up' : 'Put up a notice', [h('p', { class: 'lead' }, n ? `Shown at the top of the Matches page${n.until ? ` until ${new Date(n.until).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ' until you take it down'}.` : 'It is shown at the top of the Matches page. Fans can close it.'), field('Words', text), h('label', {}, 'Kind'), kinds, field('How long', hours)], n ? 'Save the notice' : 'Put it up', async () => { await api('/notice', 'PUT', { text: text.value, kind, hours: Number(hours.value) }); return 'The notice is up'; }, n ? now('Take it down', async () => { await api('/notice', 'DELETE'); return 'The notice is down'; }) : null)];
+}
+function welcome() {
+  const w = data.content.welcome, t = h('input', { maxlength: 70, value: w?.title ?? 'Live cricket, with an AI that knows the match' }), s = h('textarea', { maxlength: 140, style: 'min-height:88px' }, w?.sub ?? 'Follow every ball, ask the match anything and predict the next over.');
+  return [head('Welcome screen', 'The first words a new fan reads.'), form('The words', [field('Headline', t), field('Line under it', s)], 'Save', async () => { await api('/welcome', 'PUT', { title: t.value, sub: s.value }); return 'Welcome screen saved'; }, w ? now('Back to the usual', async () => { await api('/welcome', 'DELETE'); return 'The usual words are back'; }) : null)];
 }
 const AI_SAYS = { working: ['Working', 'yes'], unused: ['Ready, not used yet', 'yes'], limit: ['Free limit for the day used up', 'no'], busy: ['Asked too fast, back in a minute', 'no'], key: ['Key not accepted', 'no'], trouble: ['Did not answer', 'no'] };
 let aiOpen = false;
@@ -246,27 +283,43 @@ function aiList(ai) {
   box.open = aiOpen; return box;
 }
 function system() {
-  const d = data, run = d.live.run, hr = Math.floor(d.uptimeSec / 3600), mi = Math.floor(d.uptimeSec / 60) % 60, row = ([k, v, ok]) => h('div', {}, h('dt', {}, k), h('dd', { class: ok == null ? null : ok ? 'yes' : 'no' }, v));
-  const flip = now(run.paused ? 'Start the match' : 'Pause the match', setRun({ paused: !run.paused }, run.paused ? 'The match goes on' : 'The match is paused')); flip.classList.add('run'); flip.prepend(ic(run.paused ? 'play' : 'pause'));
-  return [head('System', 'How the live match runs, and whether everything behind the app is working.'), h('div', { class: 'duo' },
-    card('Live match', h('p', { class: 'lead' }, 'How fast the balls come.'), h('div', { style: 'margin-top:12px' }, seg('Speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], run.speed, (v) => setRun({ speed: v }, `Speed: ${v}`)().then((t) => { toast(t); return show(); }).catch(oops))), flip),
-    card('Is everything working?', h('dl', {}, [['Live match', run.paused ? 'Paused' : `Running, ball ${num(d.lastSeq)}`, !run.paused], ['Server running for', hr ? `${hr} h ${mi} min` : `${mi} min`], ...(d.ai.length ? [] : [['AI models', 'No key set', false]])].map(row)), d.ai.length ? aiList(d.ai) : null, h('dl', {}, [['Voice (Sarvam)', d.voice ? 'On' : 'No key set', !!d.voice], ['Backup (Redis)', d.backup ? 'On' : 'Not set up', !!d.backup], ['Wrong admin sign-ins today', num(d.wrongTries)]].map(row)))),
-    card('Everything changed lately', changes(30))];
+  const d = data, hr = Math.floor(d.uptimeSec / 3600), mi = Math.floor(d.uptimeSec / 60) % 60, row = ([k, v, ok]) => h('div', {}, h('dt', {}, k), h('dd', { class: ok == null ? null : ok ? 'yes' : 'no' }, v));
+  return [head('Health', 'Whether everything behind the app is working.'),
+    card('The app', h('dl', {}, [['Live match', d.live.run.paused ? 'Paused' : `Running, ball ${num(d.lastSeq)}`, !d.live.run.paused], ['Server running for', hr ? `${hr} h ${mi} min` : `${mi} min`], ['Backup (Redis)', d.backup ? 'On' : 'Not set up', !!d.backup]].map(row))),
+    card('AI', d.ai.length ? aiList(d.ai) : null, h('dl', {}, [...(d.ai.length ? [] : [['AI models', 'No key set', false]]), ['Voice (Sarvam)', d.voice ? 'On' : 'No key set', !!d.voice]].map(row)))];
+}
+function security() {
+  return [head('Security', 'Who can get in, and everything that was done here.'),
+    card('Who can open this panel', h('ul', { class: 'facts' }, ['Only the admin email with the admin password. No code, Google account or link opens it.', 'Five wrong tries from one place, or thirty from anywhere, and new places wait 15 minutes.', 'It asks for the password on every visit, and signs you out after 30 minutes without use.', 'To change the password, open Render, then Environment, and edit ADMIN_PASSWORD.'].map((t) => h('li', {}, t))), h('dl', {}, h('div', {}, h('dt', {}, 'Wrong tries today'), h('dd', {}, num(data.wrongTries))))),
+    card('Sign out everywhere', h('p', { class: 'lead' }, 'Ends the admin session on every device, this one too.'), btn('Sign out on every device', () => $('#out').click())),
+    card('What was done here', changes(30))];
 }
 
-/* ---- five areas. Each has its sections; `live` ones are drawn again every 5 seconds ---- */
-const AREAS = [['Home', 'home', [['home', 'Home', home, true]]], ['Cricket', 'matches', [['matches', 'Matches', matches, true], ['series', 'Series', series], ['players', 'Players', players], ['rankings', 'Rankings', rankings]]], ['News', 'news', [['news', 'Stories', news], ['reports', 'AI reports', reports]]], ['Fans', 'people', [['members', 'Members', members], ['chat', 'Fan chat', chat, true], ['predictions', 'Predictions', predictions, true]]], ['App', 'gear', [['theme', 'Theme', theme], ['notice', 'Notice', notice], ['parts', 'Show/hide', parts], ['system', 'System', system, true]]]];
-const PAGES = AREAS.flatMap(([, , p]) => p), page = () => PAGES.find(([k]) => k === location.hash.slice(1)) ?? PAGES[0], areaOf = (k) => AREAS.find(([, , p]) => p.some((x) => x[0] === k));
+/* ---- Home and four areas. Each section: address, name, what draws it, drawn again every 5 seconds or not, icon, what it is for ---- */
+const AREAS = [['Home', 'home', 'home', [['home', 'Home', home, true, 'home', '']]],
+  ['Cricket', 'matches', 'cricket', [
+    ['live', 'Live match', live, true, 'play', 'Pause it, change the speed or bowl by hand'], ['matches', 'Coming matches', matches, true, 'matches', 'Add, change or remove the next 20 matches'],
+    ['series', 'Series', series, false, 'trophy', 'Tournaments and tours, and when they are on'], ['players', 'Players', players, false, 'shirt', 'Every team and who plays for it'], ['rankings', 'Rankings', rankings, false, 'rank', 'Points of teams, batters and bowlers']]],
+  ['Content', 'news', 'content', [
+    ['news', 'News', news, false, 'news', 'Write stories, and hide automatic ones'], ['reports', 'Match reports', reports, false, 'doc', 'The written recap and spoken summary by AI'],
+    ['notice', 'Notice', notice, false, 'bell', 'A message for every fan on the Matches page'], ['welcome', 'Welcome screen', welcome, false, 'hand', 'The first words a new fan reads']]],
+  ['Fans', 'people', 'fans', [
+    ['members', 'Members', members, false, 'people', 'Find a fan, stop them chatting, delete an account'], ['chat', 'Fan chat', chat, true, 'chat', 'Read the newest messages and remove bad ones'],
+    ['predictions', 'Predictions', predictions, true, 'target', 'What fans expect, and the leaderboard'], ['tickets', 'Tickets', tickets, false, 'ticket', 'Seats booked for each match']]],
+  ['App', 'gear', 'app', [
+    ['theme', 'Colours', theme, false, 'drop', 'The main colour and background'], ['parts', 'Show and hide', parts, false, 'eye', 'Switch parts of the app on or off'],
+    ['system', 'Health', system, true, 'server', 'Server, backup and AI models'], ['security', 'Security', security, true, 'lock', 'Who can get in, and what was changed']]]];
+const LANDINGS = AREAS.slice(1).map(([name, , key, p]) => [key, name, () => landing(name, p)]);
+const PAGES = [...AREAS.flatMap(([, , , p]) => p), ...LANDINGS], page = () => PAGES.find(([k]) => k === location.hash.slice(1)) ?? PAGES[0], areaOf = (k) => AREAS.find(([, , key, p]) => key === k || p.some((x) => x[0] === k)), titleOf = (k) => PAGES.find((x) => x[0] === k)[1];
 let after = null; // a form to open once the section it belongs to is there
 const link = (k, ...kids) => h('a', { href: `#${k}`, 'data-k': k, onclick: () => go(k) }, kids);
-$('#nav').append(...AREAS.map(([name, icon, p]) => { const top = link(p[0][0], ic(icon), h('span', {}, name)); top.classList.add('top'); return h('div', { class: p.length > 1 ? 'area' : 'area alone' }, top, p.length > 1 ? h('div', { class: 'kids' }, p.map(([k, t]) => link(k, t))) : null); }));
+$('#nav').append(...AREAS.map(([name, icon, key, p]) => { const top = link(key, ic(icon), h('span', {}, name)); top.classList.add('top'); return h('div', { class: p.length > 1 ? 'area' : 'area alone' }, top, p.length > 1 ? h('div', { class: 'kids' }, p.map(([k, t, , , i]) => link(k, ic(i), h('span', {}, t)))) : null); }));
 /** A tap on the section that is already open goes to its top and brings it up to date. */
 function go(k) { if (page()[0] === k) { scrollTo(0, 0); show().catch(trouble); } }
 function mark() {
-  const at = page()[0], area = areaOf(at), tabs = $('#tabs'), want = area[2].length > 1 ? area[2] : [];
-  if (tabs.dataset.of !== area[0]) { tabs.dataset.of = area[0]; tabs.replaceChildren(...want.map(([k, t]) => link(k, t))); }
-  for (const a of document.querySelectorAll('#nav a,#tabs a')) if (a.dataset.k === at) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-  [...$('#nav').children].forEach((e, i) => e.classList.toggle('in', AREAS[i] === area)); const on = tabs.querySelector('[aria-current]'); if (on) tabs.scrollTo({ left: on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2 });
+  const at = page()[0], area = areaOf(at), back = $('#back'), inside = area[2] !== at; back.hidden = !inside; if (inside) { back.href = `#${area[2]}`; back.lastElementChild.textContent = area[0]; }
+  for (const a of document.querySelectorAll('#nav a')) if (a.dataset.k === at) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  [...$('#nav').children].forEach((e, i) => e.classList.toggle('in', AREAS[i] === area)); document.title = `${page()[1]}, Krikbuzz admin`;
 }
 
 async function load() { data = await api('/overview'); registerContent(data.content); registerSeasons(data.seasons); }
@@ -285,13 +338,15 @@ async function show(fresh = true, quiet = false) {
 }
 const trouble = (x) => { if (!x.out && data) $('#body').replaceChildren(card(null, h('p', { class: 'bad', role: 'alert' }, x.message), h('div', { class: 'row3' }, btn('Try again', () => show().catch(trouble))))); };
 addEventListener('hashchange', () => {
-  if (!data) return; const open = after; after = null; draft = null; seek = ''; if ($('#dlg').open) $('#dlg').close(); mark();
+  if (!data) return; const open = after; after = null; draft = null; seek = ''; finding = ''; if ($('#dlg').open) $('#dlg').close(); mark();
   const slow = setTimeout(() => $('#body').replaceChildren(head(page()[1])[0], h('div', { class: 'wait', role: 'status', 'aria-label': 'Loading' }, h('i'), h('i'), h('i'))), 150); // drawn at once from what is known, then brought up to date
   show(false).then(() => { scrollTo(0, 0); $('#body').focus({ preventScroll: true }); if (open) open(); else if (page()[3]) return show(true, true); }).catch(trouble).finally(() => clearTimeout(slow));
 });
-addEventListener('pointerdown', () => { pressed = Date.now(); }, true);
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { used = Date.now(); if (e === 'pointerdown') pressed = used; }, true);
+let used = 0; const IDLE = 30 * 60000; // a panel left open signs itself out
+setInterval(async () => { if (!data || Date.now() - used < IDLE) return; try { await api('/logout', 'POST'); } catch { /* the page is closed below either way */ } shut('You were signed out after 30 minutes without use.'); }, 20_000);
 async function enter() {
-  await load(); $('#door').hidden = true; $('#panel').hidden = false; await show(false).catch(trouble);
+  used = Date.now(); await load(); $('#door').hidden = true; $('#panel').hidden = false; await show(false).catch(trouble);
   clearInterval(timer); timer = setInterval(() => { if (document.hidden || !page()[3] || $('#dlg').open || Date.now() - pressed < 1000) return; show(true, true).then(() => { $('#offline').hidden = true; }, (x) => { if (!x.out) $('#offline').hidden = false; }); }, 5000); // not while a form is open or a finger is on the page
 }
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); }); // the Back button must not bring a signed-out panel back

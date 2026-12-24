@@ -48,14 +48,16 @@
 
 ## The admin panel
 
-<p align="center"><img src="docs/admin.webp" width="92%" alt="Admin home page with the live match, quick jobs and what needs a look"></p>
+<p align="center"><img src="docs/admin.webp" width="92%" alt="Admin home page with the live match, what needs attention and a map of every section"></p>
 
 Open `/admin` and sign in with the admin email and password. It asks every time.
 
-- **Cricket:** add, change and remove matches, add and remove series, add and remove players in any team, set ranking points.
-- **News:** write news, hide automatic stories, correct an AI report or have it written again.
-- **Fans:** how many people are watching, who joined, how predictions are going. Remove a chat message or an account.
-- **App:** change the colours of the whole app, put up a notice, change the welcome words, pause the live match or change its speed, and see what was changed lately. Switch any part off, such as chat or tickets, and it closes for everyone at once, on the server too.
+Home shows what is happening, what needs attention, and a map of every section with a search. The sections sit in four areas:
+
+- **Cricket:** live match (pause, speed, bowl by hand), coming matches, series, players, rankings.
+- **Content:** news, match reports, a notice for every fan, the welcome screen.
+- **Fans:** members, fan chat, predictions, tickets. Remove a message, stop someone from chatting, delete an account, cancel the bookings of a match.
+- **App:** colours, show and hide, health, security. A part that is switched off closes for everyone at once, on the server too.
 
 It never shows an email, a phone number, a photo or a password.
 
@@ -132,7 +134,7 @@ flowchart LR
 - Passwords are hashed with scrypt at the strength OWASP advises. Older ones are upgraded at the next sign-in.
 - A fan can sign out their other devices, and can delete their account with everything in it. Both are under Account.
 - Emails and phone numbers are encrypted in the database and are never sent to other people.
-- The admin panel has its own session in a cookie that scripts cannot read. A fan's token, another site or the app's own admin token does not open it, and five wrong tries lock that address out for 15 minutes.
+- The admin panel has its own session in a cookie that scripts cannot read. A fan's token, another site or the app's own admin token does not open it, and five wrong tries lock that address out for 15 minutes. Thirty wrong tries from anywhere make every new address wait too, while the places the admin signed in from before still work. The panel signs itself out after 30 minutes without use.
 - Sign-up can only ever make a fan. The one admin account comes from the server settings, and email codes and Google cannot sign in to it.
 - Signing in with Google or a code proves an email or phone is yours. Someone who only typed it into an account before you loses that password, or that number.
 - Pages load nothing from other companies: the font (Plus Jakarta Sans, open licence) is served from here too. Google's script loads only if Google sign-in is switched on.
@@ -185,7 +187,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Checked
 
-- 351 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 358 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.

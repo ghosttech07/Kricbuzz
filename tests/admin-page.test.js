@@ -64,7 +64,7 @@ test('guessing is stopped after five tries, and signing out ends the session eve
 test('the overview tells the admin how many people use the app, and never shows an email or phone', async () => {
   const r = await get('/api/admin/overview'); assert.equal(r.status, 200); assert.equal(r.body.counts.members, 2); assert.equal(r.body.counts.joinedToday, 2); assert.equal(r.body.fansOnline, 0);
   assert.ok(r.body.wrongTries >= 1); assert.equal(r.body.upcoming.length, 20); assert.equal(r.body.live.matchNo, 1);
-  const m = await get('/api/admin/members?q=ash'); assert.deepEqual(m.body.members.map((x) => x.name), ['Asha']); assert.deepEqual(Object.keys(m.body.members[0]).sort(), ['createdAt', 'id', 'name', 'role']); assert.equal((await get('/api/admin/members?q=%25')).body.members.length, 0);
+  const m = await get('/api/admin/members?q=ash'); assert.deepEqual(m.body.members.map((x) => x.name), ['Asha']); assert.deepEqual(Object.keys(m.body.members[0]).sort(), ['createdAt', 'id', 'muted', 'name', 'role']); assert.equal((await get('/api/admin/members?q=%25')).body.members.length, 0);
   for (const x of [r, m]) assert.doesNotMatch(x.text, /x\.dev|"email"|"phone"|98765|pass_hash|boss/);
 });
 
@@ -115,10 +115,15 @@ test('the privacy page says what is taken, what is not, and what the admin can s
   const p = readFileSync('public/app.js', 'utf8'); for (const s of ['What we do not collect', 'What the admin can see', 'location', 'bank or card']) assert.ok(p.includes(s), s); assert.doesNotMatch(p, /only you can see those\.'/);
 });
 
-test('five areas are always in reach, every section belongs to one, and every icon exists', () => {
+test('every section sits in one of five areas, says what it is for, and has its own icon', () => {
   const html = readFileSync('public/admin.html', 'utf8'), css = readFileSync('public/admin.css', 'utf8'), js = readFileSync('public/admin.js', 'utf8');
-  assert.match(css, /#nav\{position:fixed;inset:auto 0 0;/, 'a bar at the bottom of a phone'); assert.match(css, /min-width:900px[^@]*#nav\{position:fixed;top:60px/, 'a list on the left of a wide screen'); assert.doesNotMatch(html, /id="menu"/);
-  for (const k of ['home', 'matches', 'series', 'players', 'rankings', 'news', 'reports', 'members', 'chat', 'predictions', 'theme', 'notice', 'parts', 'system']) assert.match(js, new RegExp(`\\['${k}', '[^']+', ${k}[,\\]]`), k);
+  assert.match(css, /#nav\{position:fixed;inset:auto 0 0;/, 'a bar at the bottom of a phone'); assert.match(css, /min-width:900px[^@]*#nav\{position:fixed;top:60px/, 'a list on the left of a wide screen');
+  const rows = [...js.matchAll(/\['([a-z]+)', '([^']+)', ([a-z]+), (true|false), '([a-z]+)', '([^']*)'\]/g)]; assert.deepEqual(rows.map((r) => r[1]), ['home', 'live', 'matches', 'series', 'players', 'rankings', 'news', 'reports', 'notice', 'welcome', 'members', 'chat', 'predictions', 'tickets', 'theme', 'parts', 'system', 'security']);
+  for (const [, k, , draw, , icon, sub] of rows) { assert.ok(html.includes(`id="i-${icon}"`), `icon of ${k}`); assert.match(js, new RegExp(`(function|const) ${draw}\\b`), k); if (k !== 'home') assert.ok(sub.length > 15, `${k} says what it is for`); }
+  assert.equal(new Set(rows.map((r) => r[5])).size, rows.length, 'no two sections share an icon');
+  for (const [, id] of js.matchAll(/ic\('([a-z]+)'\)/g)) assert.ok(html.includes(`id="i-${id}"`), `icon ${id}`);
+  for (const [, k] of js.matchAll(/(?:href: '#|, ')(live|system|security|parts|notice)'/g)) assert.ok(rows.some((r) => r[1] === k), k);
   assert.match(js, /onclick: \(\) => go\(k\)/, 'tapping the section that is open takes you to its top'); assert.doesNotMatch(js, /captain|playing (11|XI)/i);
-  for (const [, id] of [...js.matchAll(/ic\('([a-z]+)'\)/g), ...js.matchAll(/\['[A-Z][a-z]+', '([a-z]+)', \[\[/g), ...js.matchAll(/(?:null|\(\) => [a-zA-Z]+\(\)), '([a-z]+)'\]/g)]) assert.ok(html.includes(`id="i-${id}"`), `icon ${id}`);
 });
+
+test('the panel signs itself out after 30 minutes without use, on the server too', () => { const js = readFileSync('public/admin.js', 'utf8'); assert.match(js, /IDLE = 30 \* 60000/); assert.match(js, /used < IDLE\) return; try \{ await api\('\/logout', 'POST'\)/); });

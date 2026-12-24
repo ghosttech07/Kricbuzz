@@ -14,7 +14,7 @@ export const SECTIONS = {
   recap: { name: 'AI match recap', path: /^\/matches\/[^/]+\/events\/[^/]+\/recap/ },
   voice: { name: 'AI match summary with voice', path: /^\/matches\/[^/]+\/events\/[^/]+\/summary/ },
 };
-const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {}, theme: null, notice: null, welcome: null, live: null }, DAY = 86400000;
+const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {}, theme: null, notice: null, welcome: null, live: null, muted: [] }, DAY = 86400000;
 export const SPEEDS = { slow: 1.16, normal: 1, fast: 0.4 }; // the wait between balls, against the usual 2.5 s. The assignment asks for a ball at least every 3 s, so slow is 2.9 s
 const bad = (message, status = 400, code = 'invalid') => { throw Object.assign(new Error(message), { status, code }); };
 const words = (v, min, max, what) => { const t = typeof v === 'string' ? v.trim().replace(/[^\S\n]+/g, ' ') : ''; if (t.length < min || t.length > max) bad(`${what} needs ${min} to ${max} characters`); return t; };
@@ -100,6 +100,9 @@ export function createContent(store) {
     setSection(k, on) { if (!Object.hasOwn(SECTIONS, k)) bad('Unknown part of the app', 404, 'not_found'); if (typeof on !== 'boolean') bad('Send on as true or false'); save((d) => { d.hidden = d.hidden.filter((x) => x !== k); if (!on) d.hidden.push(k); }); },
     setRank(key, name, rating) { if (rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 1000)) bad('Points go from 1 to 1000'); save((d) => { const list = (d.ranks[key] ??= {}); if (rating === null) delete list[name]; else list[name] = rating; if (!Object.keys(list).length) delete d.ranks[key]; }); },
     setReport(no, kind, text) { save((d) => { if (text === null) delete d.reports[`${no}:${kind}`]; else d.reports[`${no}:${kind}`] = words(text, 20, 3000, 'The text'); }); },
+    /** Fans who may not write in the chat. Never sent to browsers. */
+    isMuted: (id) => load().muted.includes(id),
+    mute(id, on) { save((d) => { d.muted = d.muted.filter((x) => x !== id); if (on) d.muted.push(id); }); },
     report: (no, kind) => load().reports[`${no}:${kind}`] ?? null,
     /** The series that are on this year or next, for the admin's list. */
     seriesList(now) {
