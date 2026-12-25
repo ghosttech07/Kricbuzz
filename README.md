@@ -19,7 +19,7 @@
   <img src="docs/recap.webp" width="24%" alt="AI match recap with pictures from the match">
 </p>
 
-> Every team sheet, player, result and ticket is simulated, apart from one real match that is marked as real. The free host sleeps when nobody visits, so the first visit can take about half a minute.
+> Every team sheet, player, result and ticket is simulated, apart from one real match that is marked as real. It runs on a free host and keeps itself awake.
 
 ## See it in two minutes
 
@@ -171,7 +171,7 @@ Errors look like `{ "error": { "code", "message" } }`. Predictions answer 400 if
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | turns on the AI: commentary, chat check, open questions and summaries. They are tried in that order, each company with a spare model; one that answers 429 is rested, and the app's own wording is the last resort. OpenRouter uses its free models. `GEMINI_MODEL`, `GROQ_MODEL` and `OPENROUTER_MODEL` choose others |
 | `AI_COMMENTARY_PER_DAY` | 600 | most AI calls a day for commentary, so Ask, the chat check and the recaps keep some of the free allowance |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
-| `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis every hour and on shutdown, and what people did in between goes within about 15 seconds. It is restored when the disk is empty. During a deploy the old server hands over its last copy and stands still, so the new one goes on from the same ball. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 60,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
+| `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis every three hours and on shutdown, and what people did in between goes within about 15 seconds. It is restored when the disk is empty. During a deploy the old server hands over its last copy and stands still, so the new one goes on from the same ball. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 60,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
 
 </details>
 
@@ -184,11 +184,11 @@ Put keys in a `.env` file, which git ignores. See [.env.example](.env.example).
 3. Fill in `ADMIN_PASSWORD`, and any keys you have.
 4. Open `https://<service>.onrender.com/api/health`.
 
-On the free plan the service sleeps after about 15 minutes without visitors, and its disk is wiped on every deploy or restart. With `BACKUP_REDIS_URL` set, accounts, predictions, chat and the match come back. Only a crash can lose anything: about the last 15 seconds of what people did, and up to an hour of the simulated match. For anything that must stay up, use a paid plan with a disk mounted at `DB_PATH`.
+On the free plan a service sleeps after 15 minutes without visitors. This one visits itself every 10 minutes, so it stays awake; a full month is at most 744 of the 750 free hours, so keep it the only free service in the Render workspace. `KEEP_AWAKE=off` stops this. GitHub also visits it on a schedule (`.github/workflows/awake.yml`) in case it ever does fall asleep. Its disk is wiped on every deploy or restart. With `BACKUP_REDIS_URL` set, accounts, predictions, chat and the match come back. Only a crash can lose anything: about the last 15 seconds of what people did, and up to three hours of the simulated match. For anything that must stay up, use a paid plan with a disk mounted at `DB_PATH`.
 
 ## Checked
 
-- 401 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 404 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
@@ -243,4 +243,4 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Alerts while the app is closed
 
-The bell on a match subscribes the browser to web push. Wickets (and match starts, if switched on in settings) arrive with Krikbuzz closed, silently, at most once every two minutes per browser. The words are encrypted for that one browser, and "Only what I follow" is respected. The free server cannot send while it is asleep. No key setup is needed: the signing key is created on first run and kept in the database, and browsers re-subscribe on their next visit if the database is reset. Only the addresses of the four browser push services are accepted. On iPhone, the app has to be added to the home screen first.
+The bell on a match subscribes the browser to web push. Wickets (and match starts, if switched on in settings) arrive with Krikbuzz closed, silently, at most once every two minutes per browser. The words are encrypted for that one browser, and "Only what I follow" is respected. No key setup is needed: the signing key is created on first run and kept in the database, and browsers re-subscribe on their next visit if the database is reset. Only the addresses of the four browser push services are accepted. On iPhone, the app has to be added to the home screen first.

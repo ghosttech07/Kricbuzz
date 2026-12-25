@@ -34,7 +34,7 @@ const pack = (workerData) => new Promise((done, no) => {
   w.once('message', done); w.once('error', no); w.once('exit', () => no(new Error('packing stopped early')));
 });
 
-export function createBackup({ client, bus = null, key, now = Date.now, idleMs = 60 * 60_000, gapMs = 3 * 60_000, keepBalls = 60_000, max = MAX, waitMs = 15_000, soonMs = 15_000, log = console.warn }) {
+export function createBackup({ client, bus = null, key, now = Date.now, idleMs = 3 * 60 * 60_000, gapMs = 3 * 60_000, keepBalls = 60_000, max = MAX, waitMs = 15_000, soonMs = 15_000, log = console.warn }) {
   const secret = Buffer.from(hkdfSync('sha256', key, 'krikbuzz', 'snapshot', 32));
   let ready = false, savedAt = -Infinity, savedMark = null, savedPhotos = null, busy = null, copyId = null, peopleAt = -Infinity, peopleSize = 0, still = false, told = !bus;
   const me = randomUUID(), sleep = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
@@ -86,12 +86,12 @@ export function createBackup({ client, bus = null, key, now = Date.now, idleMs =
       } catch (e) { log(`[backup] could not read the saved copy (${e.message}); starting fresh and leaving it untouched`); return 'unavailable'; }
     },
     async save(store) { return ready && !still ? run(write, store) : false; },
-    /** Called every few seconds. A small copy soon after someone did something, spaced by its size so a free store's monthly traffic lasts.
+    /** Called every few seconds. A small copy soon after someone did something, spaced by its size so the free monthly traffic of the store (10 GB) and of the host (5 GB) lasts.
      *  The whole database when a photo changed (at most every gapMs), and every idleMs for the match itself. */
     async tick(store) {
       if (busy || still || !ready) return false; const age = now() - savedAt;
       if (age >= idleMs || (age >= gapMs && store.photoMark() !== savedPhotos)) return run(write, store);
-      return copyId && store.peopleMark() !== savedMark && now() - peopleAt >= Math.max(soonMs, peopleSize / 4) ? run(writeSmall, store) : false;
+      return copyId && store.peopleMark() !== savedMark && now() - peopleAt >= Math.max(soonMs, peopleSize / 1.2) ? run(writeSmall, store) : false;
     },
     /** Lets the next server take over: stand still, save everything, say so. If it never takes over, this one goes on after `ms`. */
     async handOver({ store, hold, sendAway }, ms = 180_000) {

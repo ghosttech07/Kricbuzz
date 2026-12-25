@@ -62,6 +62,11 @@ test('the copy stays under the store\'s 10 MB request limit: old balls go first,
   s.close();
 }));
 
+test('an app that never sleeps stays inside the host\'s free 5 GB a month', () => inDir(async (at) => {
+  let t = 0, full = 0; const client = fake(), set = client.set; client.set = (k, v) => { full += k === 'krikbuzz:snapshot' ? 1 : 0; return set(k, v); }; const s = new Store(at('a.db')), b = createBackup({ client, key: 'k', now: () => t }); await b.restore(at('a.db')); addFan(s, 'asha@example.com');
+  for (; t < 24 * 3600_000; t += 60_000) await b.tick(s); assert.ok(full >= 6 && full <= 9, `${full} whole copies a day, up to 4 MB each`); s.close();
+}));
+
 test('a busy hour does not use up the store\'s monthly traffic', () => inDir(async (at) => {
   let t = 0, sent = 0; const client = fake(), set = client.set; client.set = (k, v) => { sent += v.length; return set(k, v); }; const s = new Store(at('a.db')), b = createBackup({ client, key: 'k', now: () => t }); s.db.exec('PRAGMA synchronous=OFF'); await b.restore(at('a.db'));
   for (let i = 0; i < 3000; i++) addFan(s, `old${i}@example.com`); for (let i = 0; i < 360; i++) { addFan(s, `f${i}@example.com`); await b.tick(s); t += 10_000; }

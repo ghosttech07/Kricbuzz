@@ -1,4 +1,4 @@
-# Render Blueprint: one web service. Free plan is fine for a demo (see README: it sleeps when idle and its disk resets on deploy).
+# Render Blueprint: one web service. Free plan is fine for a demo (see README: it keeps itself awake, and its disk resets on deploy).
 services:
   - type: web
     name: krikbuzz-live

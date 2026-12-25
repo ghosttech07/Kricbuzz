@@ -39,7 +39,7 @@ flowchart LR
 | Hub | `src/hub.js` | Live connections, replay, Redis |
 | AI | `src/ai.js`, `src/ask.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
 | Routes | `src/app.js` | Checks every request, then calls the parts above |
-| Backup | `src/backup.js`, `src/backup-pack.js` | Encrypted copy of the database, restored when the disk is empty. The whole database goes every hour, packed on a thread of its own so a live ball never waits for it. What people did goes within about 15 seconds. During a deploy the new server asks the old one, over Redis, for a last copy |
+| Backup | `src/backup.js`, `src/backup-pack.js` | Encrypted copy of the database, restored when the disk is empty. The whole database goes every three hours, packed on a thread of its own so a live ball never waits for it. What people did goes within about 15 seconds. During a deploy the new server asks the old one, over Redis, for a last copy |
 
 ## The life of a ball
 
@@ -189,7 +189,7 @@ Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of
 | One LLM request for a whole match | A fresh line for every ball fits inside the free limits | The simulator has to decide the balls a little early. With a real match feed, lines would be asked for ball by ball |
 | Ask works from fixed calculations first | It cannot invent a number | Unusual questions are refused more often than a chatbot would |
 | Rate limits kept in memory | Simple and quick | Each instance counts on its own |
-| Free hosting with an encrypted backup | Costs nothing | The site sleeps when nobody visits, and a crash can lose about 15 seconds of what people did |
+| Free hosting with an encrypted backup | Costs nothing. The app visits itself every 10 minutes so the host does not put it to sleep | A month awake uses 744 of the 750 free hours, and a crash can lose about 15 seconds of what people did |
 
 ## What breaks first at 100,000 fans
 

@@ -2,6 +2,7 @@ try { process.loadEnvFile(); } catch { /* no .env file: fine */ }
 import { createApp } from './app.js';
 import { backfill } from './simulator.js';
 import { backupFromEnv } from './backup.js';
+import { keepAwake } from './awake.js';
 import { mulberry32, seasonFixtures } from './game.js';
 
 const port = Number(process.env.PORT || 3000);
@@ -14,6 +15,7 @@ const played = backfill(ctx.store, { matches: seasonFixtures('all').length + 12,
 if (played) console.log(`Played ${played} past matches so tables and stats have history`);
 await ctx.listen(port);
 ctx.start();
+keepAwake();
 console.log(`Krikbuzz Live on http://localhost:${port}  (demo match "demo", ball every ${ctx.sim.tickMs}ms)`);
 if (backup) {
   setInterval(() => backup.tick(ctx.store).catch((e) => console.error('[backup]', e.message)), 10_000).unref();

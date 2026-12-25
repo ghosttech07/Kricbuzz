@@ -1,0 +1,13 @@
+# The app keeps itself awake (src/awake.js). This is the spare: it wakes the site if the free host has put it to sleep.
+name: Keep the site awake
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - run: curl -fsS --retry 4 --retry-all-errors --max-time 90 https://krikbuzz-live-zwq7.onrender.com/api/health
