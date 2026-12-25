@@ -106,3 +106,23 @@ test('an AI that never answers holds nobody up: the chat, the answer and the sum
     for (let i = 0; i < 5; i++) assert.deepEqual(await ai.writeLines(ctx.store.ballsOfInnings('demo', 1).slice(0, 3)), []); assert.ok(Date.now() - t < 2500);
   } finally { await ctx.close(); }
 });
+
+test('a "who" question names the right person, and never answers something else', () => matches(async ({ ctx, one, two, A, B, say }) => {
+  const said = async (qs, names, ...parts) => { for (const q of qs) { const a = await say(q); assert.ok([names].flat().some((n) => a.includes(n)), `${q} => ${a} — should name ${names}`); has(a, ...parts); } };
+  const bestB = (bs) => { const l = bowlers(bs).sort((a, b) => b.w - a.w || a.runs - b.runs); return [l.filter((x) => x.w === l[0].w && x.runs === l[0].runs).map((x) => x.name), `${l[0].w} wicket`]; };
+  await said(['who bowled best', 'who bowled best and why does it matter?', 'who has bowled best so far', 'who bowled well', 'who is bowling the best'], bestB(two)[0], bestB(two)[1]);
+  await said(['who bowled best in the first innings'], bestB(one)[0], bestB(one)[1]);
+  const topBat = most(batters(two), (x) => x.runs); await said(['who batted best', 'who is batting best'], topBat[1], topBat[0]);
+  await said(['who bowled the last ball', 'who is bowling'], two.at(-1).bowler); await said(['who bowled the first ball', 'who opened the bowling'], two[0].bowler);
+  const [dots, dotBy] = most(bowlers(two).map((x) => ({ ...x, d: two.filter((b) => b.bowler === x.name && !b.total).length })), (x) => x.d); await said(['who bowled the most dots', 'which bowler has the most dot balls'], dotBy, dots);
+  const [faced, facedBy] = most(batters(two), (x) => x.balls); await said(['who faced the most balls'], facedBy, faced);
+  for (const q of ['who batted first', 'who bowled second']) assert.match(await say(q), new RegExp(`^${esc(A)} `)); for (const q of ['who batted second', 'who bowled first']) assert.match(await say(q), new RegExp(`^${esc(B)} `));
+  for (const [bs, q] of [[one, 'who took wickets in the first innings'], [two, 'who took the wickets']]) { const a = await say(q), took = bowlers(bs).filter((x) => x.w); if (took.length) for (const x of took) has(a, x.name, x.w); else assert.match(a, /^Nobody/); }
+  { const a = await say('who bowled in the first innings'); for (const x of bowlers(one)) assert.ok(a.includes(x.name), a); }
+  for (const [q, hit] of [['who hit the last six', (b) => b.runs === 6], ['who hit the last boundary', (b) => b.runs === 4 || b.runs === 6]]) { const b = two.findLast(hit), a = await say(q); if (b) has(a, b.batter, `over ${b.over + 1}`); else assert.match(a, /^Nobody/); }
+  { const b = one.find((x) => x.wicket), a = await say('who took the first wicket in the first innings'); if (b) has(a, b.bowler, b.dismissed); else assert.match(a, /^No wicket/); }
+  { const pace = bowlers(two).filter((x) => x.balls >= 6), pool = pace.length ? pace : bowlers(two), [, names] = most(pool, (x) => x.runs / x.balls); await said(['who bowled worst', 'which bowler was most expensive'], names); }
+  const { createAi: make } = await import('../src/ai.js'), ai = make({ store: ctx.store }), people = [...new Set([...one, ...two].flatMap((b) => [b.batter, b.bowler, ...(b.dismissed ? [b.dismissed] : [])])), A, B];
+  for (const q of ['who hit the biggest six', 'who scored the fastest', 'who scored least', 'who is the best player', 'who bowled the most wides', 'who bowled the most overs', 'who scored the first run', 'who dropped the most', 'who runs fastest', 'who has the most sixes and why', 'who fielded best']) { const r = await ai.ask('demo', q); assert.ok(r.source === 'refusal' || people.some((n) => r.answer.includes(n)) || /^(Nobody|No )/.test(r.answer), `${q} => ${r.answer}`); }
+  assert.equal((await ai.ask('demo', 'who hit the biggest six')).source, 'refusal', 'distances are not recorded');
+}));

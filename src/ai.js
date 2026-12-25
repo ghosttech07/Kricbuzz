@@ -111,7 +111,9 @@ export const isForecast = (q) => (/\b(will|would|going to|gonna|chances?|probabi
 export function answerFromFacts(question, f) {
   if (isForecast(question.toLowerCase())) return null;
   const all = f.match ? answerAcross(question, f, answerHere) : undefined; // undefined: nothing special about it
-  return all === undefined ? answerHere(question, f) : all;
+  const text = all === undefined ? answerHere(question, f) : all;
+  // "Who ...?" needs a name. A true fact about something else is still a wrong answer, so it is held back.
+  return text && /\bwho\b/i.test(question) && text !== `${f.match?.last} in the match before this one.` && !/^(Nobody|No |There is no|This match|The match|The innings|The last ball|Batters past)/.test(text) && !/ (yet|over)\.$/.test(text) && ![...f.roster, ...(f.teams ?? []), f.scope.battingTeam, f.scope.bowlingTeam].some((n) => n && text.includes(n)) ? null : text;
 }
 function answerHere(question, f) {
   const q = question.toLowerCase();
@@ -139,7 +141,7 @@ function answerHere(question, f) {
   }
   // Things the recorded balls cannot tell us: say so instead of guessing.
   if (/dot balls?|man of the match|\bpitch\b|weather|strike rate|partnership|catches|\bcatch(es)?\b|umpire|crowd|stadium|toss/.test(q)) return null;
-  if (/who('s| is)?\s+(the\s+)?bowling|who bowled|current bowler|bowler right now/.test(q)) return f.lastBall ? `${f.lastBall.bowler} bowled the last ball (over ${f.lastBall.over}.${f.lastBall.ball}); ${sc.bowlingTeam} are bowling.` : `${sc.bowlingTeam} are bowling; no balls bowled yet.`;
+  if (/who('s| is)?\s+(the\s+)?bowling\b|who bowled (that|it|this|the (last|latest|previous) (ball|one|delivery))|current bowler|bowler right now/.test(q)) return f.lastBall ? `${f.lastBall.bowler} bowled the last ball (over ${f.lastBall.over}.${f.lastBall.ball}); ${sc.bowlingTeam} are bowling.` : `${sc.bowlingTeam} are bowling; no balls bowled yet.`;
   if (/which team|what team|who('s| is)? (the )?(batting|fielding) team|team.*(batting|bowling|fielding)/.test(q)) return /bowl|field/.test(q) ? `${sc.bowlingTeam} are bowling in ${where}.` : `${sc.battingTeam} are batting in ${where}.`;
   if (/required (run )?rate|\brrr?\b/.test(q)) return f.target != null && f.ballsLeft > 0 ? `Required rate: ${(f.need * 6 / f.ballsLeft).toFixed(2)} runs per over (${f.need} needed from ${f.ballsLeft} balls).` : (f.target != null ? `${f.need} needed with no balls left.` : 'There is no target yet, so no required rate.');
   if (/(top|highest|leading|most|best|biggest).*(scor|runs|bat|run[- ]?getter)|who (has )?(scored|hit|made) (the )?most/.test(q)) {
@@ -162,7 +164,7 @@ function answerHere(question, f) {
   if (/who('s| is)? (batting|bowling|on strike)|at the crease|\bstriker\b/.test(q)) return f.atCrease ? `${f.atCrease.striker} is on strike, with ${f.atCrease.nonStriker} at the other end.` : 'The innings is complete.';
   if (/target|need|require|chase|left|remaining/.test(q)) return f.target != null ? `Target is ${f.target}; ${f.need} more needed from ${f.ballsLeft} balls.` : `${sc.battingTeam} are setting the target — no target yet in this innings.`;
   if (/\bovers?\b|how long/.test(q)) return `${sc.battingTeam} are ${s.runs}/${s.wickets} after ${s.overs} overs.`;
-  if (/score|total|\bruns\b/.test(q)) return `${sc.battingTeam} are ${s.runs}/${s.wickets} after ${s.overs} overs (run rate ${s.runRate})${f.target != null ? `, chasing ${f.target}` : ''}.`;
+  if (/score|total|\bruns\b/.test(q) && !/\bwho\b/.test(q)) return `${sc.battingTeam} are ${s.runs}/${s.wickets} after ${s.overs} overs (run rate ${s.runRate})${f.target != null ? `, chasing ${f.target}` : ''}.`;
   return null;
 }
 

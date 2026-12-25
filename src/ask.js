@@ -9,6 +9,7 @@ const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twe
 const SAID = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
 /** Speech recognition writes "over to" for over 2 and "force" for fours. Put right before the question is read. */
 export const heard = (question) => question
+  .replace(/\bwho(?:'s| is| has| was)? (?:been )?bowl(?:ed|ing)(?: the)? (?:best|well|better)\b/i, 'who is the best bowler').replace(/\bwho(?:'s| is| has| was)? (?:been )?batt?(?:ed|ing)(?: the)? (?:best|well|better)\b/i, 'who is the top scorer').replace(/\bwho(?:'s| is| has| was)? (?:been )?bowl(?:ed|ing)(?: the)? worst\b/i, 'who is the most expensive bowler')
   .replace(/\bover (to|too)\b(?=[\s?.]*$)/i, 'over 2').replace(/\bover for\b(?=[\s?.]*$)/i, 'over 4').replace(new RegExp(`\\bover (${SAID.join('|')})\\b`, 'gi'), (_, n) => `over ${SAID.indexOf(n.toLowerCase())}`)
   .replace(/\b(how many|most|the) (force|fores|forth)\b/gi, '$1 fours').replace(/\bwicked(s?)\b/gi, 'wicket$1').replace(/^(\s*)what did (.+?) (?:make|score|get)\b/i, '$1how many runs did $2 score');
 
@@ -99,11 +100,26 @@ export function answerAcross(question, facts, plain) {
   if (which) { const n = Number(which[1] ?? which[2]) || COUNT[which[3]], o = overs.find((x) => x.over === n); return o ? told(o) : n > m.overs || n < 1 ? `Each innings here has ${m.overs} overs.` : `Over ${n} of ${where} has not been bowled${i0.done ? '' : ' yet'}.`; }
   if (/\b(last|previous) over\b/.test(q)) { const o = overs.findLast((x) => x.legal === 6 || i0.done); return o ? told(o) : told(overs.at(-1)); }
 
+  /* who did it */
+  if (/\b(who|which (bowler|batter|batsman|player|team|side))\b/.test(q) && !person) {
+    const over = (b) => `in over ${b.over + 1} of ${where}`;
+    if (/\b(biggest|longest|furthest|fastest)\b/.test(q)) return null; // no distances or speeds are recorded
+    const turn = q.match(/\b(bat|bats|batted|batting|bowl|bowled|bowling|field|fielded)\b(?: \w+)? (first|second)\b(?! (ball|over|innings|wicket|half))/); if (turn && nth === null) { const i = inn[turn[2] === 'first' ? 0 : 1]; return turn[1].startsWith('bat') ? `${i.battingTeam} ${i.begun ? 'batted' : 'bat'} ${turn[2]}.` : `${i.bowlingTeam} ${i.begun ? 'bowled' : 'bowl'} ${turn[2]}.`; }
+    if (/\bopen(ed|ing|s)?\b.*\bbowl|\bbowl\w* the first ball\b/.test(q)) return `${i0.balls[0].bowler} bowled the first ball of ${where}.`;
+    if (/\bbowl(ed|s)?\b.*\bmost\b.*\bdot|\bmost dot/.test(q)) { const [n, who] = leaders(bowlers, (x) => balls.filter((b) => b.bowler === x.name && b.total === 0).length); return `Most dot balls in ${where}: ${who} with ${n}.`; }
+    if (/\bfac(ed|ing)\b.*\bmost\b|\bmost balls\b/.test(q)) { const [n, who] = leaders(batters, (x) => x.balls); return `Most balls faced in ${where}: ${who} with ${n}.`; }
+    if (/\bmost overs\b/.test(q)) { const [n, who] = leaders(bowlers, (x) => x.legalBalls); return `Most overs bowled in ${where}: ${who} with ${oversStr(n)}.`; }
+    const shot = q.match(/\b(last|latest|first)\b.*\b(six|four|boundary)\b/); if (shot && !/\bover\b/.test(q)) { const is = (b) => (shot[2] === 'boundary' ? b.runs === 4 || b.runs === 6 : b.runs === (shot[2] === 'six' ? 6 : 4)), b = shot[1] === 'first' ? balls.find(is) : balls.findLast(is); return b ? `${b.batter} hit the ${shot[1]} ${shot[2]}, off ${b.bowler} ${over(b)}.` : `Nobody has hit a ${shot[2]} in ${where} yet.`; }
+    if (/\b(took|taken|got|gets)\b.*\bfirst wicket\b/.test(q)) { const b = balls.find((x) => x.wicket); return b ? `${b.bowler} took the first wicket, ${b.dismissed}, ${over(b)}.` : `No wicket has fallen in ${where} yet.`; }
+    if (/\b(took|taken|has|have|got)\b.*\bwickets?\b/.test(q) && !/\b(most|best|(last|first) wicket)\b/.test(q)) { const t = bowlers.filter((x) => x.wickets); return t.length ? `Wickets in ${where}: ${listed(t.map((x) => `${x.name} ${x.wickets}`))}.` : `Nobody has taken a wicket in ${where} yet.`; }
+    if (/^\W*(so )?who (has |have )?bowled( so far)?( in (the )?(first|second|1st|2nd|last|previous|this|whole)?\s*(innings|match|game))?\W*$/.test(q)) return `Bowlers in ${where}: ${bowlers.map((x) => `${x.name} ${x.wickets}/${x.runs}`).join(', ')}.`;
+  }
+
   /* who leads in something */
   if (/\b(most|maximum|max|highest)\b.*\b(six|sixes|sixers)\b/.test(q)) { const [n, who] = leaders(batters, (x) => x.sixes); return n ? `Most sixes in ${where}: ${who} with ${n}.` : `Nobody has hit a six in ${where} yet.`; }
   if (/\b(most|maximum|max|highest)\b.*\b(four|fours|boundaries)\b/.test(q)) { const [n, who] = leaders(batters, (x) => x.fours); return n ? `Most fours in ${where}: ${who} with ${n}.` : `Nobody has hit a four in ${where} yet.`; }
   const best = /\b(best|lowest|cheapest|tightest|most economical)\b/.test(q), worst = /\b(worst|expensive|costliest|most runs conceded|conceded the most)\b/.test(q);
-  if (/\beconom(y|ical)\b|\b(cheapest|tightest|expensive|costliest)\b.*\bbowl/.test(q) && !person && (best || worst)) { const pool = bowlers.filter((x) => x.legalBalls >= 6), per = (x) => x.runs / x.legalBalls, x = (pool.length ? pool : bowlers.filter((y) => y.legalBalls)).sort((a, b) => (worst ? per(b) - per(a) : per(a) - per(b)))[0]; return x ? `${worst ? 'Most expensive' : 'Most economical'} bowler in ${where}: ${x.name}, ${runRate(x.runs, x.legalBalls).toFixed(2)} runs an over (${x.runs} in ${oversStr(x.legalBalls)} overs).` : null; }
+  if (/\beconom(y|ical)\b|\b(cheapest|tightest|expensive|costliest)\b.*\bbowl|\bbowler\b.*\b(cheapest|expensive|costliest)\b/.test(q) && !person && (best || worst)) { const pool = bowlers.filter((x) => x.legalBalls >= 6), per = (x) => x.runs / x.legalBalls, x = (pool.length ? pool : bowlers.filter((y) => y.legalBalls)).sort((a, b) => (worst ? per(b) - per(a) : per(a) - per(b)))[0]; return x ? `${worst ? 'Most expensive' : 'Most economical'} bowler in ${where}: ${x.name}, ${runRate(x.runs, x.legalBalls).toFixed(2)} runs an over (${x.runs} in ${oversStr(x.legalBalls)} overs).` : null; }
   if (!person && /\bmost\b.*\bruns?\b/.test(q) && /\b(gave|given|conceded|leaked|bowler)\b/.test(q)) { const [n, who] = leaders(bowlers, (x) => x.runs); return `Most runs conceded in ${where}: ${who} with ${n}.`; }
   const top = !person && q.match(/\btop (\d|two|three|four|five)\b.*\b(bat|scorer|run|bowl)/);
   if (top) { const n = Number(top[1]) || COUNT[top[1]]; return top[2] === 'bowl' ? `Leading bowlers in ${where}: ${bowlers.slice(0, n).map((x) => `${x.name} ${x.wickets}/${x.runs}`).join(', ')}.` : `Leading batters in ${where}: ${batters.slice(0, n).map((x) => `${x.name} ${x.runs} (${x.balls})`).join(', ')}.`; }
