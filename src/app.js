@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { createContent, SECTIONS, SPEEDS } from './content.js';
 import { buildStory, createStories } from './story.js';
 import { seasonsOf } from './pasttables.js';
+import { realMatch } from './realmatch.js';
 import { testAt, testEdition, testsNow } from './testcricket.js';
 import { LOOK, shades, onContent, squadOf, BUCKETS, mulberry32, nextOver, scoreboard, statsOf, battingTeam, bowlingTeam, fixtureOf, seriesBySlug, seriesFor, VENUES, battingFirst, setTossLoader, tossText, SERIES, seriesOf, STANDS, standSeats, TEAMS, COUNTRIES, bucketOf, seasonFixtures, seriesOn } from './game.js';
 
@@ -429,6 +430,7 @@ export async function createApp(o = {}) {
     const s = SERIES.find((x) => x.slug === req.params.slug); if (!s?.hasTable) return err(res, 404, 'not_found', 'This series has no points table');
     res.json({ slug: s.slug, name: s.name, table: fullTable(s, seriesResults(s)), ...seasonsOf(s.slug, clock(), oversLimit), simulated: true });
   });
+  app.get('/api/real-match', (_req, res) => res.set('cache-control', 'no-cache').json(realMatch()));
   app.get('/api/tests', (_req, res) => res.json({ series: testsNow(clock()) }));
   app.get('/api/tests/:id', (req, res) => { const m = testAt(req.params.id, clock()); return m ? res.json({ ...m, simulated: true }) : err(res, 404, 'not_found', 'Unknown Test'); });
   app.get('/api/tests/:slug/:year', (req, res) => { const e = /^\d{4}$/.test(req.params.year) && testEdition(req.params.slug, Number(req.params.year), clock()); return e ? res.json(e) : err(res, 404, 'not_found', 'Unknown Test series'); });

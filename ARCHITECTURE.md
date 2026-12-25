@@ -185,6 +185,7 @@ Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of
 | SQLite inside Node | Nothing to set up, very fast reads, real transactions | One writer, one machine. Postgres is the next step |
 | Raw `ws` instead of Socket.IO | The brief asks for a plain WebSocket, and the replay rules are ours | Reconnecting is our own code |
 | Vanilla JS, no build step | Loads fast on a phone, nothing to compile | `public/app.js` is long, and there are no ready-made components |
+| The real match sits beside the live one, not in it | `GET /api/real-match` sends the whole record once and the browser plays it back, so it needs no database rows and cannot touch predictions, tables or the required endpoints | Each fan watches at their own pace, so it has no shared chat or predictions |
 | One LLM request for a whole match | A fresh line for every ball fits inside the free limits | The simulator has to decide the balls a little early. With a real match feed, lines would be asked for ball by ball |
 | Ask works from fixed calculations first | It cannot invent a number | Unusual questions are refused more often than a chatbot would |
 | Rate limits kept in memory | Simple and quick | Each instance counts on its own |

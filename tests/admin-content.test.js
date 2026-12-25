@@ -131,7 +131,7 @@ test('AI reports: the admin reads, rewrites and restores the written recap and t
 
 test('a part of the app that is switched off is closed on the server too, and the rest keeps working', async () => {
   const past = (await call('/api/matches/demo/results')).body.results[0].matchNo;
-  const probes = { news: '/api/news', chat: '/api/matches/demo/chat', play: '/api/matches/demo/leaderboard', rankings: '/api/rankings', tests: '/api/tests', recap: `/api/matches/demo/events/${past}/recap`, voice: `/api/matches/demo/events/${past}/summary` };
+  const probes = { news: '/api/news', chat: '/api/matches/demo/chat', play: '/api/matches/demo/leaderboard', rankings: '/api/rankings', tests: '/api/tests', real: '/api/real-match', recap: `/api/matches/demo/events/${past}/recap`, voice: `/api/matches/demo/events/${past}/summary` };
   for (const [k, p] of Object.entries(probes)) {
     assert.equal((await call(p)).status, 200, k); assert.equal((await adm(`/sections/${k}`, 'PUT', { on: false })).status, 200);
     const off = await call(p); assert.equal(off.status, 403, k); assert.equal(off.body.error.code, 'switched_off'); assert.ok((await call('/api/matches/demo')).body.content.hidden.includes(k)); assert.equal((await call('/api/matches/demo/balls?since=0')).status, 200);

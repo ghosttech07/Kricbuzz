@@ -19,7 +19,7 @@
   <img src="docs/recap.webp" width="24%" alt="AI match recap with pictures from the match">
 </p>
 
-> Every team sheet, player, result and ticket is simulated. The free host sleeps when nobody visits, so the first visit can take about half a minute.
+> Every team sheet, player, result and ticket is simulated, apart from one real match that is marked as real. The free host sleeps when nobody visits, so the first visit can take about half a minute.
 
 ## See it in two minutes
 
@@ -34,6 +34,7 @@
 | | |
 |---|---|
 | **Live, ball by ball** | Score, commentary, scorecard, partnership and win chance move with every ball. If your connection drops, you get every ball you missed, in order. |
+| **One real match** | The 2024 T20 World Cup final, India v South Africa, played back ball by ball at your own pace. It is kept apart from the simulated matches. Data: [Cricsheet](https://cricsheet.org/), [Open Data Commons Attribution License 1.0](https://opendatacommons.org/licenses/by/1.0/). |
 | **Ask the match** | Type or speak a question. Answers are worked out from the recorded balls of the whole match: either innings, one over, one player, the toss or the ground. A question the data cannot answer is refused, not guessed. |
 | **AI match reports** | A written recap with pictures, and a spoken summary in English, Hindi, Telugu, Tamil and Kannada. |
 | **Predict and climb** | Call the runs in the next over, score points, and watch the leaderboard change live. |
@@ -187,7 +188,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Checked
 
-- 387 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 394 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
@@ -235,6 +236,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 | `src/hub.js` | Live connections and replay |
 | `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | AI, its checks, and commentary for every ball |
 | `src/app.js`, `src/auth.js`, `src/content.js` | Routes, sign-in, and what the admin changed |
+| `src/realmatch.js`, `public/real.js`, `data/` | The real match: its record, the lines made from it, and the playback |
 | `src/recap.js`, `src/voice.js`, `src/story.js`, `src/news.js` | Spoken summaries, written recaps and news |
 | `public/` | The app, the service worker and the admin page |
 | `tests/`, `scripts/` | Tests, the contract check and the load test |

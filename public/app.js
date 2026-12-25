@@ -1,5 +1,6 @@
 import { squadOf, registerContent, seriesBySlug, TEST_SERIES, testCalendar, bowlingTeam, calendar, seriesOn, currentSeries, teamNow, registerSeasons, SERIES, seriesOf, buildScorecard, creaseOf, TEAMS, battingTeam, fixtureOf, battingFirst, registerToss, registerBattingFirst, winProbability, winTimeline, keyMoments, wagonShots, pitchMap, projectedScore, partnerships, shortName, shortHow, partnership, overByOver, inningsFacts, playerOfMatch, statsOf, lineup } from '/shared/game.js';
 import { createGraphs } from '/graphs.js';
+import { REAL, realCard, realState, upTo } from '/real.js';
 import { face as portrait, picture } from '/pictures.js';
 
 const MATCH = 'demo';
@@ -21,7 +22,7 @@ S.follow = JSON.parse(localStorage.getItem('kb_follow') || '[]');
 S.followP = JSON.parse(localStorage.getItem('kb_follow_p') || '[]'); S.photo = null;
 /* What the admin changed: extra series, player names, and the parts of the app that are off. */
 S.hidden = JSON.parse(localStorage.getItem('kb_hidden') || '[]');
-const off = (k) => S.hidden.includes(k), PART = { news: 'news', play: 'play', ask: 'ask', tickets: 'tickets', rankings: 'rankings', tests: 'tests', test: 'tests', predict: 'play', leaderboard: 'play', chat: 'chat' }, gone = (name) => !!PART[name] && off(PART[name]);
+const off = (k) => S.hidden.includes(k), PART = { news: 'news', play: 'play', ask: 'ask', tickets: 'tickets', rankings: 'rankings', tests: 'tests', test: 'tests', real: 'real', predict: 'play', leaderboard: 'play', chat: 'chat' }, gone = (name) => !!PART[name] && off(PART[name]);
 function paintNav() { document.querySelectorAll('.tabbar a').forEach((a) => { a.parentElement.hidden = gone(a.dataset.nav); }); }
 function learn({ content, seasons }) {
   if (content) {
@@ -71,7 +72,7 @@ async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3500); }
-const label = (b) => (b.wicket ? ['W', 'w'] : b.extraType === 'wd' ? ['Wd', 'x'] : b.extraType === 'nb' ? [`Nb${b.runs ? '+' + b.runs : ''}`, 'x'] : [String(b.runs), b.runs === 6 ? 'b6' : b.runs === 4 ? 'b4' : '']);
+const label = (b) => (b.wicket ? ['W', 'w'] : b.extraType === 'wd' ? ['Wd', 'x'] : b.extraType === 'nb' ? [`Nb${b.runs ? '+' + b.runs : ''}`, 'x'] : b.extraType === 'b' ? [`B${b.extras}`, 'x'] : b.extraType === 'lb' ? [`Lb${b.extras}`, 'x'] : [String(b.runs), b.runs === 6 ? 'b6' : b.runs === 4 ? 'b4' : '']);
 const ballEl = (b) => { const [t, c] = label(b); return h('span', { class: `ball ${c}`, 'aria-label': b.wicket ? 'Wicket' : b.extraType ? `Extra ${t}` : `${t} runs` }, t); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const learnOrder = (no, toss, firstName) => { if (toss) registerToss(no, toss); else if (firstName) registerBattingFirst(no, firstName); };
@@ -183,7 +184,7 @@ function liveStatus(m, card) { if (S.content?.paused) return 'Play is paused';
   const bat = battingTeam(m.innings), t = card.total, left = Math.max(0, m.oversLimit * 6 - t.legalBalls);
   return m.target != null ? `${bat.name} need ${Math.max(0, m.target - t.runs)} runs from ${plural(left, 'ball')}` : `${bat.name} are batting · Run rate ${Number(t.runRate).toFixed(2)}`;
 }
-const badgeEl = (kind) => h('span', { class: `badge ${kind === 'live' ? (S.conn === 'live' ? 'live' : 'wait') : kind}` }, h('i', { 'aria-hidden': 'true' }), h('span', {}, kind === 'live' ? (S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Reconnecting') : kind === 'done' ? 'RESULT' : 'UPCOMING'));
+const badgeEl = (kind) => h('span', { class: `badge ${kind === 'live' ? (S.conn === 'live' ? 'live' : 'wait') : kind}` }, h('i', { 'aria-hidden': 'true' }), h('span', {}, kind === 'live' ? (S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Reconnecting') : kind === 'done' ? 'RESULT' : kind === 'real' ? 'REAL' : 'UPCOMING'));
 
 /* ---------- home ---------- */
 
@@ -194,6 +195,8 @@ function liveCard({ id, small = false, sub = true } = {}) {
 function resultCard(r, { sub = true } = {}) {
   return h('div', { class: 'score-wrap' }, matchCard({ href: `#/result/${r.matchNo}/summary`, label: `${matchLabel(r.matchNo)}, ${r.result}. Open match`, sub: sub ? placeOf(r.matchNo) : null, fav: favTag(r.matchNo), sides: resultSides(r), kind: 'done', line: r.result }), off('voice') ? null : recapRow(r));
 }
+const realSides = (scores) => REAL.teams.map((t, i) => [teamBy(t.name), ...scores(t, i)]);
+const realHome = () => (off('real') ? [] : [subHead('Real match'), matchCard({ href: '#/real', label: `${REAL.title}. ${REAL.result}. Play it back ball by ball`, sub: `${REAL.title} · ${REAL.date}`, sides: realSides((t, i) => [t.score, t.overs, i ? 'off' : '']), kind: 'real', line: 'Play it back ball by ball' })]);
 
 /* ---------- AI match summary ---------- */
 const RECAP_LANGS = [['en', 'English', 'en-IN'], ['hi', 'हिन्दी', 'hi-IN'], ['te', 'తెలుగు', 'te-IN'], ['ta', 'தமிழ்', 'ta-IN'], ['kn', 'ಕನ್ನಡ', 'kn-IN']];
@@ -306,7 +309,7 @@ function homeView() {
   const v = $('#view'), f = S.filter;
   const chips = h('div', { class: 'segbar', role: 'group', 'aria-label': 'Filter matches' }, [['all', 'All'], ['live', 'Live'], ['results', 'Results'], ['upcoming', 'Upcoming']].map(([k, t]) =>
     h('button', { type: 'button', 'data-f': k, 'aria-pressed': f === k, onclick: () => { S.filter = k; homeView(); $(`.segbar [data-f=${k}]`)?.focus({ preventScroll: true }); } }, t)));
-  v.replaceChildren(h('div', { class: 'home' }, h('h1', { class: 'sr-only' }, 'Matches'), chips, h('div', { id: 'homeBody' }), h('p', { class: 'sim-note' }, 'Every match here is simulated for this demo. Teams and results are not real fixtures.')));
+  v.replaceChildren(h('div', { class: 'home' }, h('h1', { class: 'sr-only' }, 'Matches'), chips, h('div', { id: 'homeBody' }), h('p', { class: 'sim-note' }, 'Matches here are simulated for this demo, not real fixtures. The one real match is marked.')));
   renderHomeBody();
 }
 /** A placeholder while the match loads, or what went wrong and another try. */
@@ -324,7 +327,7 @@ function renderHomeBody() {
     parts.push(subHead('Results', all.length ? `${all.length} played` : null),
       S.resErr && !S.results?.length ? errBox('Couldn’t load results.', fetchResults) : S.results === null ? skel()
       : list.length ? list.map((r) => resultCard(r)) : emptyCard('No finished matches yet. The first result appears when the live match ends.'),
-      f === 'results' ? homeTests(f) : null,
+      f === 'results' ? homeTests(f) : null, realHome(),
       f === 'all' && all.length > 5 ? h('button', { class: 'btn more', type: 'button', onclick: () => { S.filter = 'results'; homeView(); scrollTo(0, 0); } }, `See all ${all.length} results`) : null);
   }
   if (f === 'all' || f === 'upcoming') parts.push(subHead('Upcoming'), S.m ? upcomingNos().map(upcomingCard) : waiting('the next matches'), f === 'upcoming' ? homeTests(f) : null);
@@ -707,12 +710,13 @@ function statsPanel(p) {
 }
 /* ---------- the two tables every match screen shares ---------- */
 const avatar = (n, side) => h('span', { class: `pav s${side}`, 'aria-hidden': 'true' }, n.split(' ').map((w) => w[0]).slice(0, 2).join(''));
-const markOf = (n, team) => { const x = lineup(team).find((p) => p.name === n); return x ? (x.captain ? '(c)' : x.keeper ? '(wk)' : null) : null; };
-const nameCell = (n, sub, mark) => h('th', { scope: 'row' }, h('div', { class: 'pcell' }, h('div', {}, h('a', { class: 'plink', href: `#/player/${encodeURIComponent(n)}`, 'aria-label': mark ? `${n}, ${mark === '(c)' ? 'captain' : 'wicketkeeper'}` : n }, shortName(n), mark ? h('span', { class: 'pmark' }, `\u00a0${mark}`) : null), sub ? h('small', {}, sub) : null)));
+const real = () => S.route.name === 'real', nameOf = (n) => (real() ? n : shortName(n)); // real names stay as the record has them
+const markOf = (n, team) => { if (real()) return null; const x = lineup(team).find((p) => p.name === n); return x ? (x.captain ? '(c)' : x.keeper ? '(wk)' : null) : null; };
+const nameCell = (n, sub, mark) => h('th', { scope: 'row' }, h('div', { class: 'pcell' }, h('div', {}, real() ? h('span', {}, n) : h('a', { class: 'plink', href: `#/player/${encodeURIComponent(n)}`, 'aria-label': mark ? `${n}, ${mark === '(c)' ? 'captain' : 'wicketkeeper'}` : n }, shortName(n), mark ? h('span', { class: 'pmark' }, `\u00a0${mark}`) : null), sub ? h('small', {}, sub) : null)));
 const mtable = (cls, label, heads, rows, none) => h('section', { class: 'card' }, h('table', { class: `mt ${cls}`, 'aria-label': label }, h('thead', {}, h('tr', {}, heads.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: heads.length, class: 'empty' }, none)))));
 /* an innings number of the T20 schedule, or the two sides themselves for a Test */
 const sidesIn = (inn) => (typeof inn === 'number' ? { bat: battingTeam(inn), bowl: bowlingTeam(inn) } : inn);
-const batTable = (label, list, inn, live) => mtable('bat', label, ['Batter', 'R', 'B', '4s', '6s', 'SR'], list.map((b) => h('tr', { class: b.out ? '' : 'on' }, nameCell(b.name, b.out ? shortHow(b.how, sidesIn(inn).bowl.players) : live && b.onStrike ? 'on strike' : 'not out', markOf(b.name, sidesIn(inn).bat)), [`${b.runs}${b.out ? '' : '*'}`, b.balls, b.fours, b.sixes, b.strikeRate.toFixed(1)].map((v) => h('td', {}, v)))), 'Waiting for the innings to start');
+const batTable = (label, list, inn, live) => mtable('bat', label, ['Batter', 'R', 'B', '4s', '6s', 'SR'], list.map((b) => h('tr', { class: b.out ? '' : 'on' }, nameCell(b.name, b.out ? (real() ? b.how : shortHow(b.how, sidesIn(inn).bowl.players)) : live && b.onStrike ? 'on strike' : 'not out', markOf(b.name, sidesIn(inn).bat)), [`${b.runs}${b.out ? '' : '*'}`, b.balls, b.fours, b.sixes, b.strikeRate.toFixed(1)].map((v) => h('td', {}, v)))), 'Waiting for the innings to start');
 const bowlTable = (label, list, inn, on) => mtable('bowl', label, ['Bowler', 'O', 'R', 'W', 'Econ'], list.map((x) => h('tr', { class: on(x) ? 'on' : '' }, nameCell(x.name), [x.overs, x.runs, x.wickets, x.economy.toFixed(1)].map((v) => h('td', {}, v)))), 'No balls bowled yet');
 const thisOver = () => { const last = S.inn.at(-1); return { last, balls: last ? S.inn.filter((b) => b.over === last.over) : [] }; };
 function overCard(p) {
@@ -801,9 +805,9 @@ function scorecardPanel(p) {
 function scorecardCards(p, c, live = true) {
   const t = c.total, row = (title, text) => h('section', { class: 'card note-card' }, h('b', {}, title), h('p', {}, text));
   p.append(batTable(`${c.battingTeam} batting`, c.batting, c.sides ?? c.innings, live));
-  p.append(h('section', { class: 'card tot-card' }, h('span', {}, 'Extras'), h('span', {}, `${c.extras.total}`, c.extras.total ? ` (${plural(c.extras.wides, 'wide')}, ${plural(c.extras.noBalls, 'no-ball')})` : ''), h('b', {}, 'Total'), h('b', {}, `${t.runs}/${t.wickets}${t.declared ? ' dec' : ''} (${t.overs} overs)`)));
+  p.append(h('section', { class: 'card tot-card' }, h('span', {}, 'Extras'), h('span', {}, `${c.extras.total}`, c.extras.total ? ` (${plural(c.extras.wides, 'wide')}, ${plural(c.extras.noBalls, 'no-ball')}${c.extras.byes ? `, ${plural(c.extras.byes, 'bye')}` : ''}${c.extras.legByes ? `, ${plural(c.extras.legByes, 'leg bye')}` : ''})` : ''), h('b', {}, 'Total'), h('b', {}, `${t.runs}/${t.wickets}${t.declared ? ' dec' : ''} (${t.overs} overs)`)));
   if (c.yetToBat.length) p.append(row(live ? 'Yet to bat' : 'Did not bat', c.yetToBat.join(', ')));
-  if (c.fallOfWickets.length) p.append(row('Fall of wickets', c.fallOfWickets.map((f) => `${f.runs}-${f.wicket} (${shortName(f.batter)}, ${f.over} ov)`).join(', ')));
+  if (c.fallOfWickets.length) p.append(row('Fall of wickets', c.fallOfWickets.map((f) => `${f.runs}-${f.wicket} (${nameOf(f.batter)}, ${f.over} ov)`).join(', ')));
   p.append(bowlTable(`${c.bowlingTeam} bowling`, c.bowling, c.innings, (x) => x.wickets > 0));
 }
 
@@ -1026,6 +1030,54 @@ async function testView(id, quiet = false) {
       subHead('Match details'), kvRows(info), footNote('This Test is simulated: 90 overs a day for five days.'));
   };
   draw();
+}
+/* ---------- the real match: a past game played back at the fan's own pace. Everything after the first load happens in the browser ---------- */
+const REAL_SPEEDS = [['1×', 2500], ['4×', 625], ['10×', 250]], REAL_TABS = [['live', 'Match'], ['card', 'Scorecard'], ['comm', 'Commentary'], ['graphs', 'Graphs']];
+let realData = null, realTimer = 0; const realAt = { seq: 0, speed: 0, tab: 'live', inn: null };
+async function realView() {
+  const v = $('#view'), tok = S.nav; clearTimeout(realTimer); v.replaceChildren(pageHead('Real match'), skel());
+  try { realData ??= await api('/real-match'); } catch (e) { if (tok === S.nav) v.replaceChildren(pageHead('Real match'), failBox('the real match', realView)(e)); return; }
+  if (tok !== S.nav) return;
+  const m = realData, end = m.balls.length, head = h('section', { class: 'score-card t-card' }), body = h('div', { id: 'realBody' }), said = h('p', { class: 'sr-only', role: 'status' }), at = h('span', {}), of = h('span', {}); let on = false, graphs = null;
+  if (realAt.seq >= end) realAt.seq = 0;
+  const bar = h('input', { type: 'range', class: 'recap-bar', min: 0, max: end, step: 1, value: 0, 'aria-label': 'Ball of the match', oninput: () => move(Number(bar.value)) });
+  const play = h('button', { type: 'button', class: 'btn primary recap-play', onclick: () => { if (!on && realAt.seq >= end) move(0); run(!on); } });
+  const overEnd = () => (m.balls.find((b, i) => b.seq > realAt.seq && (m.balls[i + 1]?.over !== b.over || m.balls[i + 1].innings !== b.innings))?.seq ?? end), wicket = () => m.balls.find((b) => b.seq > realAt.seq && b.wicket)?.seq ?? end;
+  const over = h('button', { type: 'button', class: 'btn', onclick: () => move(overEnd()) }, 'Next over'), wkt = h('button', { type: 'button', class: 'btn', onclick: () => move(wicket()) }, 'Next wicket');
+  const speeds = h('div', { class: 'real-speed', role: 'group', 'aria-label': 'Speed' }, REAL_SPEEDS.map(([t], i) => h('button', { type: 'button', class: 'inns-b', onclick: () => { realAt.speed = i; if (on) run(true); paint(); } }, t)));
+  const tabs = h('div', { class: 'segbar', role: 'group', 'aria-label': 'Parts of the match' }, REAL_TABS.map(([k, t]) => h('button', { type: 'button', 'data-k': k, onclick: () => { realAt.tab = k; paint(); } }, t)));
+  const inns = h('div', { class: 'innsw', role: 'group', 'aria-label': 'Innings' }, m.teams.map((t, i) => h('button', { type: 'button', class: 'inns-b', onclick: () => { realAt.inn = i + 1; paint(); } }, t.name)));
+  const run = (yes) => { clearTimeout(realTimer); on = yes && realAt.seq < end; paintPlay(); if (on) realTimer = setTimeout(step, REAL_SPEEDS[realAt.speed][1]); };
+  const step = () => { if (tok !== S.nav) return; if (!document.hidden) move(realAt.seq + 1); if (on) run(true); };
+  const move = (seq) => {
+    const was = realAt.seq; realAt.seq = Math.max(0, Math.min(end, seq)); if (realState(m, was).innings !== realState(m, realAt.seq).innings) realAt.inn = null; if (realAt.seq >= end) run(false);
+    const b = m.balls[realAt.seq - 1]; if (b && (b.wicket || realAt.seq === end || realAt.seq !== was + 1)) said.textContent = `${b.score.runs} for ${b.score.wickets}. ${b.commentary}`; paint();
+  };
+  const paintPlay = () => play.replaceChildren(...(on ? [icon('pause'), 'Pause'] : realAt.seq >= end ? [icon('replay'), 'Play again'] : [icon('play'), 'Play']));
+  function paint() {
+    const st = realState(m, realAt.seq), b = m.balls[realAt.seq - 1], pct = (realAt.seq / end) * 100, press = (box, i) => [...box.children].forEach((x, k) => x.setAttribute('aria-pressed', String(k === i)));
+    head.replaceChildren(h('div', { class: 'sc-sub' }, h('span', {}, m.title)), h('div', { class: 'sc-row' }, ...realSides((_, i) => (i && st.innings === 1 ? [null, 'Yet to bat'] : [`${st.scores[i].runs}/${st.scores[i].wickets}`, `${st.scores[i].overs} ov`])).map((x) => teamBox(...x)), badgeEl('real')), h('div', { class: 'sc-line' }, st.line));
+    bar.value = realAt.seq; bar.style.setProperty('--p', `${pct}%`); bar.setAttribute('aria-valuetext', b ? `${b.battingTeam}, ${st.scores[st.innings - 1].overs} overs` : 'Start of the match');
+    at.textContent = b ? `${m.teams[st.innings - 1].short} ${st.scores[st.innings - 1].overs} ov` : 'Start'; of.textContent = `Ball ${realAt.seq} of ${end}`; over.disabled = wkt.disabled = realAt.seq >= end;
+    const n = realAt.inn ?? st.innings; press(speeds, realAt.speed); press(tabs, REAL_TABS.findIndex(([k]) => k === realAt.tab)); press(inns, n - 1); inns.hidden = !['card', 'comm'].includes(realAt.tab); inns.children[1].disabled = st.innings === 1; paintPlay();
+    if (realAt.tab === 'graphs') {
+      const d = { inns: [upTo(m, realAt.seq, 1), ...(st.innings === 2 ? [upTo(m, realAt.seq, 2)] : [])], sides: m.teams, limit: m.oversLimit, live: !st.over };
+      if (graphs && body.firstChild === graphs.root) graphs.update(d); else { graphs = createGraphs(h, d); body.replaceChildren(graphs.root); } return;
+    }
+    const p = h('div'); if (realAt.tab === 'card') scorecardCards(p, realCard(m, realAt.seq, n), !st.over && n === st.innings); else if (realAt.tab === 'comm') commentaryList(p, upTo(m, realAt.seq, n)); else realLive(p, m, st, b);
+    body.replaceChildren(p);
+  }
+  v.replaceChildren(pageHead('Real match'), head,
+    h('section', { class: 'card real-ctl', 'aria-label': 'Playback' }, h('div', { class: 'recap-top' }, play, speeds), bar, h('div', { class: 'recap-time' }, at, of), h('div', { class: 'real-jump' }, over, wkt)), said, tabs, inns, body,
+    subHead('Match details'), kvRows([['Match', m.title], ['Date', REAL.date], ['Ground', `${m.venue.name}, ${m.venue.city}`], ['Toss', m.toss], ['Player of the match', m.playerOfMatch]]),
+    h('p', { class: 'foot-note' }, 'This match really happened. Ball-by-ball data from ', h('a', { class: 'src', href: m.source.url, target: '_blank', rel: 'noopener noreferrer' }, m.source.name), ', used under the ', h('a', { class: 'src', href: m.source.licenceUrl, target: '_blank', rel: 'noopener noreferrer' }, m.source.licence), '. Krikbuzz wrote the lines from that data.'));
+  paint(); run(true);
+}
+function realLive(p, m, st, b) {
+  if (st.over) p.append(card(null, h('div', { class: 'real-end' }, h('b', {}, m.result), h('span', {}, `Player of the match: ${m.playerOfMatch}`))));
+  const c = realCard(m, realAt.seq, st.innings), so = upTo(m, realAt.seq, st.innings), names = [...new Set([...so].reverse().map((x) => x.bowler))].slice(0, 2), over = b ? so.filter((x) => x.over === b.over) : [];
+  p.append(batTable('Batters at the crease', c.batting.filter((x) => x.atCrease), c.sides, !st.over), bowlTable('Bowlers', names.map((n) => c.bowling.find((x) => x.name === n)), c.sides, (x) => x.name === b?.bowler));
+  if (b) p.append(h('section', { class: 'card line-card' }, h('span', {}, `Over ${b.over + 1}`), h('div', { class: `balls${over.length > 6 ? ' tight' : ''}` }, over.map(ballEl))), subHead('Latest balls'), card(null, h('div', {}, [...so].reverse().slice(0, 5).map((x) => commentaryRow(x, true)))));
 }
 function seriesMatches(d) {
   const next = (S.m ? Array.from({ length: 130 }, (_, i) => liveNo() + i) : []).filter((no) => seriesOf(no).slug === d.slug).slice(0, 3), live = S.m && next[0] === liveNo();
@@ -1291,7 +1343,7 @@ async function deleteView() {
 /* Plain statements of what this app really does. Change them when the app changes. */
 const LEGAL = {
   terms: ['Terms and Conditions', [
-    ['What Krikbuzz is', 'Krikbuzz is a demo. Every match, player, score, news story and series table is simulated. Team names are used only to make the demo easy to follow, and Krikbuzz is not connected to any team, league or cricket board.'],
+    ['What Krikbuzz is', 'Krikbuzz is a demo. Matches, players, scores, news stories and series tables are simulated, apart from one past match marked as real. Its ball-by-ball record comes from Cricsheet, under the Open Data Commons Attribution License 1.0. Team names are used only to make the demo easy to follow, and Krikbuzz is not connected to any team, league or cricket board.'],
     ['Tickets', 'Bookings are for show. No payment is taken, and a ticket does not let you into any real ground.'],
     ['Predictions', 'Predicting an over is free. Points have no cash value and there are no prizes. A prediction locks when the over starts.'],
     ['Your account', 'Keep your password and sign-in codes to yourself. You are responsible for what is done from your account. If you think someone else has your password, change it from Account.'],
@@ -1485,6 +1537,7 @@ function parseRoute() {
   if (a === 'series' || a === 'stats') { const d = location.hash.split('/')[4]; return a === 'series' && b ? { name: 'series', slug: b, tab: c || 'overview', key: d } : { name: 'serieslist' }; }
   if (a === 'team' && b) return { name: 'team', slug: b };
   if (a === 'player' && b) { let n = b; try { n = decodeURIComponent(b); } catch {} return { name: 'player', who: n }; }
+  if (a === 'real') return { name: 'real' };
   if (a === 'admin') location.replace('/admin'); // it used to live here
   if (a === 'signin') return { name: 'signin' };
   if (['news', 'tickets', 'ask', 'play', 'account', 'password', 'delete', 'terms', 'privacy'].includes(a)) return { name: a };
@@ -1492,15 +1545,15 @@ function parseRoute() {
 }
 function route(keepScroll = false) {
   stopRecap(); recaps.clear(); S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', delete: ' · Delete my account', rankings: ' · ICC rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', tests: ' · Test series', test: ' · Test match', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', delete: ' · Delete my account', rankings: ' · ICC rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', tests: ' · Test series', test: ' · Test match', real: ' · Real match', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
-  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', delete: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', tests: 'home', test: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
+  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', delete: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', tests: 'home', test: 'home', real: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const onMatch = ['match', 'result', 'event'].includes(r.name); document.body.classList.toggle('pg', !onMatch); document.body.dataset.page = r.name; $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--m-red').trim() || '#d3122e'; $('#barTitle').hidden = r.name === 'home'; setTitle('');
   $('#acct').style.visibility = r.name === 'signin' ? 'hidden' : ''; // that page already has the form
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player', 'series'].includes(r.name);
   if (gone(r.name) && r.name !== 'tickets') $('#view').replaceChildren(emptyCard('This part of Krikbuzz is switched off right now.'), h('a', { class: 'btn more', href: '#/' }, 'Back to matches'));
-  else if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'tests') testSeriesView(r.slug, r.year); else if (r.name === 'test') testView(r.id); else if (r.name === 'rankings') rankingsView(r.side, r.kind); else if (r.name === 'people') peopleView(r.kind); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (r.name === 'delete') deleteView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
+  else if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'tests') testSeriesView(r.slug, r.year); else if (r.name === 'test') testView(r.id); else if (r.name === 'real') realView(); else if (r.name === 'rankings') rankingsView(r.side, r.kind); else if (r.name === 'people') peopleView(r.kind); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (r.name === 'delete') deleteView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 }
 $('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };

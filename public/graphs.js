@@ -151,7 +151,7 @@ export function createGraphs(h, data) {
       return h('div', { class: 'g-row' }, h('span', { class: 'g-ov' }, p.label), h('span', { class: `g-track g${k}`, style: `width:${len.toFixed(0)}px`, 'aria-hidden': 'true' }, mergeMarks(p.marks.map((m) => clamp(m * len, 12, len - 12)), 27).map((m) => h('i', { style: `left:${m.at.toFixed(0)}px` }, m.n > 1 ? `${m.n}W` : 'W'))),
         h('b', {}, `${p.runs} ${p.runs === 1 ? 'run' : 'runs'}`), out ? h('span', { class: 'sr-only' }, `, ${out} ${out === 1 ? 'wicket' : 'wickets'}`) : null); })));
   };
-  const more = h('div', { hidden: '' }, block('rate'), block('win')), moreBtn = h('button', { type: 'button', class: 'card g-more', 'aria-expanded': 'false' }, h('span', { class: 'g-thumb', 'aria-hidden': 'true' }), h('span', {}, h('b', {}, 'See more graphs'), h('small', {}, 'Run rate, Win percentage')), h('i', { 'aria-hidden': 'true' }));
+  const more = h('div', { hidden: '' }, block('rate'), data.win ? block('win') : null), moreBtn = h('button', { type: 'button', class: 'card g-more', 'aria-expanded': 'false' }, h('span', { class: 'g-thumb', 'aria-hidden': 'true' }), h('span', {}, h('b', {}, 'See more graphs'), h('small', {}, data.win ? 'Run rate, Win percentage' : 'Run rate')), h('i', { 'aria-hidden': 'true' }));
   moreBtn.querySelector('.g-thumb').innerHTML = '<svg viewBox="0 0 48 34"><path d="M4 3v27h41" class="g-base"/><path d="M5 29C14 14 24 24 43 9" class="g-line g1"/><path d="M5 29C15 8 28 22 43 5" class="g-line g0"/></svg>';
   moreBtn.onclick = () => { more.hidden = !more.hidden; moreBtn.setAttribute('aria-expanded', !more.hidden); };
   live.add(drawProg); new ResizeObserver(drawProg).observe(prog);

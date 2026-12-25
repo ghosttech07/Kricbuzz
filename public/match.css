@@ -36,7 +36,7 @@ body.mp .match>*{position:relative}
 :root body.mp .score-card .badge{order:2;margin-top:17px;padding:0;gap:6px;background:none;font-size:13px;line-height:18px;font-weight:800;color:var(--m-mute)}
 :root body.mp .score-card .badge.live{color:#0b7a3d}
 :root body.mp .score-card .badge.live i{background:#0b7a3d}
-:root body.mp .score-card .badge.done i,:root body.mp .score-card .badge.soon i{display:none}
+:root body.mp .score-card .badge.real i,:root body.mp .score-card .badge.done i,:root body.mp .score-card .badge.soon i{display:none}
 :root body.mp .match .status-line{margin:14px -14px 0;padding:11px 14px;border-top:1px solid var(--m-line);text-align:center;font-size:14px;line-height:20px;font-weight:700;color:var(--m-red)}
 :root body.mp .match .toss-line{display:block;margin:-6px 0 0;padding:0 0 12px;text-align:center;font-size:12px;line-height:16px;font-weight:500;color:var(--m-mute)}
 :root body.mp .match .toss-line::before,:root body.mp .match .toss-line:empty{display:none}

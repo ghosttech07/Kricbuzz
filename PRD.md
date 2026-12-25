@@ -98,7 +98,7 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 - **Cost.** It runs on free plans. A watched match costs two or three AI requests, nothing is asked while nobody watches, and visitors have a daily share of their own.
 - **User ID.** Every account has one that no other account can have or ever had: 3 to 20 letters, numbers or underscores. `username` is an optional extra field at sign-up, so the contract request still works as written.
 - **Data kept.** An encrypted copy of the database is saved outside the server: what people did within about 15 seconds, the whole of it every hour.
-- **Honesty.** Every team sheet, player, result and ticket is simulated, and the app says so.
+- **Honesty.** Every team sheet, player, result and ticket is simulated, and the app says so. The one exception is a real past match, marked as real, with its source credited on the page.
 
 ## Decisions
 
@@ -111,4 +111,4 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 
 ## Not in this version
 
-A real match data feed, several live matches at once, Postgres, muting a fan, and real ticket payments.
+A live feed of real matches (one real past match can be played back), several live matches at once, Postgres, muting a fan, and real ticket payments.
