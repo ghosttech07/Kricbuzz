@@ -225,7 +225,7 @@ function reportCard(r) {
   const box = h('div', { class: 'st' }), el = card('AI match recap', box);
   const load = async () => {
     box.replaceChildren(skel()); let s; try { s = await api(`/matches/${MATCH}/events/${r.matchNo}/recap`); } catch (e) { box.replaceChildren(errBox(`Couldn't load the recap: ${e.message}`, load)); return; }
-    box.replaceChildren(h('h3', { class: 'st-head' }, s.headline), storyPics(s), h('p', { class: 'st-text clip' }, s.text), h('button', { type: 'button', class: 'btn primary st-open', 'aria-haspopup': 'dialog', onclick: () => openStory(r, s) }, 'Read the full recap'));
+    box.replaceChildren(h('h2', { class: 'st-head' }, s.headline), storyPics(s), h('p', { class: 'st-text clip' }, s.text), h('button', { type: 'button', class: 'btn primary st-open', 'aria-haspopup': 'dialog', onclick: () => openStory(r, s) }, 'Read the full recap'));
   };
   load(); return el;
 }
@@ -882,7 +882,7 @@ function askPanel(p) {
   const mic = Rec ? h('button', { class: 'mic', type: 'button', 'aria-label': 'Ask by voice', onclick: () => { const r = new Rec(); r.lang = 'en-IN'; S.voice = true; r.onresult = (e) => ask(e.results[0][0].transcript); r.onerror = () => toast('Voice input is unavailable'); r.start(); toast('Listening'); } }, icon('mic')) : null;
   const form = h('form', { class: 'card ask-form', onsubmit: (e) => { e.preventDefault(); ask(); } }, input, mic, h('button', { class: 'btn primary', type: 'submit' }, 'Ask'));
   p.append(h('div', { class: 'answer' }, 'Ask me anything about this match.'), out,
-    h('div', { class: 'chips' }, ['Who is the top scorer?', 'What is the score?', 'What is the required run rate?', 'Who is bowling?', 'How many sixes?'].map((q) => h('button', { type: 'button', onclick: () => ask(q) }, q))),
+    h('div', { class: 'chips' }, ['Who is the top scorer?', 'What is the score?', 'What is the required run rate?', 'Who scored the most in the match?', 'What happened in the last over?', 'Who hit the most sixes?'].map((q) => h('button', { type: 'button', onclick: () => ask(q) }, q))),
     form, footNote('Answers come from the recorded balls. If the data can’t answer, it says so.'));
 }
 

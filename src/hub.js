@@ -6,7 +6,7 @@ const CHUNK = 500, MAX_BUFFER = 1 << 20, MAX_NOISE = 200;
 /** WebSocket fan-out. A socket is either replaying (DB catch-up) or live; the flip happens synchronously after a drain query, so no ball is lost or duplicated. */
 export class Hub {
   constructor({ store, redisUrl = null, pollMs = 250, redisConnectMs = 3000, maxClients = 5000, maxPerAddress = 1000, addressOf = (req) => req.socket?.remoteAddress ?? '' }) {
-    Object.assign(this, { maxClients, maxPerAddress, addressOf }); this.open = 0; this.from = new Map();
+    Object.assign(this, { maxClients, maxPerAddress, addressOf }); this.open = 0; this.from = new Map(); this.chat = new Map(); this.told = new Map();
     this.redisConnectMs = redisConnectMs;
     this.store = store; this.id = randomUUID(); this.rooms = new Map(); this.redisUrl = redisUrl; this.pub = null; this.sub = null;
     this.wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
@@ -59,7 +59,8 @@ export class Hub {
     ws.on('pong', () => { ws.alive = true; });
     ws.on('close', () => { const r = this.rooms.get(matchId); r?.delete(ws); if (r && !r.size) this.rooms.delete(matchId); });
     if (!this.rooms.has(matchId)) this.rooms.set(matchId, new Set());
-    this.rooms.get(matchId).add(ws);
+    const room = this.rooms.get(matchId); if (!room.size) this.chat.set(matchId, { last: this.store.lastChatId?.(matchId) ?? 0, sent: new Set() }); // chat from before the first fan came is loaded by the page
+    room.add(ws);
     ws.send(JSON.stringify({ type: 'hello', matchId, since: ws.lastSeq, lastSeq: head, history: this.store.getMeta?.('history') ?? null }));
     this.replay(ws).catch(() => ws.terminate());
   }
@@ -82,6 +83,7 @@ export class Hub {
 
   broadcastLocal(matchId, msg) {
     const room = this.rooms.get(matchId); if (!room) return;
+    if (msg.type === 'chat' && msg.id) { const c = this.chat.get(matchId); if (c) { if (msg.id <= c.last || c.sent.has(msg.id)) return; c.sent.add(msg.id); } } // it may come twice: through Redis and from the database
     const data = JSON.stringify(msg), isBall = msg.type === 'ball';
     for (const ws of room) {
       if (ws.readyState !== 1) continue;
@@ -93,8 +95,18 @@ export class Hub {
     }
   }
 
+  /** Fans watching a match on this server or, by what the others last said, on any other. */
+  watching(matchId) { return (this.rooms.get(matchId)?.size ?? 0) + (this.store.hereElsewhere?.(this.id, matchId) ?? 0); }
+  /** Tells the other servers how many fans are here: when that starts or stops, and every five seconds in between. */
+  sayHere(matchId, n) {
+    const was = this.told.get(matchId) ?? { n: 0, at: 0 }, now = Date.now(); if (!this.store.setHere || (!n && !was.n) || (!!n === !!was.n && now - was.at < 5000)) return;
+    this.told.set(matchId, { n, at: now }); this.store.setHere(this.id, matchId, n, now);
+  }
+
   catchUp(matchId) {
     const room = this.rooms.get(matchId); if (!room) return;
+    this.sayHere(matchId, room.size); const c = this.chat.get(matchId);
+    if (c && room.size && this.store.chatAfter) for (const m of this.store.chatAfter(matchId, c.last)) { this.broadcastLocal(matchId, m); c.last = m.id; c.sent.delete(m.id); }
     const head = this.store.lastSeq(matchId);
     for (const ws of room) {
       if (ws.readyState !== 1 || ws.replaying || ws.lastSeq >= head || ws.bufferedAmount > MAX_BUFFER) continue;

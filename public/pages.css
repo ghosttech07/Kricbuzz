@@ -148,7 +148,7 @@ body.mp .form-dots .fm{width:20px;height:20px;line-height:20px;font-size:11px}
 .mt.ptable tr>:first-child{padding-left:12px;text-align:left}.mt.ptable tr>:last-child{padding-right:12px}
 .ptable thead th:first-child{width:43%}.ptable thead th:nth-child(6){width:16%}.ptable thead th:last-child{width:12%}
 .mt.ptable tbody td{color:var(--m-mute)}.mt.ptable tbody .strong{font-weight:800;color:var(--m-ink)}
-.pt-team{display:flex;align-items:center;gap:6px}.pt-team .li-logo{width:24px;height:24px}@media (max-width:374px){.pt-team .li-logo{display:none}}.pt-team .rank{flex:none;width:16px;font-size:13px;color:var(--m-mute)}.pt-team .plink{font-weight:700;color:var(--m-ink)}
+.pt-team .plink{min-width:28px}.pt-team{display:flex;align-items:center;gap:6px}.pt-team .li-logo{width:24px;height:24px}@media (max-width:374px){.pt-team .li-logo{display:none}}.pt-team .rank{flex:none;width:16px;font-size:13px;color:var(--m-mute)}.pt-team .plink{font-weight:700;color:var(--m-ink)}
 .ptable .form-dots{margin-top:4px;gap:2px}body.mp .ptable .form-dots .fm{width:15px;height:15px;line-height:15px;font-size:9px}
 .team-grid{gap:12px}
 :root body.mp .team-tile{gap:10px;padding:18px 10px 14px;border:0;border-radius:14px;background:#fff;box-shadow:var(--m-shadow)}.team-tile img,.team-head img,.squad-row img{border-radius:0;object-fit:contain}

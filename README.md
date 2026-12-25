@@ -34,7 +34,7 @@
 | | |
 |---|---|
 | **Live, ball by ball** | Score, commentary, scorecard, partnership and win chance move with every ball. If your connection drops, you get every ball you missed, in order. |
-| **Ask the match** | Type or speak a question. Answers are worked out from the recorded balls, and a question the data cannot answer is refused, not guessed. |
+| **Ask the match** | Type or speak a question. Answers are worked out from the recorded balls of the whole match: either innings, one over, one player, the toss or the ground. A question the data cannot answer is refused, not guessed. |
 | **AI match reports** | A written recap with pictures, and a spoken summary in English, Hindi, Telugu, Tamil and Kannada. |
 | **Predict and climb** | Call the runs in the next over, score points, and watch the leaderboard change live. |
 | **Fan chat** | Live chat with a filter that catches abuse in several languages before anyone sees it. |
@@ -93,7 +93,7 @@ Needs Node 24 or newer (it uses the built-in `node:sqlite`). It runs with no key
 | M5 | Live chat, 5 messages in 10 seconds, abuse blocked with 422 | Done |
 | M6 | An AI-written line for every ball; Ask the match from stored data | Done. One AI request writes a whole match. Stand-in lines are used if the AI is out of reach |
 | M7 | Phone layout, loading, empty and error states, keyboard and screen-reader basics | Done |
-| G1 | Two instances through Redis pub/sub | Done, tested on one computer. The live site runs one instance |
+| G1 | Two instances through Redis pub/sub | Done, tested on one computer with 2,000 fans. The live site runs one instance |
 | G2 | Innings summary with 3 highlights | Done |
 | Bonus | Wicket alerts, offline app, voice questions | Done |
 | Extra | Sign in with Google, email code or phone code | Built, off on the live site until its keys are added |
@@ -187,8 +187,8 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Checked
 
-- 369 automatic tests: unit, contract, security and live connections. `npm test` runs them.
-- 50 live connections, two servers and Redis on one computer: no missed balls, 95% arrived within 6 ms. With Redis stopped: no missed balls, about 250 ms.
+- 387 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
 - The whole required contract on the live site, on 24 December 2026. The parts that need no account were checked there again on 25 December, after the audit.

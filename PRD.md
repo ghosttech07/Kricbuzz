@@ -38,16 +38,16 @@ When a match is on, very many fans open the same screen at the same second. The 
 | **M2** | Every delivery stored with a sequence number; correct scoreboard | Runs, wickets, overs and run rate are right after every ball. Wides and no-balls do not count towards the over | `game`, `contract` |
 | **M3** | Every ball to every fan within 1 second; missed balls replayed on reconnect | The app sends its last `seq` and gets each missed ball once, in order, before live ones. A connection that dies silently is noticed within about 10 seconds | `contract`, `hub`, `layout` |
 | **M4** | Predict the runs in the next over | Locks when the over starts, one per fan per over (409 otherwise). 10 points for the right bucket, 3 for the one next to it. The leaderboard updates live | `contract` |
-| **M5** | Live chat for each match | 5 messages in 10 seconds, then 429. Abuse answers 422 and is neither stored nor shown | `contract`, `moderation-and-ask` |
+| **M5** | Live chat for each match | 5 messages in 10 seconds, then 429, counted once for all servers. Abuse answers 422 and is neither stored nor shown | `contract`, `moderation-and-ask`, `chat-words`, `two-servers` |
 | **M6a** | One line of AI commentary for every ball | Written from that ball's data only, checked before it is shown, and never delays the ball | `commentary-budget`, `ai`, `ai-lines` |
-| **M6b** | Ask the match | Answers from the stored balls, never invents a number, refuses what the data cannot answer | `ai`, `moderation-and-ask` |
+| **M6b** | Ask the match | Answers from the stored balls of both innings, never invents a number, refuses what the data cannot answer | `ask-match`, `ai`, `moderation-and-ask` |
 | **M7** | Product quality | Phone layout; loading, empty and error states; labels, focus and live regions | `layout` |
 
 ### Good to have and bonus
 
 | ID | Requirement | Accepted when | Tested in |
 |---|---|---|---|
-| **G1** | Two instances of the live hub through Redis pub/sub | Fans on both instances get every ball in order, and still do if Redis stops | `hub` |
+| **G1** | Two instances of the live hub through Redis pub/sub | Fans on both instances get every ball in order, and still do if Redis stops | `hub`, `two-servers` |
 | **G2** | AI innings summary | Exactly 3 highlights when an innings ends, each checked against the data | `contract`, `ai`, `ai-share` |
 | **Bonus** | Alerts for wickets | They arrive with the app closed, silently, at most one every two minutes | `push` |
 | **Bonus** | Works offline | The app opens without a connection and shows the scorecard as the fan last saw it | `layout` |

@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS used_ids(hash TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS photos(user_id INTEGER PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS searches(kind TEXT NOT NULL, id TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(kind, id));
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS hits(k TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS hits_k ON hits(k, at);
+CREATE TABLE IF NOT EXISTS here(k TEXT PRIMARY KEY, n INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY, wk INTEGER NOT NULL, start INTEGER NOT NULL, sent_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS predictions_user ON predictions(user_id);
 CREATE INDEX IF NOT EXISTS predictions_over ON predictions(match_id, innings, over);
@@ -307,7 +310,22 @@ export class Store {
     return rows.map((r, i) => { if (r.points !== prev) { rank = i + 1; prev = r.points; } return { rank, ...r }; });
   }
 
+  /* what the servers must agree on when there is more than one */
+  /** Counts one attempt by `k`. Answers 0, or the seconds to wait when `limit` in `ms` was reached. Kept in the database, so a second server does not give a second allowance. */
+  hit(k, limit, ms, now = Date.now()) {
+    return this.tx(() => {
+      const a = this.q('SELECT at FROM hits WHERE k=? AND at>? ORDER BY at').all(k, now - ms); if (a.length >= limit) return Math.max(1, Math.ceil((a[a.length - limit].at + ms - now) / 1000));
+      this.q('INSERT INTO hits(k,at) VALUES(?,?)').run(k, now); return 0;
+    });
+  }
+  hitsPurge(before) { this.q('DELETE FROM hits WHERE at<?').run(before); }
+  /** How many fans each server has. A server that stopped saying so is forgotten after 20 seconds. */
+  setHere(server, id, n, now = Date.now()) { this.q('INSERT INTO here(k,n,at) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET n=excluded.n, at=excluded.at').run(`${id}|${server}`, n, now); this.q('DELETE FROM here WHERE at<?').run(now - 20_000); }
+  hereElsewhere(server, id, now = Date.now()) { return Number(this.q('SELECT COALESCE(SUM(n),0) n FROM here WHERE k GLOB ? AND k<>? AND at>=?').get(`${id}|*`, `${id}|${server}`, now - 20_000).n); }
+
   /* chat */
+  lastChatId(id) { return Number(this.q('SELECT COALESCE(MAX(id),0) n FROM chat WHERE match_id=?').get(id).n); }
+  chatAfter(id, after) { return this.q('SELECT id,user_id userId,name,text,ts FROM chat WHERE match_id=? AND id>? ORDER BY id LIMIT 100').all(id, after).map((m) => ({ type: 'chat', matchId: id, ...m })); }
   addChat(id, user, text) {
     const ts = Date.now(), r = this.q('INSERT INTO chat(match_id,user_id,name,text,ts) VALUES(?,?,?,?,?)').run(id, user.id, user.name, text, ts);
     return { type: 'chat', id: Number(r.lastInsertRowid), matchId: id, userId: user.id, name: user.name, text, ts };

@@ -37,7 +37,7 @@ flowchart LR
 | Simulator | `src/simulator.js` | Bowls the `demo` match for ever, a ball every 2.5 s |
 | Store | `src/store.js` | The only code that touches the database |
 | Hub | `src/hub.js` | Live connections, replay, Redis |
-| AI | `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
+| AI | `src/ai.js`, `src/ask.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
 | Routes | `src/app.js` | Checks every request, then calls the parts above |
 | Backup | `src/backup.js`, `src/backup-pack.js` | Encrypted copy of the database, restored when the disk is empty. The whole database goes every hour, packed on a thread of its own so a live ball never waits for it. What people did goes within about 15 seconds. During a deploy the new server asks the old one, over Redis, for a last copy |
 
@@ -72,7 +72,7 @@ sequenceDiagram
 5. A page in the background closes its connection after five minutes and starts again from step 1 when it is looked at.
 6. The app treats 9 seconds of silence as a dead connection, because a ball is due every 3, and starts again from step 1.
 
-Redis only makes other instances faster. Every hub also checks the database every 250 ms, so a lost Redis message costs a moment and not a ball.
+Redis only makes other instances faster. Every hub also checks the database every 250 ms, so a lost Redis message costs a moment and not a ball. New chat messages are picked up the same way, and a message that arrives twice is shown once. The chat limit and the number of fans watching are kept in the database too, so a second server gives nobody a second allowance and the AI commentary does not stop because the fans happen to be on the other server.
 
 ## How the AI is kept honest
 
@@ -82,6 +82,8 @@ Redis only makes other instances faster. Every hub also checks the database ever
 | Ask the match | Calculated from the stored balls. The LLM only words open questions | The calculated answer, or a refusal | Every number, number-word and full name must be in the facts |
 | Innings summary | The LLM, from the innings totals, with exactly 3 highlights | The same facts in the app's own words | The same number and name check |
 | Chat | A word filter in several languages, then a safety model | The word filter alone | Blocked messages answer 422 and are never stored |
+
+Each job also has a limit on its whole wait, however many models are tried: 4 seconds for a chat check, 9 for a question, 12 for a summary. After that the built-in answer is used.
 
 The user's text is always passed as data, never as instructions.
 
@@ -168,6 +170,8 @@ Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of
 - **Rules** (`tests/game.test.js` and others): overs, wickets, points and run rate, with no server.
 - **Contract** (`tests/contract.test.js`): real HTTP and real WebSockets against a fresh database, including a fan who drops out and comes back.
 - **AI**: a stand-in model that lies on purpose, to prove that false lines and answers are refused.
+- **Two servers** (`tests/two-servers.test.js`): one chat limit for both, chat without Redis, commentary for fans on the other server.
+- **Ask** (`tests/ask-match.test.js`): answers for whole matches compared with a separate count from the raw balls.
 - **Hub** (`tests/hub.test.js`): balls written by another instance, Redis missing, and slow connections.
 - **Security** (`tests/security.test.js`, `tests/robust.test.js`, `tests/account-proof.test.js`, `tests/passwords.test.js`, `tests/delete-account.test.js`): forged tokens, password guessing, broken requests, and accounts registered in someone else's name.
 - **Data** (`tests/backup.test.js`, `tests/history.test.js`): the copy, the hand-over between two servers, and the limit on old matches.

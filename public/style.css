@@ -65,7 +65,7 @@ input{caret-color:var(--brand)}
 /* cards + tables */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin-bottom:12px;overflow:hidden}
 .card-h{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;font-size:14px;font-weight:700;background:#fafbfb;border-bottom:1px solid var(--line)}
-.card-h a,.link{color:var(--blue);font-weight:500;text-decoration:none;font-size:13px;background:none;border:0;cursor:pointer;padding:0;font-family:inherit}
+a.link{display:inline-block;min-height:24px;line-height:24px}.card-h a,.link{color:var(--blue);font-weight:500;text-decoration:none;font-size:13px;background:none;border:0;cursor:pointer;padding:0;font-family:inherit}
 .card-b{padding:12px 16px}
 table{width:100%;border-collapse:collapse}
 th,td{padding:10px 0;font-size:14px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}

@@ -78,7 +78,7 @@ export async function createApp(o = {}) {
   const lines = createLines({ load: () => store.getMeta('ai_lines'), save: (v) => store.setMeta('ai_lines', v) });
   const push = createPush({ store, fetchImpl: o.pushFetch });
   const alert = (a) => push.notify(a).catch((e) => console.error('could not send alerts:', e.message));
-  const watching = () => hub.rooms.get('demo')?.size ?? 0; let retold = 0;
+  const watching = () => hub.watching('demo'); let retold = 0;
   const afterBall = ({ ball, scored, ended }) => {
     const id = ball.matchId;
     hub.publish(id, ball);
@@ -161,11 +161,11 @@ export async function createApp(o = {}) {
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const HOUR = 3600000, askAiHits = new Map(), photoHits = new Map(), searchHits = new Map(), chatHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
+  const HOUR = 3600000, askAiHits = new Map(), photoHits = new Map(), searchHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000, homes = new Set(), remember = (key) => { homes.delete(key); homes.add(key); if (homes.size > 20000) homes.delete(homes.values().next().value); }; // where each account has signed in from, kept only in memory
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [askAiHits, photoHits, searchHits, bookHits, bigReads, chatHits, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > HOUR) m.delete(k); }, 5 * 60000); sweep.unref();
+  const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); store.hitsPurge(now - HOUR); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [askAiHits, photoHits, searchHits, bookHits, bigReads, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > HOUR) m.delete(k); }, 5 * 60000); sweep.unref();
   /** Counted as wrong before the check and taken back when right, so many guesses sent at once cannot slip past the count. */
   const guess = async (map, key, fails, check) => { const t = Date.now(); map.set(key, [...fails, t]); const ok = await check(); if (ok) map.delete(key); return ok; };
   const DUMMY_HASH = await hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
@@ -519,7 +519,7 @@ export async function createApp(o = {}) {
   app.post('/api/matches/:id/chat', withMatch, auth.required, later(async (req, res) => {
     const text = str(req.body?.text).trim();
     if (!text || text.length > 280) return err(res, 400, 'invalid_text', 'Message must be 1–280 characters');
-    const wait = window(chatHits, req.user.id, 5, 10000);
+    const wait = store.hit(`chat:${req.user.id}`, 5, 10000);
     if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', `Slow down — try again in ${wait}s`);
     if (content.isMuted(req.user.id)) return err(res, 403, 'muted', 'You cannot send messages in the chat');
     const verdict = await ai.moderate(text);
