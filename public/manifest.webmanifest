@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "Krikbuzz Live",
   "short_name": "Krikbuzz",
   "start_url": "/",
@@ -30,5 +31,8 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "description": "Live cricket scores, ball by ball.",
+  "lang": "en",
+  "scope": "/"
 }

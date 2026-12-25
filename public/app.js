@@ -50,7 +50,7 @@ function noticeCard() {
   return h('div', { class: `notice ${n.kind}`, role: 'note' }, icon('bell'), h('p', {}, n.text), h('button', { type: 'button', 'aria-label': 'Close this notice', onclick: (e) => { localStorage.setItem('kb_notice', n.id); e.currentTarget.parentElement.remove(); } }, '×'));
 }
 function applyPrefs() { document.documentElement.dataset.text = S.prefs.text; }
-function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); if (k === 'wk' || k === 'start') syncPush(); }
+function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); if (['wk', 'start', 'mine'].includes(k)) syncPush(); }
 applyPrefs(); paintNav(); welcomeWords();
 
 /* ---------- helpers ---------- */
@@ -66,7 +66,7 @@ function h(tag, attrs = {}, ...kids) {
 }
 const icon = (id) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#i-${id}`); s.append(u); return s; };
 async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: `Bearer ${S.token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...(S.token ? { authorization: `Bearer ${S.token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }).catch(() => { throw new Error('No connection. Check your internet'); });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error?.message || `Request failed (${res.status})`), { status: res.status, retry: res.headers.get('retry-after') });
   return data;
@@ -86,13 +86,13 @@ const followsMatch = (no) => fixtureOf(no).teams.some((t) => following(t.slug));
 const favTag = (no) => (followsMatch(no) ? h('span', { class: 'fav-tag' }, '★ My team') : null);
 function toggleFollow(t) {
   S.follow = following(t.slug) ? S.follow.filter((x) => x !== t.slug) : [...S.follow, t.slug];
-  localStorage.setItem('kb_follow', JSON.stringify(S.follow)); toast(following(t.slug) ? `Following ${t.name}` : `Unfollowed ${t.name}`);
+  localStorage.setItem('kb_follow', JSON.stringify(S.follow)); if (S.prefs.mine) syncPush(); toast(following(t.slug) ? `Following ${t.name}` : `Unfollowed ${t.name}`);
 }
 const followingP = (name) => S.followP.includes(name);
 const playersIn = (no) => { const all = fixtureOf(no).teams.flatMap((t) => t.players); return S.followP.filter((n) => all.includes(n)); };
 function toggleFollowP(name) {
   S.followP = followingP(name) ? S.followP.filter((x) => x !== name) : [...S.followP, name].slice(-50);
-  localStorage.setItem('kb_follow_p', JSON.stringify(S.followP)); toast(followingP(name) ? `Following ${name}` : `Unfollowed ${name}`);
+  localStorage.setItem('kb_follow_p', JSON.stringify(S.followP)); if (S.prefs.mine) syncPush(); toast(followingP(name) ? `Following ${name}` : `Unfollowed ${name}`);
 }
 /** One Follow button for teams and players. In a list (after is set) a followed one is just the star, to leave room for the text. */
 function followBtn(name, is, toggle, after) {
@@ -184,7 +184,7 @@ function liveStatus(m, card) { if (S.content?.paused) return 'Play is paused';
   const bat = battingTeam(m.innings), t = card.total, left = Math.max(0, m.oversLimit * 6 - t.legalBalls);
   return m.target != null ? `${bat.name} need ${Math.max(0, m.target - t.runs)} runs from ${plural(left, 'ball')}` : `${bat.name} are batting · Run rate ${Number(t.runRate).toFixed(2)}`;
 }
-const badgeEl = (kind) => h('span', { class: `badge ${kind === 'live' ? (S.conn === 'live' ? 'live' : 'wait') : kind}` }, h('i', { 'aria-hidden': 'true' }), h('span', {}, kind === 'live' ? (S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Reconnecting') : kind === 'done' ? 'RESULT' : kind === 'real' ? 'REAL' : 'UPCOMING'));
+const badgeEl = (kind) => h('span', { class: `badge ${kind === 'live' ? (S.conn === 'live' ? 'live' : 'wait') : kind}` }, h('i', { 'aria-hidden': 'true' }), h('span', {}, kind === 'live' ? (S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Offline') : kind === 'done' ? 'RESULT' : kind === 'real' ? 'REAL' : 'UPCOMING'));
 
 /* ---------- home ---------- */
 
@@ -360,8 +360,16 @@ function renderMatch() {
   matchTeams(m, card); $('#status').textContent = liveStatus(m, card); $('#toss').textContent = m.toss?.text ?? '';
   $('#srLive').textContent = `${bat.name} ${t.runs} for ${t.wickets}, ${t.overs} overs`;
 }
+/** Says so when the score on screen is not live, and how old it is. */
+function paintOffline() {
+  const el = $('#offline'); if (S.conn === 'live') S.lost = 0; else if (S.conn === 'bad') S.lost ||= Date.now();
+  const off = navigator.onLine === false || (S.lost > 0 && Date.now() - S.lost > 5000), text = off ? `Reconnecting.${S.m && S.at ? ` Showing the score from ${sameDay(S.at) ? '' : `${dayMonth(S.at)}, `}${new Date(S.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : ''}` : '';
+  if (el.textContent !== text) el.textContent = text; el.hidden = !off;
+}
+const sameDay = (t) => new Date(t).toDateString() === new Date().toDateString();
 function setBadge() {
-  const b = $('#liveBadge'); if (b && S.route.name === 'match') { b.className = `badge ${S.conn === 'live' ? 'live' : 'wait'}`; b.lastElementChild.textContent = S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Reconnecting'; }
+  paintOffline();
+  const b = $('#liveBadge'); if (b && S.route.name === 'match') { b.className = `badge ${S.conn === 'live' ? 'live' : 'wait'}`; b.lastElementChild.textContent = S.conn === 'live' ? 'LIVE' : S.conn === 'wait' ? 'Connecting' : 'Offline'; }
   renderHomeLive(); paintMini();
 }
 
@@ -485,10 +493,15 @@ function inningsSwitch(p) {
 /* ---------- data flow (live match) ---------- */
 /** Live balls come over the socket, which the service worker never sees, so its copy is brought up to date here. */
 function keepOffline() {
-  if (!S.m || !S.inn.length || !('caches' in window)) return;
-  const m = { ...S.m, inningsStartSeq: S.inn[0].seq, lastSeq: S.lastSeq }, put = (c, url, body) => c.put(url, new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
-  caches.open('kb-data-v1').then((c) => Promise.all([put(c, `/api/matches/${MATCH}`, m), put(c, `/api/matches/${MATCH}/balls?since=${m.inningsStartSeq - 1}`, { balls: S.inn, lastSeq: S.lastSeq })])).catch(() => {});
+  if (!S.m || !('caches' in window)) return;
+  const m = { ...S.m, inningsStartSeq: S.inn[0]?.seq ?? S.m.inningsStartSeq, lastSeq: S.lastSeq, savedAt: S.at }, now = `/api/matches/${MATCH}/balls?since=${m.inningsStartSeq - 1}`, before = prevUrl(m.inningsStartSeq), prev = S.prevInn?.key === m.innings ? S.prevInn.balls : null, key = `${m.innings}|${!!prev}`, put = (c, url, body) => c.put(url, new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
+  caches.open('kb-data-v2').then(async (c) => {
+    await Promise.all([put(c, `/api/matches/${MATCH}`, m), put(c, now, { balls: S.inn, lastSeq: S.lastSeq })]);
+    if (keepOffline.key === key) return; keepOffline.key = key; if (prev) await put(c, before, { balls: prev, lastSeq: S.lastSeq });
+    for (const r of await c.keys()) { const u = new URL(r.url), at = u.pathname + u.search; if (u.pathname.endsWith('/balls') && at !== now && !(prev && at === before)) await c.delete(r); } // older innings are not kept for ever
+  }).catch(() => {});
 }
+const prevUrl = (start) => `/api/matches/${MATCH}/balls?since=${Math.max(0, start - 1 - 120)}&limit=240`;
 function onBall(b) {
   if (b.seq <= S.lastSeq) return;
   const no = Math.ceil(b.innings / 2); // a ball always says who batted, which pins down the batting order even if the toss message was missed
@@ -497,7 +510,7 @@ function onBall(b) {
   S.lastSeq = b.seq; S.fresh = b.seq;
   const m = S.m;
   if (m) {
-    if (b.innings > m.innings) { if (b.innings % 2 === 1) fetchResults(); m.innings = b.innings; m.matchNo = no; m.toss = null; m.target = b.target; S.inn = []; S.summary = null; S.pick = null; refreshMatch(); }
+    if (b.innings > m.innings) { if (b.innings % 2 === 1) fetchResults(); m.innings = b.innings; m.matchNo = no; m.toss = null; m.target = b.target; if (b.innings % 2 === 0 && S.inn.length && S.inn[0].over === 0 && b.seq - S.inn[0].seq === S.inn.length) S.prevInn = { key: b.innings, balls: S.inn }; S.inn = []; S.summary = null; S.pick = null; refreshMatch(); }
     if (b.innings === m.innings && !S.inn.some((x) => x.seq === b.seq)) S.inn.push(b);
     S.inn.sort((a, c) => a.seq - c.seq);
     m.score = b.score; if (m.nextOver != null && m.nextOver <= b.over) m.nextOver = b.over + 1 < m.oversLimit ? b.over + 1 : null;
@@ -517,7 +530,8 @@ async function load() {
   try {
     S.m = await api(`/matches/${MATCH}`); learn(S.m); learnOrder(S.m.matchNo, S.m.toss, S.m.battingFirst);
     const r = await api(`/matches/${MATCH}/balls?since=${S.m.inningsStartSeq - 1}`);
-    S.inn = r.balls.filter((b) => b.innings === S.m.innings); S.lastSeq = r.lastSeq;
+    S.inn = r.balls.filter((b) => b.innings === S.m.innings); S.lastSeq = r.lastSeq; S.at = S.m.savedAt ?? Date.now();
+    if (S.m.innings % 2 === 0) loadPrev().then(keepOffline, () => {}); else keepOffline(); // the first innings is kept too, for a scorecard with no connection
   } catch (e) { S.loadErr = e.message; }
   S.loading = false; S.fresh = 0;
   const err = $('#scoreErr'); if (err) { err.textContent = S.loadErr ? `Couldn't load the match: ${S.loadErr}` : ''; err.hidden = !S.loadErr; }
@@ -532,9 +546,9 @@ function connect() {
   S.conn = 'wait'; heard = Date.now(); setBadge();
   ws.onopen = () => { retry = 0; S.conn = 'live'; setBadge(); };
   ws.onmessage = (ev) => {
-    heard = Date.now(); const m = JSON.parse(ev.data);
+    heard = S.at = Date.now(); const m = JSON.parse(ev.data);
     if (m.type === 'ball') onBall(m);
-    else if (m.type === 'hello') { if (m.lastSeq < S.lastSeq || (S.history && m.history !== S.history)) { S.results = null; S.past = null; load(); fetchResults(); } S.history = m.history; } // the server came back with another match history: start again from it
+    else if (m.type === 'hello') { if (m.lastSeq < S.lastSeq || m.lastSeq > S.lastSeq + 60 || (S.history && m.history !== S.history)) { S.results = null; S.past = null; load(); fetchResults(); } S.history = m.history; } // the server came back with another match history: start again from it
     else if (m.type === 'commentary') { const b = S.inn.find((x) => x.seq === m.seq); if (b) { b.commentary = m.text; S.fresh = 0; if (S.route.name === 'match') keepChat(); } }
     else if (m.type === 'toss') { registerToss(m.matchNo, { winner: m.winner, decision: m.decision }); const stars = S.prefs.pl ? playersIn(m.matchNo) : []; if (stars.length) alertUser(stars.length === 1 ? `${stars[0]} is playing now` : `${stars.length} players you follow are playing now`, fixtureOf(m.matchNo).teams.map((t) => t.name).join(' v '), `s${m.matchNo}`); else if (S.prefs.start && minePass(m.matchNo)) alertUser('Match starting', `${fixtureOf(m.matchNo).teams.map((t) => t.name).join(' v ')}`, `s${m.matchNo}`); if (S.m && S.m.matchNo === m.matchNo) { S.m.toss = m; S.m.battingFirst = battingFirst(m.matchNo).name; renderMatch(); } }
     else if (m.type === 'chat') { if (!S.chat.some((c) => c.id === m.id)) { S.chat.push(m); if (S.route.name === 'match' && S.tab === 'chat') appendChat(m); } }
@@ -551,7 +565,7 @@ function reconnect(soon = 0) {
   if (ws) { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); ws = null; }
   S.conn = 'bad'; setBadge(); clearTimeout(timer); timer = setTimeout(connect, soon);
 }
-setInterval(() => { if (!document.hidden && navigator.onLine !== false && ws && ws.readyState <= 1 && !S.content?.paused && Date.now() - heard > 9000) reconnect(); }, 2000); // a ball comes at least every 3 seconds, so silence means the line is dead
+setInterval(() => { paintOffline(); if (!document.hidden && navigator.onLine !== false && ws && ws.readyState <= 1 && !S.content?.paused && Date.now() - heard > 9000) reconnect(); }, 2000); // a ball comes at least every 3 seconds, so silence means the line is dead
 addEventListener('offline', () => { if (!resting) reconnect(8000); });
 addEventListener('online', () => { retry = 0; if (!resting) reconnect(); });
 /* A page left open in the background stops listening after five minutes, and asks for the balls it missed when it is looked at again. */
@@ -653,7 +667,7 @@ function insightCards(p, c) {
 /* the first innings of this match, fetched once when the chase needs it */
 async function loadPrev() {
   const m = S.m, key = m.innings; if (S.prevInn?.key === key) return S.prevInn.balls;
-  const from = Math.max(0, m.inningsStartSeq - 1 - 120), bl = (await api(`/matches/${MATCH}/balls?since=${from}&limit=240`)).balls;
+  const bl = (await api(prevUrl(m.inningsStartSeq).slice(4))).balls;
   S.prevInn = { key, balls: bl.filter((b) => b.innings === key - 1) }; return S.prevInn.balls;
 }
 const prevBalls = () => (S.prevInn?.key === S.m.innings ? S.prevInn.balls : null);
@@ -870,24 +884,39 @@ function chatPanel(p) {
 async function loadChat() { try { const r = await api(`/matches/${MATCH}/chat`); const ids = new Set(S.chat.map((c) => c.id)); S.chat = [...r.messages.filter((x) => !ids.has(x.id)), ...S.chat].sort((a, b) => a.id - b.id); } catch {} if (S.route.name === 'match' && S.tab === 'chat') renderPanel(); }
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MIC_ERRORS = { 'not-allowed': 'The microphone is blocked. Allow it for this site in your browser settings', 'service-not-allowed': 'Voice is switched off in this browser. Type your question instead', 'no-speech': 'Nothing was heard. Tap the microphone and try again', 'audio-capture': 'No microphone was found', network: 'Voice needs an internet connection' };
+/** Tap to speak, tap again to stop. The words appear in the box while they are spoken, and are asked when the speaker stops. */
+function micButton(input, onSaid) {
+  let r = null; const hint = input.placeholder, btn = h('button', { class: 'mic', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Ask by voice' }, icon('mic'));
+  const face = (on) => { btn.setAttribute('aria-pressed', on); input.placeholder = on ? 'Listening…' : hint; }, leave = () => r?.abort();
+  btn.onclick = () => {
+    if (r) return r.stop();
+    let said = ''; const me = r = new Rec(); me.lang = 'en-IN'; me.interimResults = true; window.speechSynthesis?.cancel();
+    me.onresult = (e) => { said = [...e.results].map((x) => x[0].transcript).join(' ').trim(); input.value = said; };
+    me.onerror = (e) => { said = ''; input.value = ''; if (e.error !== 'aborted') toast(MIC_ERRORS[e.error] ?? 'Voice did not work. Type your question instead'); };
+    me.onend = () => { r = null; face(false); removeEventListener('hashchange', leave); if (said) onSaid(said); };
+    try { me.start(); face(true); addEventListener('hashchange', leave); } catch { r = null; toast('Voice did not work. Type your question instead'); }
+  };
+  return btn;
+}
 function askPanel(p) {
   const out = h('div', { class: 'qas', role: 'log', 'aria-live': 'polite', 'aria-label': 'Answers' });
   const input = h('input', { id: 'askIn', maxlength: '300', placeholder: 'Ask about this match', 'aria-label': 'Question about the match', autocomplete: 'off' });
-  async function ask(q) {
+  async function ask(q, spoken = false) {
     q = (q ?? input.value).trim(); if (!q) return; input.value = '';
     const item = h('div', { class: 'qa' }, h('p', { class: 'q' }, q), h('div', { class: 'skeleton' })); out.append(item);
     while (out.children.length > 8) out.firstChild.remove();
     try { const r = await api(`/matches/${MATCH}/ask`, { method: 'POST', body: { question: q } });
       item.lastChild.replaceWith(h('div', { class: `answer${r.grounded ? '' : ' refused'}` }, r.answer, h('small', {}, r.grounded ? `Answered from the recorded match data${r.source === 'llm' ? ' (AI, checked against the data)' : ''}` : 'The match data cannot answer this')));
-      if ('speechSynthesis' in window && S.voice) speechSynthesis.speak(new SpeechSynthesisUtterance(r.answer)); }
+      if (spoken && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(r.answer); u.lang = 'en-IN'; speechSynthesis.cancel(); speechSynthesis.speak(u); } }
     catch (e) { item.lastChild.replaceWith(h('div', { class: 'error', role: 'alert' }, e.message)); }
     form.scrollIntoView({ block: 'nearest' });
   }
-  const mic = Rec ? h('button', { class: 'mic', type: 'button', 'aria-label': 'Ask by voice', onclick: () => { const r = new Rec(); r.lang = 'en-IN'; S.voice = true; r.onresult = (e) => ask(e.results[0][0].transcript); r.onerror = () => toast('Voice input is unavailable'); r.start(); toast('Listening'); } }, icon('mic')) : null;
+  const mic = Rec ? micButton(input, (said) => ask(said, true)) : null;
   const form = h('form', { class: 'card ask-form', onsubmit: (e) => { e.preventDefault(); ask(); } }, input, mic, h('button', { class: 'btn primary', type: 'submit' }, 'Ask'));
   p.append(h('div', { class: 'answer' }, 'Ask me anything about this match.'), out,
     h('div', { class: 'chips' }, ['Who is the top scorer?', 'What is the score?', 'What is the required run rate?', 'Who scored the most in the match?', 'What happened in the last over?', 'Who hit the most sixes?'].map((q) => h('button', { type: 'button', onclick: () => ask(q) }, q))),
-    form, footNote('Answers come from the recorded balls. If the data can’t answer, it says so.'));
+    form, footNote(`Answers come from the recorded balls. If the data can’t answer, it says so.${Rec ? '' : ' To speak your question, use the microphone on your keyboard.'}`));
 }
 
 /* ---------- the four main pages: news, tickets, ask AI, play ---------- */
@@ -1358,7 +1387,7 @@ const LEGAL = {
     ['What the admin can see', 'The person who runs Krikbuzz can see your name, your user ID, the day you joined and your chat messages, plus totals such as how many people are watching or how many seats are booked. The admin panel never shows an email, phone number, photo or password. The admin can remove a chat message, stop someone from chatting, or remove an account together with its predictions, messages, tickets and photo.'],
     ['What we do not collect', 'We do not ask for or keep your location, contacts, date of birth, address, or bank or card details, and we do not track you on other sites. Your internet address is used for a short time to stop spam and password guessing, and is not saved with your account. Totals such as the most searched players never record who searched.'],
     ['Services we use', 'If you sign in with a code, your email or phone number goes to the company that delivers it. If you use Google sign-in, Google handles that step. Chat messages and Ask AI questions can be sent to an AI service to be checked or answered, without your name, email or phone number. If you ask a question by voice, your browser turns the speech into text, and we only receive the text. The company that hosts the site handles the traffic to it. An encrypted copy of our database is kept with a storage company, which cannot read it.'],
-    ['On your device', 'The app saves your sign-in, the teams and players you follow and your settings in this browser. Signing out removes the sign-in. If you turn on match alerts, we keep the address your browser gives us for sending them.'],
+    ['On your device', 'The app saves your sign-in, the teams and players you follow and your settings in this browser. Signing out removes the sign-in. If you turn on match alerts, we keep the address and key your browser gives us for sending them, and, if you choose alerts only for what you follow, that list. They are not linked to your account.'],
     ['What we do not do', 'We do not show ads, and we do not sell your details.'],
     ['Your choices', 'You can change your name and phone number from Account at any time. You can also delete your account there. That removes your details, photo, predictions, chat messages and tickets at once. Your user ID is kept in a scrambled form, only so that nobody else can take it. Our encrypted copy keeps them until it is next replaced, which takes up to an hour.'],
   ]],
@@ -1456,22 +1485,28 @@ function signOut() { S.photo = null; S.token = S.user = S.acct = S.tickets = nul
 /* ---------- wicket alerts ---------- */
 /* keeps the server's copy of this browser's alert choice in step, so wickets arrive even with the app closed */
 async function syncPush() {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-  try {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+  const once = async () => {
     const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
-    const send = (path, body) => fetch(`/api/push/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (!S.alerts || Notification.permission !== 'granted') { if (sub) { await send('unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); } return; }
-    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: (await (await fetch('/api/push/key')).json()).key });
-    await send('subscribe', { endpoint: sub.endpoint, wk: S.prefs.wk, start: S.prefs.start });
-  } catch { /* no push service here: alerts still work while the app is open */ }
+    if (!S.alerts || Notification.permission !== 'granted') { if (sub) { await api('/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); } return true; }
+    const { key } = await api('/push/key'), mine = sub?.options?.applicationServerKey;
+    if (mine && btoa(String.fromCharCode(...new Uint8Array(mine))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') !== key) { await sub.unsubscribe(); sub = null; } // made for a server that has since been set up again
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await api('/push/subscribe', { method: 'POST', body: { endpoint: sub.endpoint, keys: sub.toJSON().keys, wk: S.prefs.wk, start: S.prefs.start, only: S.prefs.mine ? [...S.follow, ...S.followP].slice(0, 120) : null } }); return true;
+  };
+  for (const pause of [0, 3000, 8000]) { if (pause) await new Promise((r) => setTimeout(r, pause)); try { return await once(); } catch { /* the push service can be slow the first time */ } }
+  return false; // no push service here: alerts still work while the app is open
 }
+/** Where alerts cannot be shown: on an iPhone they need the app on the Home Screen first. */
+const noAlerts = () => (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? 'On an iPhone, first add Krikbuzz to your Home Screen, then open it from there' : 'This browser cannot show notifications');
 function paintAlerts() { $('#alerts').setAttribute('aria-pressed', alertsOn()); }
 const canNotify = 'Notification' in window, alertsOn = () => S.alerts && canNotify && Notification.permission === 'granted';
 /** The bell on a match and the switch in Account both come here. Gives back whether notifications ended up on. */
 async function setAlerts(on) {
-  if (on && !canNotify) { toast('This browser cannot show notifications'); return false; }
+  if (on && !canNotify) { toast(noAlerts()); return false; }
   if (on && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') { toast('Notifications are blocked. Allow them for this site in your browser settings'); return false; }
-  S.alerts = on; localStorage.setItem('kb_alerts', on ? '1' : '0'); paintAlerts(); syncPush(); toast(on ? 'Notifications are on' : 'Notifications are off'); return on;
+  S.alerts = on; localStorage.setItem('kb_alerts', on ? '1' : '0'); paintAlerts(); toast(on ? 'Notifications are on' : 'Notifications are off');
+  syncPush().then((ok) => { if (on && !ok && S.alerts) toast('Alerts work while Krikbuzz is open. This browser could not set them up for when it is closed'); }); return on;
 }
 $('#alerts').onclick = () => setAlerts(!alertsOn());
 const recent = (b) => !b.ts || Date.now() - b.ts < 60000; // balls replayed after a reconnect are not news
@@ -1575,6 +1610,7 @@ else {
   else { film.muted = true; film.src = film.dataset.src; film.play().catch(still); setTimeout(still, 4000); }
   $('#wGo').onclick = enterApp;
 }
+if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => fetchResults(), { once: true }); // the first visit loaded its results before anything could keep them
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(() => S.alerts && syncPush()).catch(() => {}); // re-sent on every visit: the server may have been redeployed
 $('#main').tabIndex = -1;
 paintAuth(); paintAlerts(); route(); loadPhoto();

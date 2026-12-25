@@ -49,9 +49,9 @@ When a match is on, very many fans open the same screen at the same second. The 
 |---|---|---|---|
 | **G1** | Two instances of the live hub through Redis pub/sub | Fans on both instances get every ball in order, and still do if Redis stops | `hub`, `two-servers` |
 | **G2** | AI innings summary | Exactly 3 highlights when an innings ends, each checked against the data | `contract`, `ai`, `ai-share` |
-| **Bonus** | Alerts for wickets | They arrive with the app closed, silently, at most one every two minutes | `push` |
-| **Bonus** | Works offline | The app opens without a connection and shows the scorecard as the fan last saw it | `layout` |
-| **Bonus** | Ask by voice | A fan can speak a question where the browser supports it | On a phone, by hand |
+| **Bonus** | Alerts for wickets | They arrive with the app closed, silently, at most one every two minutes, and only for followed teams if the fan chose that | `push`, `bonus` |
+| **Bonus** | Works offline | The app opens without a connection and shows both innings of the scorecard as the fan last saw them, with the time | `layout`, `bonus` |
+| **Bonus** | Ask by voice | A fan can speak a question where the browser supports it, sees the words as they are heard, and hears the answer | `bonus`, and on a phone by hand |
 
 Test names are files in `tests/`, without `.test.js`.
 

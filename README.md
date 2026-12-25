@@ -26,7 +26,7 @@
 1. [Open the live app](https://krikbuzz-live-zwq7.onrender.com) and tap **Continue**, then the live match. The score moves every 2.5 seconds.
 2. In the match's **Summary**, open **Ask** and try "Who is the top scorer?", then "How many runs did Virat Kohli score?". The first is worked out from the recorded balls; the second is refused.
 3. Sign up with any email, then predict the next over and say something in the chat.
-4. Turn your network off and on. The badge says "Reconnecting", then every missed ball arrives.
+4. Turn your network off and on. The page says how old the score is, then every missed ball arrives.
 5. To check every required endpoint: `npm run check -- https://krikbuzz-live-zwq7.onrender.com`
 
 ## What it does
@@ -40,7 +40,7 @@
 | **Predict and climb** | Call the runs in the next over, score points, and watch the leaderboard change live. |
 | **Fan chat** | Live chat with a filter that catches abuse in several languages before anyone sees it. |
 | **The full picture** | Graphs, wagon wheel, pitch map, points tables, head to head, Test matches, player and team pages, rankings. |
-| **On your phone** | Installs to the home screen, opens offline, and can send wicket alerts while closed. |
+| **On your phone** | Installs to the home screen, opens offline with both innings of the scorecard and the time they were saved, and can send wicket alerts while closed. |
 
 <p align="center">
   <img src="docs/graphs.webp" width="30%" alt="Runs per over as a bar graph">
@@ -188,7 +188,7 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Checked
 
-- 394 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 401 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
@@ -243,4 +243,4 @@ On the free plan the service sleeps after about 15 minutes without visitors, and
 
 ## Alerts while the app is closed
 
-The bell on a match subscribes the browser to web push. Wickets (and match starts, if switched on in settings) arrive with Krikbuzz closed, silently, at most once every two minutes per browser. No key setup is needed: the signing key is created on first run and kept in the database, and browsers re-subscribe on their next visit if the database is reset. Only the addresses of the four browser push services are accepted. On iPhone, the app has to be added to the home screen first.
+The bell on a match subscribes the browser to web push. Wickets (and match starts, if switched on in settings) arrive with Krikbuzz closed, silently, at most once every two minutes per browser. The words are encrypted for that one browser, and "Only what I follow" is respected. The free server cannot send while it is asleep. No key setup is needed: the signing key is created on first run and kept in the database, and browsers re-subscribe on their next visit if the database is reset. Only the addresses of the four browser push services are accepted. On iPhone, the app has to be added to the home screen first.

@@ -6,6 +6,12 @@ const sum = (a, f) => a.reduce((n, x) => n + f(x), 0);
 const listed = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
 const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, twelve: 12, first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6 };
 
+const SAID = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
+/** Speech recognition writes "over to" for over 2 and "force" for fours. Put right before the question is read. */
+export const heard = (question) => question
+  .replace(/\bover (to|too)\b(?=[\s?.]*$)/i, 'over 2').replace(/\bover for\b(?=[\s?.]*$)/i, 'over 4').replace(new RegExp(`\\bover (${SAID.join('|')})\\b`, 'gi'), (_, n) => `over ${SAID.indexOf(n.toLowerCase())}`)
+  .replace(/\b(how many|most|the) (force|fores|forth)\b/gi, '$1 fours').replace(/\bwicked(s?)\b/gi, 'wicket$1').replace(/^(\s*)what did (.+?) (?:make|score|get)\b/i, '$1how many runs did $2 score');
+
 /** Everything recorded about the match being played: both innings, the toss, the ground, and how the match before it ended. */
 export function matchFacts(store, matchId, current) {
   const st = store.getState(matchId), no = Math.ceil(current / 2), f = fixtureOf(no), balls = (i) => store.ballsOfInnings(matchId, i), toss = tossOf(no);

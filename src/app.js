@@ -16,7 +16,7 @@ import { makePrivacy } from './privacy.js';
 import { sendersFromEnv, googleVerifier } from './senders.js';
 import { hashPassword, verifyPassword, isWeak, signToken, authMiddleware } from './auth.js';
 import { venueRecords } from './venue.js';
-import { createPush, allowedEndpoint } from './push.js';
+import { createPush, allowedEndpoint, goodKeys, goodList } from './push.js';
 import { buildNews } from './news.js';
 import { trending, rankings, tourScore, seriesAround, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
 import { addMatch, cutMatch, swapMatch, refreshSeasons, syncSeasons } from './seasons.js';
@@ -78,12 +78,13 @@ export async function createApp(o = {}) {
 
   const lines = createLines({ load: () => store.getMeta('ai_lines'), save: (v) => store.setMeta('ai_lines', v) });
   const push = createPush({ store, fetchImpl: o.pushFetch });
+  const inMatch = (no) => fixtureOf(no).teams.flatMap((t) => [t.slug, ...t.players]);
   const alert = (a) => push.notify(a).catch((e) => console.error('could not send alerts:', e.message));
   const watching = () => hub.watching('demo'); let retold = 0;
   const afterBall = ({ ball, scored, ended }) => {
     const id = ball.matchId;
     hub.publish(id, ball);
-    if (ball.wicket && id === 'demo') alert({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}` });
+    if (ball.wicket && id === 'demo') alert({ kind: 'wicket', title: `Wicket! ${ball.score.runs}/${ball.score.wickets}`, body: `${ball.dismissed} is out`, tag: `w${ball.seq}`, about: inMatch(Math.ceil(ball.innings / 2)) });
     if (scored) hub.publish(id, { type: 'leaderboard', matchId: id, over: scored, entries: store.leaderboard(id, 10) });
     if (id === 'demo') setImmediate(() => commentator.step().catch((e) => console.error('commentary failed:', e.message))); // after the ball has gone out
     const last = ball.innings - 1, sum = (n, opts) => ai.summarize(id, n, opts).then((s) => hub.publish(id, { type: 'summary', matchId: id, ...s })).catch((e) => console.error('summary failed:', e.message));
@@ -100,7 +101,7 @@ export async function createApp(o = {}) {
   let seenSeasons = null; const refresh = () => { content.load(); const raw = refreshSeasons(store, seenSeasons); if (raw !== seenSeasons) { seenSeasons = raw; season = JSON.parse(raw); } };
   const withText = (t) => (t ? { ...t, text: tossText(t) } : null);
   const pace = () => { const { paused, speed } = content.run(); return { paused, factor: SPEEDS[speed] ?? 1 }; };
-  const sim = new Simulator({ pace, beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}` }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
+  const sim = new Simulator({ pace, beforeBall: refresh, onToss: (n, t) => { hub.publish('demo', { type: 'toss', matchId: 'demo', matchNo: n, ...withText(t) }); alert({ kind: 'start', title: 'A new match is starting', body: tossText(t), tag: `m${n}`, about: inMatch(n) }); }, store, rng: mulberry32(o.seed ?? Date.now()), tickMs: o.tickMs ?? Number(process.env.TICK_MS || 2500), oversLimit, owner: randomUUID(), onBall: afterBall });
   const commentator = createCommentator({ store, sim, lines, write: (balls) => ai.writeLines(balls), watchers: watching, send: (m) => hub.publish('demo', m) });
   tidy();
   sim.ensureToss(Math.ceil(store.getState('demo').innings / 2)); // a match that is about to start has had its toss
@@ -690,9 +691,10 @@ export async function createApp(o = {}) {
   app.get('/api/push/latest', (_req, res) => res.set('cache-control', 'no-store').json({ alert: push.latest() }));
   app.post('/api/push/subscribe', (req, res) => {
     if (window(pushHits, req.from, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many requests');
-    const { endpoint, wk, start } = req.body ?? {};
+    const { endpoint, wk, start, keys, only } = req.body ?? {};
     if (typeof endpoint !== 'string' || !allowedEndpoint(endpoint)) return err(res, 400, 'invalid_endpoint', 'Not a browser push address');
-    return push.subscribe(endpoint, { wk, start }) ? res.status(201).json({ subscribed: true }) : err(res, 503, 'full', 'Alerts are full right now');
+    if ((keys != null && !goodKeys(keys)) || (only != null && !goodList(only))) return err(res, 400, 'invalid_subscription', 'That subscription is not complete');
+    return push.subscribe(endpoint, { wk, start, keys, only }) ? res.status(201).json({ subscribed: true }) : err(res, 503, 'full', 'Alerts are full right now');
   });
   app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(str(req.body?.endpoint)); res.sendStatus(204); });
 

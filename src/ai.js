@@ -1,7 +1,7 @@
 // AI layer. Everything an LLM says is treated as untrusted: it only ever sees structured facts,
 // and its output is accepted only if every number / number-word / name is present in those facts.
 import { partnership, statsOf, scoreboard, battingTeam, bowlingTeam, TEAMS, nextOver } from './game.js';
-import { answerAcross, matchFacts, matchForModel } from './ask.js';
+import { heard, answerAcross, matchFacts, matchForModel } from './ask.js';
 
 /* ---------- moderation ---------- */
 const BAD = ['fuck', 'fucker', 'fucking', 'fuckin', 'fucked', 'fuk', 'motherfucker', 'shit', 'shitty', 'bitch', 'bastard', 'asshole', 'cunt', 'slut', 'whore', 'retard', 'nigger', 'nigga', 'faggot', 'dickhead',
@@ -201,8 +201,8 @@ export function createAi({ store, llm: model = null, factsFor = (m) => buildFact
   const inningsFacts = (innings, balls) => ({ scope: { innings, battingTeam: battingTeam(innings).name }, score: scoreboard(balls), ...pick(statsOf(balls)) });
   const goodSummary = (j, facts) => (j && Array.isArray(j.highlights) && j.highlights.length === 3 && [j.summary, ...j.highlights].every((x) => typeof x === 'string' && numbersGrounded(x, facts) && namesGrounded(x, facts)) ? { summary: j.summary, highlights: j.highlights, source: 'llm' } : null);
   return {
-    async ask(matchId, question, mine = () => true) {
-      const facts = factsFor(matchId);
+    async ask(matchId, words, mine = () => true) {
+      const question = heard(words), facts = factsFor(matchId);
       const det = answerFromFacts(question, facts);
       if (isForecast(question.toLowerCase())) return { answer: NO_FORECAST, grounded: false, source: 'refusal' };
       if (det) return { answer: det, grounded: true, source: 'data' };

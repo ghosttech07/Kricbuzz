@@ -327,3 +327,6 @@ a.inns-b{display:grid;place-items:center;text-decoration:none}
 .real-ctl{padding:14px 16px}.real-ctl .recap-top{margin-bottom:12px}.real-speed{display:flex;gap:6px}:root body.mp .real-speed .inns-b{flex:none;min-width:48px;padding:0 6px}
 .real-jump{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.real-jump .btn{min-height:44px}.real-end{display:grid;gap:4px;padding:16px;text-align:center}.real-end b{font-size:18px;line-height:24px;color:var(--m-red)}.real-end span{font-size:14px;color:var(--m-mute)}
 .foot-note .src{color:var(--m-ink);font-weight:600;text-decoration:underline}.innsw[hidden]{display:none}.inns-b:disabled{opacity:.5;cursor:default}
+/* no connection */
+.off-note{box-sizing:border-box;margin:0 auto;padding:9px 16px;background:var(--m-ink);color:#fff;text-align:center;font-size:13px;line-height:18px;font-weight:600;position:relative;z-index:2}.off-note[hidden]{display:none}
+:root body.mp .mic[aria-pressed=true]{background:var(--m-red);border-color:var(--m-red);color:#fff}
