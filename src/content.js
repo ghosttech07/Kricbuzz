@@ -14,8 +14,10 @@ export const SECTIONS = {
   real: { name: 'Real match', path: /^\/real-match/ },
   recap: { name: 'AI match recap', path: /^\/matches\/[^/]+\/events\/[^/]+\/recap/ },
   voice: { name: 'AI match summary with voice', path: /^\/matches\/[^/]+\/events\/[^/]+\/summary/ },
+  /* features of the app itself: nothing on the server stops with them, except setting up two-factor */
+  mic: { name: 'Voice questions', path: /^$/ }, lang: { name: 'Menu languages', path: /^$/ }, dark: { name: 'Dark theme', path: /^$/ }, twofa: { name: 'Two-factor sign-in', path: /^\/me\/2fa\/(start|enable)/ },
 };
-const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {}, theme: null, notice: null, welcome: null, live: null, muted: [] }, DAY = 86400000;
+const EMPTY = { series: [], off: [], squads: {}, bench: {}, news: [], hiddenNews: [], hidden: [], ranks: {}, reports: {}, theme: null, notice: null, welcome: null, live: null, muted: [], part: {}, testers: [] }, DAY = 86400000;
 export const SPEEDS = { slow: 1.16, normal: 1, fast: 0.4 }; // the wait between balls, against the usual 2.5 s. The assignment asks for a ball at least every 3 s, so slow is 2.9 s
 const bad = (message, status = 400, code = 'invalid') => { throw Object.assign(new Error(message), { status, code }); };
 const words = (v, min, max, what) => { const t = typeof v === 'string' ? v.trim().replace(/[^\S\n]+/g, ' ') : ''; if (t.length < min || t.length > max) bad(`${what} needs ${min} to ${max} characters`); return t; };
@@ -46,7 +48,7 @@ export function createContent(store) {
   return {
     load, save,
     /** What the browser needs. Never the rest: it is read by everyone. */
-    open: () => { const { series, off, squads, bench, hidden, theme, notice, welcome } = load(); return { series, off, squads, bench, hidden, theme, notice: notice && (!notice.until || notice.until > Date.now()) ? notice : null, welcome, paused: load().live?.paused ?? false }; },
+    open: () => { const { series, off, squads, bench, hidden, theme, notice, welcome, part } = load(); return { series, off, squads, bench, hidden, part, theme, notice: notice && (!notice.until || notice.until > Date.now()) ? notice : null, welcome, paused: load().live?.paused ?? false }; },
     closed: (path) => Object.entries(SECTIONS).find(([k, s]) => s.path.test(path) && load().hidden.includes(k))?.[1] ?? null,
     setTheme(b) {
       const color = b.color ?? LOOK.color, page = b.page ?? LOOK.page; if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) bad('Choose a colour'); if (typeof page !== 'string' || !Object.hasOwn(LOOK.pages, page)) bad('Choose a background from the list');
@@ -98,7 +100,14 @@ export function createContent(store) {
     editNews(id, b) { const title = words(b.title, 5, 120, 'The headline'), summary = words(b.summary, 10, 1200, 'The story'); if (!load().news.some((x) => x.id === id)) bad('That story is already gone', 404, 'not_found'); save((d) => { Object.assign(d.news.find((x) => x.id === id), { title, summary }); }); },
     cutNews(id) { if (!load().news.some((x) => x.id === id)) bad('That story is already gone', 404, 'not_found'); save((d) => { d.news = d.news.filter((x) => x.id !== id); }); },
     hideNews(id, hidden) { if (typeof hidden !== 'boolean' || !/^[a-z]+-[a-z0-9-]{1,60}$/.test(id)) bad('Unknown story'); save((d) => { d.hiddenNews = d.hiddenNews.filter((x) => x !== id); if (hidden) d.hiddenNews = [...d.hiddenNews, id].slice(-200); }); },
-    setSection(k, on) { if (!Object.hasOwn(SECTIONS, k)) bad('Unknown part of the app', 404, 'not_found'); if (typeof on !== 'boolean') bad('Send on as true or false'); save((d) => { d.hidden = d.hidden.filter((x) => x !== k); if (!on) d.hidden.push(k); }); },
+    /** Off, on for everyone, or on for a part of the fans first (`percent`). Which part is worked out on each phone, so nobody is followed. */
+    setSection(k, on, percent) {
+      if (!Object.hasOwn(SECTIONS, k)) bad('Unknown part of the app', 404, 'not_found'); if (typeof on !== 'boolean') bad('Send on as true or false'); if (percent !== undefined && !(Number.isInteger(percent) && percent >= 1 && percent <= 100)) bad('Choose a share from 1 to 100');
+      save((d) => { d.hidden = d.hidden.filter((x) => x !== k); if (!on) d.hidden.push(k); delete d.part[k]; if (on && percent < 100) d.part[k] = percent; });
+    },
+    /** Fans who see a feature before everyone else. Never sent to browsers. */
+    isEarly: (id) => load().testers.includes(id),
+    early(id, on) { save((d) => { d.testers = d.testers.filter((x) => x !== id); if (on) d.testers.push(id); }); },
     setRank(key, name, rating) { if (rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 1000)) bad('Points go from 1 to 1000'); save((d) => { const list = (d.ranks[key] ??= {}); if (rating === null) delete list[name]; else list[name] = rating; if (!Object.keys(list).length) delete d.ranks[key]; }); },
     setReport(no, kind, text) { save((d) => { if (text === null) delete d.reports[`${no}:${kind}`]; else d.reports[`${no}:${kind}`] = words(text, 20, 3000, 'The text'); }); },
     /** Fans who may not write in the chat. Never sent to browsers. */

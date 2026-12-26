@@ -1,3 +1,4 @@
+import { clientCode } from './client.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -54,7 +55,7 @@ test('the fan app loads the look before it draws, and wickets and errors stay re
   const css = readFileSync('public/pages.css', 'utf8'); assert.match(css, /\.mo-card\.out\{background:#a80f26\}/); assert.match(css, /\.error\{color:var\(--m-red-t,#a3102a\)\}/);
 });
 test('what the open app does when the admin changes something only calls things that exist, and a paused match says so', async () => {
-  const js = readFileSync('public/app.js', 'utf8'), line = js.split('\n').find((l) => l.includes("m.type === 'fixtures'"));
+  const js = clientCode, line = js.split('\n').find((l) => l.includes("m.type === 'fixtures'"));
   for (const [, f] of line.matchAll(/(?<![.\w])([a-z]\w*)\(/g)) if (!['if', 'learn'].includes(f)) assert.match(js, new RegExp(`(function ${f}\\(|(const|let) ${f} =|, ${f} = |import .*\\b${f}\\b)`), f);
   await adm('/live', 'PUT', { paused: true, speed: 'normal' }); assert.equal((await look()).paused, true); await adm('/live', 'PUT', { paused: false, speed: 'normal' }); assert.equal((await look()).paused, false); assert.match(js, /Play is paused/);
 });

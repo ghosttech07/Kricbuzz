@@ -39,6 +39,9 @@ flowchart LR
 | Hub | `src/hub.js` | Live connections, replay, Redis |
 | AI | `src/ai.js`, `src/ask.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | Commentary, Ask, moderation, summaries, and the checks on each |
 | Routes | `src/app.js` | Checks every request, then calls the parts above |
+| Speed and safety | `src/pool.js`, `src/cache.js`, `src/errors.js`, `src/totp.js` | Read-only database connections in their own threads, cached public answers, the error list, two-factor codes |
+| Load balancer | `src/balancer.js`, `scripts/balance.mjs` | Shares fans between several copies on one computer, and moves them when a copy stops |
+| Fan app | `public/app.js`, `public/pages/*.js` | The start, and three parts that load when opened |
 | Backup | `src/backup.js`, `src/backup-pack.js` | Encrypted copy of the database, restored when the disk is empty. The whole database goes every three hours, packed on a thread of its own so a live ball never waits for it. What people did goes within about 15 seconds. During a deploy the new server asks the old one, over Redis, for a last copy |
 
 ## The life of a ball
@@ -161,11 +164,13 @@ Problem reports are one encrypted list (the newest 200) in the `meta` table. A f
 - **Overs count legal balls only:** `cum_legal` does not move on a wide or a no-ball.
 - **`predictions`** has a unique key on match, user, innings and over. The database itself refuses a second prediction, even when two arrive at once.
 - Smaller tables: `otps` (sign-in codes), `push_subs`, `searches`, `tickets`, `photos` and `meta` (match state, settings, keys made on first run).
+- **Row rules.** Code that acts for a fan runs inside `asFan(id, …)`: `my_…` views then show only that fan's rows and triggers refuse a write to anyone else's. Outside `asFan` or `asServer` personal rows cannot be written at all. SQLite has no row-level security of its own, so this guards against mistakes in our code, not against someone who holds the database file.
+- Two-factor keys (`totp_enc`) are encrypted, backup codes are hashed.
 - `over` starts at 0 in the data and is shown from 1 on screen.
 
 ## Security in short
 
-Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of sign-ins cannot slow the match. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. The admin panel has a separate session in a cookie that scripts cannot read, and no other website is allowed to call its API. More in the [README](README.md#security-and-privacy).
+Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of sign-ins cannot slow the match. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. In the app the fan's token sits in an HttpOnly, SameSite=Strict cookie, which counts only together with a header that other websites cannot send. Two-factor sign-in is optional for each account. The admin panel has a separate session in a cookie that scripts cannot read, and no other website is allowed to call its API. More in the [README](README.md#security-and-privacy).
 
 ## How it is tested
 
@@ -177,6 +182,7 @@ Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of
 - **Hub** (`tests/hub.test.js`): balls written by another instance, Redis missing, and slow connections.
 - **Security** (`tests/security.test.js`, `tests/robust.test.js`, `tests/account-proof.test.js`, `tests/passwords.test.js`, `tests/delete-account.test.js`): forged tokens, password guessing, broken requests, and accounts registered in someone else's name.
 - **Data** (`tests/backup.test.js`, `tests/history.test.js`): the copy, the hand-over between two servers, and the limit on old matches.
+- **Speed and safety** (`tests/data-layer.test.js`, `tests/server-layer.test.js`): pool, row rules, cache with Redis gone, two-factor codes against the published examples, cookies, limits, error list, load balancer, CDN and the split files.
 - **Free limits** (`tests/ai-share.test.js`): how many AI requests a match and a visitor can cost.
 - `npm run check` tries the required contract on any running copy, and `npm run load` measures many fans at once.
 
@@ -186,11 +192,12 @@ Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of
 |---|---|---|
 | SQLite inside Node | Nothing to set up, very fast reads, real transactions | One writer, one machine. Postgres is the next step |
 | Raw `ws` instead of Socket.IO | The brief asks for a plain WebSocket, and the replay rules are ours | Reconnecting is our own code |
-| Vanilla JS, no build step | Loads fast on a phone, nothing to compile | `public/app.js` is long, and there are no ready-made components |
+| Vanilla JS, no build step | Loads fast on a phone, nothing to compile | The files are split by hand, and there are no ready-made components |
 | The real match sits beside the live one, not in it | `GET /api/real-match` sends the whole record once and the browser plays it back, so it needs no database rows and cannot touch predictions, tables or the required endpoints | Each fan watches at their own pace, so it has no shared chat or predictions |
 | One LLM request for a whole match | A fresh line for every ball fits inside the free limits | The simulator has to decide the balls a little early. With a real match feed, lines would be asked for ball by ball |
 | Ask works from fixed calculations first | It cannot invent a number | Unusual questions are refused more often than a chatbot would |
 | Rate limits kept in memory | Simple and quick | Each instance counts on its own |
+| Pictures and fonts from a public CDN, code from our own server | Render's own edge cache is a paid feature, jsDelivr is free | jsDelivr sees the visitor's internet address. Code is not put there, because it could read what a fan types |
 | Free hosting with an encrypted backup | Costs nothing. The app visits itself every 10 minutes so the host does not put it to sleep | A month awake uses 744 of the 750 free hours, and a crash can lose about 15 seconds of what people did |
 
 ## What breaks first at 100,000 fans

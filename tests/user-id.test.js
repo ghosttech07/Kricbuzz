@@ -65,7 +65,7 @@ test('accounts made before user IDs existed get one each, and keep it', () => {
 const store = () => { const data = new Map(); return { data, get: async (k) => data.get(k) ?? null, set: async (k, v) => { data.set(k, v); } }; }, fanOf = (name, username) => ({ email: `${name}@x.dev`, name, passHash: 'x', username });
 test('user IDs, also the used ones, come back from the backup', async () => {
   const client = store(), one = createBackup({ client, key: 'k', gapMs: 1e9, soonMs: 0, idleMs: 1e9 }), a = new Store(join(dir, 'a.db')); await one.restore(join(dir, 'a.db')); await one.tick(a);
-  const gone = a.createUser(fanOf('B', 'Second_1')); a.createUser(fanOf('C', 'Third_1')); a.deleteUser(gone.id); await one.tick(a); a.close(); assert.equal(client.data.size, 2, 'a whole copy and a small one on top');
+  const gone = a.createUser(fanOf('B', 'Second_1')); a.createUser(fanOf('C', 'Third_1')); a.asServer(() => a.deleteUser(gone.id)); await one.tick(a); a.close(); assert.equal(client.data.size, 2, 'a whole copy and a small one on top');
   await createBackup({ client, key: 'k' }).restore(join(dir, 'c.db')); const c = new Store(join(dir, 'c.db')); assert.equal(c.userByUsername('third_1')?.name, 'C'); assert.equal(c.usernameFree('second_1'), false); c.close();
 });
 

@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DatabaseSync } from 'node:sqlite';
+import { toBall } from './ball.js';
 import { bucketOf, pointsFor, newInnings } from './game.js';
 
 const SCHEMA = `
@@ -43,15 +45,25 @@ CREATE INDEX IF NOT EXISTS chat_match ON chat(match_id, id);
 CREATE INDEX IF NOT EXISTS chat_user ON chat(user_id);
 CREATE INDEX IF NOT EXISTS tickets_user ON tickets(user_id);
 CREATE INDEX IF NOT EXISTS tickets_seats ON tickets(match_id, match_no, stand);
+CREATE INDEX IF NOT EXISTS predictions_board ON predictions(match_id, user_id, scored, points);
+CREATE INDEX IF NOT EXISTS searches_top ON searches(kind, n DESC, id);
+CREATE INDEX IF NOT EXISTS otps_old ON otps(expires);
+CREATE INDEX IF NOT EXISTS hits_old ON hits(at);
+CREATE INDEX IF NOT EXISTS users_joined ON users(created_at);
+CREATE INDEX IF NOT EXISTS push_wk ON push_subs(wk, sent_at);
+CREATE INDEX IF NOT EXISTS push_start ON push_subs(start, sent_at);
 `;
 
-const toBall = (r) => ({
-  type: 'ball', matchId: r.match_id, seq: r.seq, innings: r.innings, over: r.over, ball: r.ball, legal: !!r.legal, runs: r.runs, extras: r.extras,
-  extraType: r.extra_type, total: r.total, wicket: !!r.wicket, wicketType: r.wicket_type, batter: r.batter, bowler: r.bowler, dismissed: r.dismissed,
-  battingTeam: r.batting_team, target: r.target, commentary: r.commentary, ts: r.ts,
-  score: { runs: r.cum_runs, wickets: r.cum_wickets, legalBalls: r.cum_legal, overs: `${Math.floor(r.cum_legal / 6)}.${r.cum_legal % 6}`,
-    runRate: r.cum_legal ? Math.round((r.cum_runs / (r.cum_legal / 6)) * 100) / 100 : 0 },
-});
+/* Row rules, kept by the database itself. SQLite has no row-level security, so every connection of the app gets this: private rows are read through
+ * views that hold only the rows of the fan whose request it is, and a write to anyone else's row is refused. Nobody signed in means no private rows at all.
+ * The server's own work (scoring an over, the admin panel) has to say so with asServer(). */
+const OWNED = ['predictions', 'chat', 'tickets', 'photos'];
+const RULES = `${OWNED.map((t) => `
+CREATE TEMP VIEW my_${t} AS SELECT * FROM main.${t} WHERE user_id=current_fan() UNION ALL SELECT * FROM main.${t} WHERE is_server();
+${[['INSERT', 'NEW'], ['DELETE', 'OLD'], ['UPDATE', 'OLD'], ['UPDATE', 'NEW']].map(([on, row]) => `CREATE TEMP TRIGGER ${t}_${on}_${row} BEFORE ${on} ON main.${t} WHEN NOT is_server() AND ${row}.user_id IS NOT current_fan() BEGIN SELECT RAISE(ABORT, 'row rule: not your row'); END;`).join('\n')}`).join('\n')}
+CREATE TEMP TRIGGER users_change BEFORE UPDATE ON main.users WHEN current_fan() IS NOT NULL AND (OLD.id IS NOT current_fan() OR NEW.id IS NOT OLD.id OR NEW.role IS NOT OLD.role) BEGIN SELECT RAISE(ABORT, 'row rule: not your account'); END;
+CREATE TEMP TRIGGER users_remove BEFORE DELETE ON main.users WHEN NOT is_server() AND OLD.id IS NOT current_fan() BEGIN SELECT RAISE(ABORT, 'row rule: not your account'); END;`;
+
 
 /** A user ID: letters, numbers and underscore. Capitals are kept as typed, but do not make it a different one. */
 export const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
@@ -70,6 +82,7 @@ export class Store {
     for (const c of ['phone', 'email_enc', 'phone_enc', 'phone_hash']) if (!have.has(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} TEXT`);
     if (!have.has('token_v')) this.db.exec('ALTER TABLE users ADD COLUMN token_v INTEGER NOT NULL DEFAULT 0');
     if (!have.has('proof')) this.db.exec('ALTER TABLE users ADD COLUMN proof INTEGER NOT NULL DEFAULT 0'); // 1: the email was proved to be theirs, 2: the phone was
+    for (const [c, t] of [['totp_enc', 'TEXT'], ['totp_on', 'INTEGER NOT NULL DEFAULT 0'], ['totp_last', 'INTEGER NOT NULL DEFAULT 0'], ['totp_codes', 'TEXT']]) if (!have.has(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} ${t}`); // two-factor sign-in
     if (!have.has('username')) this.db.exec('ALTER TABLE users ADD COLUMN username TEXT');
     if (!have.has('username_set')) this.db.exec('ALTER TABLE users ADD COLUMN username_set INTEGER NOT NULL DEFAULT 0'); // 1: the person chose it, so it stays
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone_hash ON users(phone_hash); CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE)');
@@ -82,7 +95,12 @@ export class Store {
     if (this.getMeta('schedule') !== 'v3') {
       this.tx(() => { for (const t of ['balls', 'kept_balls', 'predictions', 'chat', 'summaries']) this.db.exec(`DELETE FROM ${t}`); this.db.exec("DELETE FROM meta WHERE key LIKE 'state:%' OR key LIKE 'lease:%' OR key LIKE 'toss:%'"); this.setMeta('schedule', 'v3'); });
     }
+    this.who = new AsyncLocalStorage();
+    this.db.function('current_fan', () => this.who.getStore()?.fan ?? null); this.db.function('is_server', () => (this.who.getStore()?.server ? 1 : 0)); this.db.exec(RULES);
   }
+  /** Runs `fn`, and everything it waits for, as this fan: the row rules above then allow only that fan's rows. */
+  asFan(id, fn) { return this.who.run({ fan: Number(id) }, fn); }
+  asServer(fn) { return this.who.run({ server: true }, fn); }
   q(sql) { let s = this.cache.get(sql); if (!s) this.cache.set(sql, (s = this.db.prepare(sql))); return s; }
   tx(fn) {
     this.db.exec('BEGIN IMMEDIATE');
@@ -125,7 +143,7 @@ export class Store {
   _user(r, withHash = false) {
     if (!r) return null;
     const un = (v) => { if (!v) return null; const t = this.privacy.open(v); return t === '' ? null : t; };
-    return { id: r.id, email: un(r.email_enc), name: r.name, username: r.username, usernameChosen: !!r.username_set, role: r.role, phone: un(r.phone_enc), createdAt: r.created_at, created_at: r.created_at, tokenV: Number(r.token_v), ...(withHash ? { pass_hash: r.pass_hash } : {}) };
+    return { id: r.id, email: un(r.email_enc), name: r.name, username: r.username, usernameChosen: !!r.username_set, role: r.role, phone: un(r.phone_enc), createdAt: r.created_at, created_at: r.created_at, tokenV: Number(r.token_v), twoFactor: !!r.totp_on, ...(withHash ? { pass_hash: r.pass_hash } : {}) };
   }
   userByUsername(u) { return this._user(this.q('SELECT * FROM users WHERE username=? COLLATE NOCASE').get(u)); }
   _usedHash(u) { return this.privacy.blind(`user-id|${u.toLowerCase()}`); }
@@ -156,13 +174,24 @@ export class Store {
   /** Someone proved with a code or Google that this email or phone is theirs. Anyone can type an address when signing up, so whoever only typed it
    *  loses the account (email) or the number (phone). Gives the account to sign in to, or null when a new one is needed. */
   claim(ch, u) {
-    const r = this.q('SELECT proof, pass_hash h, email_enc e, phone_enc p FROM users WHERE id=?').get(u.id), bit = ch === 'email' ? 1 : 2, own = r.h === '!'; // '!' is an account made by a code or Google
+    const r = this.q('SELECT proof, pass_hash h, email_enc e, phone_enc p FROM users WHERE id=?').get(u.id), bit = ch === 'email' ? 1 : 2, own = r.h === '!' && !r.proof; // '!' is an account made by a code or Google. Later its owner may type a phone number, which proves nothing
     if (r.proof & bit) return u;
     if (own) { this.q('UPDATE users SET proof=proof|? WHERE id=?').run(bit, u.id); return this.userById(u.id); }
     if (ch === 'phone') { this.q('UPDATE users SET phone_enc=NULL, phone_hash=NULL WHERE id=?').run(u.id); this.touch(); return null; }
-    this.q("UPDATE users SET pass_hash='!', token_v=token_v+1, proof=1, username_set=0, phone_enc=CASE WHEN proof&2 THEN phone_enc END, phone_hash=CASE WHEN proof&2 THEN phone_hash END WHERE id=?").run(u.id);
+    this.q("UPDATE users SET pass_hash='!', totp_enc=NULL, totp_on=0, totp_codes=NULL, token_v=token_v+1, proof=1, username_set=0, phone_enc=CASE WHEN proof&2 THEN phone_enc END, phone_hash=CASE WHEN proof&2 THEN phone_hash END WHERE id=?").run(u.id);
     this.touch(); return this.userById(u.id);
   }
+  /* two-factor sign-in: the key is sealed, the spare codes are kept only scrambled */
+  totp(id) { const r = this.q('SELECT totp_enc k, totp_on o, totp_last l, totp_codes c FROM users WHERE id=?').get(id); return r?.k ? { key: Buffer.from(this.privacy.open(r.k), 'hex'), on: !!r.o, last: Number(r.l), codes: JSON.parse(r.c ?? '[]') } : null; }
+  totpStart(id, key) { this.q('UPDATE users SET totp_enc=?, totp_on=0, totp_last=0, totp_codes=NULL WHERE id=? AND totp_on=0').run(this.privacy.seal(key.toString('hex')), id); }
+  totpOn(id, step, codes) { this.q('UPDATE users SET totp_on=1, totp_last=?, totp_codes=? WHERE id=?').run(step, JSON.stringify(codes.map((c) => this._spare(id, c))), id); this.touch(); }
+  totpOff(id) { this.q('UPDATE users SET totp_enc=NULL, totp_on=0, totp_last=0, totp_codes=NULL WHERE id=?').run(id); this.touch(); }
+  _spare(id, c) { return this.privacy.blind(`spare|${id}|${c}`); }
+  /** Marks a step or a spare code as used. False when someone else used it a moment before. */
+  totpUsed(id, step) { const ok = this.q('UPDATE users SET totp_last=? WHERE id=? AND totp_last<?').run(step, id, step).changes > 0; if (ok) this.touch(); return ok; }
+  totpSpare(id, c) { return this.tx(() => { const t = this.totp(id), h = this._spare(id, c); if (!t?.codes.includes(h)) return false; this.q('UPDATE users SET totp_codes=? WHERE id=?').run(JSON.stringify(t.codes.filter((x) => x !== h)), id); this.touch(); return true; }); }
+  /** Can the database be read and written? */
+  alive() { return this.tx(() => { this.setMeta('alive', Date.now()); return this.getMeta('alive') !== null; }); }
   /** Ends every session of this person; the caller then signs a new one for the device in hand. */
   endSessions(id) { this.q('UPDATE users SET token_v=token_v+1 WHERE id=?').run(id); return this.userById(id); }
   /** The same password, saved at today's strength. Nobody is signed out. */
@@ -173,7 +202,7 @@ export class Store {
   updateUser(id, { name, phone }) { this.q('UPDATE users SET proof=CASE WHEN phone_hash IS ? THEN proof ELSE proof&1 END, name=?, phone_enc=?, phone_hash=? WHERE id=?').run(phone ? this.privacy.blind(phone) : null, name, phone ? this.privacy.seal(phone) : null, phone ? this.privacy.blind(phone) : null, id); this.touch(); return this.userById(id); }
   /* profile photos: sealed like the email and phone, and only ever read back for their owner */
   setPhoto(id, type, bytes) { this.q('INSERT INTO photos(user_id,type,data,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET type=excluded.type, data=excluded.data, updated_at=excluded.updated_at').run(id, type, this.privacy.seal(Buffer.from(bytes).toString('base64')), Date.now()); }
-  photo(id) { const r = this.q('SELECT type,data FROM photos WHERE user_id=?').get(id); return r ? { type: r.type, bytes: Buffer.from(this.privacy.open(r.data), 'base64') } : null; }
+  photo(id) { const r = this.q('SELECT type,data FROM my_photos WHERE user_id=?').get(id); return r ? { type: r.type, bytes: Buffer.from(this.privacy.open(r.data), 'base64') } : null; }
   deletePhoto(id) { this.q('DELETE FROM photos WHERE user_id=?').run(id); }
   /* how often each player and team is opened from search. Only totals: never who searched */
   addSearch(kind, id) { this.q('INSERT INTO searches(kind,id,n) VALUES(?,?,1) ON CONFLICT(kind,id) DO UPDATE SET n=n+1').run(kind, id); }
@@ -185,7 +214,7 @@ export class Store {
   otpDelete(key) { this.q('DELETE FROM otps WHERE key=?').run(key); }
   otpPurge(now) { this.q('DELETE FROM otps WHERE expires<?').run(now); }
   userStats(id) {
-    const r = this.q('SELECT COUNT(*) predictions, COALESCE(SUM(CASE WHEN scored=1 THEN points END),0) points, COALESCE(SUM(CASE WHEN scored=1 AND points=10 THEN 1 END),0) exact FROM predictions WHERE user_id=?').get(id);
+    const r = this.q('SELECT COUNT(*) predictions, COALESCE(SUM(CASE WHEN scored=1 THEN points END),0) points, COALESCE(SUM(CASE WHEN scored=1 AND points=10 THEN 1 END),0) exact FROM my_predictions WHERE user_id=?').get(id);
     return { predictions: Number(r.predictions), points: Number(r.points), exact: Number(r.exact) };
   }
   /** Old matches that are kept live in a table of their own, so a history question is asked of both, oldest first. */
@@ -217,7 +246,7 @@ export class Store {
       this.db.exec('COMMIT'); return this.q('SELECT ref,match_no matchNo,stand,qty,total,created_at createdAt FROM tickets WHERE ref=?').get(ref);
     } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
   }
-  myTickets(userId) { return this.q('SELECT ref,match_id matchId,match_no matchNo,stand,qty,total,created_at createdAt FROM tickets WHERE user_id=? ORDER BY id DESC').all(userId); }
+  myTickets(userId) { return this.q('SELECT ref,match_id matchId,match_no matchNo,stand,qty,total,created_at createdAt FROM my_tickets WHERE user_id=? ORDER BY id DESC').all(userId); }
 
   getToss(id, matchNo) { const v = this.getMeta(`toss:${id}:${matchNo}`); return v ? JSON.parse(v) : null; }
   setToss(id, matchNo, toss) { this.setMeta(`toss:${id}:${matchNo}`, JSON.stringify(toss)); }
@@ -297,12 +326,11 @@ export class Store {
       return { ok: { innings, over, bucket } };
     });
   }
-  myPredictions(id, userId) { return this.q('SELECT innings,over,bucket,points,scored FROM predictions WHERE match_id=? AND user_id=? ORDER BY id DESC LIMIT 50').all(id, userId); }
+  myPredictions(id, userId) { return this.q('SELECT innings,over,bucket,points,scored FROM my_predictions WHERE match_id=? AND user_id=? ORDER BY id DESC LIMIT 50').all(id, userId); }
   scoreOver(id, innings, over) {
     const total = this.q('SELECT COALESCE(SUM(total),0) t FROM balls WHERE match_id=? AND innings=? AND over=?').get(id, innings, over).t;
     const actual = bucketOf(total);
-    for (const p of this.q('SELECT id,bucket FROM predictions WHERE match_id=? AND innings=? AND over=? AND scored=0').all(id, innings, over))
-      this.q('UPDATE predictions SET points=?, scored=1 WHERE id=?').run(pointsFor(p.bucket, actual), p.id);
+    this.asServer(() => { for (const p of this.q('SELECT id,bucket FROM predictions WHERE match_id=? AND innings=? AND over=? AND scored=0').all(id, innings, over)) this.q('UPDATE predictions SET points=?, scored=1 WHERE id=?').run(pointsFor(p.bucket, actual), p.id); });
     return { innings, over, total, bucket: actual };
   }
   leaderboard(id, limit = 50) {
@@ -361,8 +389,8 @@ export class Store {
   bookedFor(id, matchNo) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=?').get(id, matchNo).n); }
   /** Bookings of each match from `from` on, as totals. */
   bookings(id, from) { return this.q('SELECT match_no matchNo,COUNT(*) bookings,SUM(qty) seats,SUM(total) total FROM tickets WHERE match_id=? AND match_no>=? GROUP BY match_no ORDER BY match_no').all(id, from).map((r) => ({ ...r })); }
-  cancelTickets(id, matchNo) { return Number(this.q('DELETE FROM tickets WHERE match_id=? AND match_no=?').run(id, matchNo).changes); }
-  shiftTickets(id, from, by) { this.q('UPDATE tickets SET match_no=match_no+? WHERE match_id=? AND match_no>=?').run(by, id, from); }
+  cancelTickets(id, matchNo) { return this.asServer(() => Number(this.q('DELETE FROM tickets WHERE match_id=? AND match_no=?').run(id, matchNo).changes)); }
+  shiftTickets(id, from, by) { this.asServer(() => this.q('UPDATE tickets SET match_no=match_no+? WHERE match_id=? AND match_no>=?').run(by, id, from)); }
 
   /* summaries + lease */
   saveSummary(id, innings, data) { this.q('INSERT OR REPLACE INTO summaries(match_id,innings,data) VALUES(?,?,?)').run(id, innings, JSON.stringify(data)); }

@@ -1,3 +1,4 @@
+import { clientCode } from './client.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { createApp } from '../src/app.js';
 import { allRankings, NATIONS } from '../src/ranks.js';
 import { flag } from '../public/flags.js';
 
-const WEEK = 604800000, NOW = Date.parse('2026-12-26T00:00:00Z'), app = readFileSync('public/app.js', 'utf8');
+const WEEK = 604800000, NOW = Date.parse('2026-12-26T00:00:00Z'), app = clientCode;
 let ctx, base;
 before(async () => { ctx = await createApp({ dbPath: ':memory:', autosim: false, seed: 4, oversPerInnings: 3, secret: 's' }); await ctx.listen(0); base = `http://127.0.0.1:${ctx.server.address().port}`; });
 after(() => ctx.close());

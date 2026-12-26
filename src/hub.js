@@ -5,15 +5,15 @@ const CHUNK = 500, MAX_BUFFER = 1 << 20, MAX_NOISE = 200;
 
 /** WebSocket fan-out. A socket is either replaying (DB catch-up) or live; the flip happens synchronously after a drain query, so no ball is lost or duplicated. */
 export class Hub {
-  constructor({ store, redisUrl = null, pollMs = 250, redisConnectMs = 3000, maxClients = 5000, maxPerAddress = 1000, addressOf = (req) => req.socket?.remoteAddress ?? '' }) {
-    Object.assign(this, { maxClients, maxPerAddress, addressOf }); this.open = 0; this.from = new Map(); this.chat = new Map(); this.told = new Map();
+  constructor({ store, redisUrl = null, pollMs = 250, redisConnectMs = 3000, maxClients = 5000, maxPerAddress = 1000, joinsPerMinute = 3000, addressOf = (req) => req.socket?.remoteAddress ?? '' }) {
+    Object.assign(this, { maxClients, maxPerAddress, joinsPerMinute, addressOf }); this.joins = new Map(); this.open = 0; this.from = new Map(); this.chat = new Map(); this.told = new Map();
     this.redisConnectMs = redisConnectMs;
     this.store = store; this.id = randomUUID(); this.rooms = new Map(); this.redisUrl = redisUrl; this.pub = null; this.sub = null;
     this.wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
     this.wss.on('connection', (ws, req) => this.onConnection(ws, req));
     // Safety net: the database is the source of truth, so if a pub/sub message is lost (or Redis is down) clients still catch up.
     this.poll = setInterval(() => { for (const id of this.rooms.keys()) { try { this.catchUp(id); } catch (e) { console.error('[hub] catch-up failed:', e.message); } } }, pollMs); this.poll.unref();
-    this.beat = setInterval(() => {
+    this.beat = setInterval(() => { this.joins.clear();
       for (const ws of this.wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.noise = 0; try { ws.ping(); } catch {} }
     }, 20000); this.beat.unref();
   }
@@ -48,7 +48,8 @@ export class Hub {
     ws.on('error', () => {});
     if (!this.store.match(matchId)) return ws.close(4404, 'unknown match');
     const who = this.addressOf(req), mine = this.from.get(who) ?? 0;
-    if (this.open >= this.maxClients || mine >= this.maxPerAddress) return ws.close(1013, 'too many connections');
+    const j = this.joins.get(who) ?? 0; this.joins.set(who, j + 1); // emptied every 20 seconds by the heartbeat
+    if (this.open >= this.maxClients || mine >= this.maxPerAddress || j >= this.joinsPerMinute / 3) return ws.close(1013, 'too many connections');
     this.open++; this.from.set(who, mine + 1);
     ws.on('close', () => { this.open--; const n = this.from.get(who) - 1; if (n > 0) this.from.set(who, n); else this.from.delete(who); });
     ws.noise = 0; ws.on('message', () => { if (++ws.noise > MAX_NOISE) ws.terminate(); }); // viewers only listen

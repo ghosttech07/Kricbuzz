@@ -92,7 +92,7 @@ Home shows what is happening, what needs attention, and a map of every section w
 - **Cricket:** live match (pause, speed, bowl by hand), coming matches, series, players, rankings.
 - **Content:** news, match reports, a notice for every fan, the welcome screen.
 - **Fans:** members, fan chat, predictions, tickets, problem reports. Remove a message, stop someone from chatting, delete an account, cancel the bookings of a match.
-- **App:** colours, show and hide, health, security. A part that is switched off closes for everyone at once, on the server too.
+- **App:** colours, show and hide, health, error list, security. A part that is switched off closes for everyone at once, on the server too. A part can also be shown to some of the fans first: half, 1 in 5, 1 in 20, or only the members you pick.
 
 It never shows an email, a phone number, a photo or a password. Members are listed by name and user ID.
 
@@ -165,7 +165,26 @@ flowchart LR
 
 **What breaks first at 100,000 fans?** Sending each ball to every connection from one process, then SQLite's single writer. The answer is many instances behind a load balancer, fed by Redis (this already works with two), and Postgres. [More in the architecture](ARCHITECTURE.md#what-breaks-first-at-100000-fans).
 
+## Speed and strength
+
+| | What it does here |
+|---|---|
+| **Code splitting** | The first visit downloads 25 KB of app code (compressed) instead of 59 KB. Account, cricket pages and the match centre load when opened, or quietly once the start is done |
+| **CDN** | On Render, team pictures and fonts come from jsDelivr, straight from this repository at the exact version that is running. If it does not answer, our own server does. Scripts and styles never come from there |
+| **Database indexes** | The leaderboard, chat, replay and history read through an index instead of the whole table |
+| **Connection pool** | Long reads of ball history run on up to two extra read-only database connections in their own threads. Reading 60,000 balls used to hold everything up for 306 ms, now for 17 ms |
+| **Row-level security** | SQLite has none built in, so the store does it: a fan's own rows are read through views that only show that fan's rows, and triggers refuse a write to someone else's |
+| **Caching** | Public answers (series, rankings, players, news) are kept in memory, and the slow ones in Redis too. Nothing personal is cached, and without Redis everything still works |
+| **Load balancer** | `npm run balance` starts several copies with one in front. A fan stays on one copy, and moves when it stops. The free Render plan runs one copy, so there it is not in use |
+| **Health checks** | `/api/health` says the server is up. `/api/health/ready` checks the database, live match, Redis, AI and backup |
+| **Error tracking** | Faults in the app or on the server are grouped in the admin panel, with emails, phones and tokens removed first |
+| **In the app** | A chat message or prediction shows at once and is taken back if refused. Mistakes in a form are named under each box. Grey shapes show what is coming, and pages slide in (not for people who asked for less motion) |
+
 ## Security and privacy
+
+- Two-factor sign-in with any authenticator app, for fans (Account, Your details) and for the admin panel (Security). It is off until someone turns it on. The key is encrypted, a code works once, and ten backup codes help if the phone is lost.
+- In the app, a fan's session is a cookie that no script can read and no other site can use. The API also still takes the `Authorization: Bearer` token from sign-up and login, as the assignment asks.
+- Every endpoint has a limit per address, with stricter ones for signing in, chatting, predicting, asking and reporting.
 
 - Passwords are hashed with scrypt at the strength OWASP advises. Older ones are upgraded at the next sign-in.
 - A fan can sign out their other devices, and can delete their account with everything in it. Both are under Account.
@@ -173,7 +192,7 @@ flowchart LR
 - The admin panel has its own session in a cookie that scripts cannot read. A fan's token, another site or the app's own admin token does not open it, and five wrong tries lock that address out for 15 minutes. Thirty wrong tries from anywhere make every new address wait too, while the places the admin signed in from before still work. The panel signs itself out after 30 minutes without use.
 - Sign-up can only ever make a fan. The one admin account comes from the server settings, and email codes and Google cannot sign in to it.
 - Signing in with Google or a code proves an email or phone is yours. Someone who only typed it into an account before you loses that password, or that number.
-- Pages load nothing from other companies: the font (Plus Jakarta Sans, open licence) is served from here too. Google's script loads only if Google sign-in is switched on.
+- Pages load no scripts or styles from other companies. On Render, pictures and fonts come from the public jsDelivr network; `CDN=off` serves them from here. The font is Plus Jakarta Sans, open licence. Google's script loads only if Google sign-in is switched on.
 - A strict content security policy, limits on how often each action can be used, and no secrets in this repository.
 - Not collected: location, contacts, date of birth, address, bank or card details. The app's Privacy Policy lists what is.
 
@@ -181,8 +200,8 @@ flowchart LR
 
 | | |
 |---|---|
-| Accounts | `POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/user-id/:id` (is it free?) |
-| Match | `GET /api/health` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` (or `?match=` for one whole match) · `WS /ws?matchId=&since=` |
+| Accounts | `POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/user-id/:id` (is it free?) · `POST /api/auth/2fa` (the second step: `ticket`, `code`) · `POST /api/auth/logout` |
+| Match | `GET /api/health` · `GET /api/health/ready` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` (or `?match=` for one whole match) · `WS /ws?matchId=&since=` |
 | Fans | `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET, POST .../chat` · `POST .../ask` · `GET .../summary?innings=` |
 | More | `GET /api/rankings` · `POST /api/problems` (5 an hour) |
 | Admin | `POST /api/matches/:id/simulate` with the admin's normal login. Everything under `/api/admin` needs the session from `/admin` |
@@ -206,6 +225,7 @@ Errors look like `{ "error": { "code", "message" } }`. Predictions answer 400 if
 | `TRUST_PROXY` | `0` (`1` in production) | how many reverse proxies sit in front; client IPs for rate limits come from `X-Forwarded-For` only if this is above 0 |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | turns on the AI: commentary, chat check, open questions and summaries. They are tried in that order, each company with a spare model; one that answers 429 is rested, and the app's own wording is the last resort. OpenRouter uses its free models. `GEMINI_MODEL`, `GROQ_MODEL` and `OPENROUTER_MODEL` choose others |
 | `AI_COMMENTARY_PER_DAY` | 600 | most AI calls a day for commentary, so Ask, the chat check and the recaps keep some of the free allowance |
+| `CDN` | on at Render | `off` serves pictures and fonts from this server |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
 | `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis every three hours and on shutdown, and what people did in between goes within about 15 seconds. It is restored when the disk is empty. During a deploy the old server hands over its last copy and stands still, so the new one goes on from the same ball. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 60,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
 
@@ -224,13 +244,14 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 
 ## Checked
 
-- 417 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 443 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
 - The whole required contract on the live site, on 24 December 2026. The parts that need no account were checked there again on 25 December, after the audit.
 - A full audit on 25 December 2026: 29 screens on phone and computer sizes with no errors, no text from a name or chat message ever run as code, no known faults in the packages used, and a first screen in about 2 seconds on a slow phone. What it found is fixed and has tests.
 - A final audit on 26 December 2026, on a copy of the finished app: 477 of 477 attack checks refused what they should, 38 screens with no accessibility fault found by axe on phone and computer sizes in light and dark, 3,705 balls recounted with none wrong, 300 fans over two servers with none missed, and every line of the required contract.
+- After the speed and security additions of 26 December: 517 of 517 attack checks, 40 screens with no accessibility fault found by axe in five sizes, the required contract through the load balancer (16 of 16), and 60 fans moved without a missing ball when their copy was stopped.
 - A second audit on 25 December: two real servers handing over with no ball or account lost, 30 people signing in at the same second without one late ball, and a history of 58,000 balls trimmed in milliseconds.
 
 ## AI usage log
@@ -277,11 +298,12 @@ The Hindi, Telugu, Tamil and Kannada menu words were written by AI and have not 
 | `src/store.js`, `src/backup.js`, `src/backup-pack.js`, `src/privacy.js` | The database, its encrypted copy, and encrypted emails and phones |
 | `src/hub.js` | Live connections and replay |
 | `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | AI, its checks, and commentary for every ball |
-| `src/app.js`, `src/auth.js`, `src/content.js` | Routes, sign-in, and what the admin changed |
+| `src/app.js`, `src/auth.js`, `src/totp.js`, `src/content.js` | Routes, sign-in, two-factor codes, and what the admin changed |
+| `src/pool.js`, `src/cache.js`, `src/errors.js`, `src/balancer.js` | Extra database connections, cache, error list, load balancer |
 | `src/realmatch.js`, `public/real.js`, `data/` | The real match: its record, the lines made from it, and the playback |
 | `src/ranks.js`, `public/flags.js`, `public/lang.js` | Rankings, their flags, and the menus in four more languages |
 | `src/recap.js`, `src/voice.js`, `src/story.js`, `src/news.js` | Spoken summaries, written recaps and news |
-| `public/` | The app, the service worker and the admin page |
+| `public/` | The app (`app.js` starts it, `pages/` load later), the service worker and the admin page |
 | `tests/`, `scripts/` | Tests, the contract check and the load test |
 
 ## Alerts while the app is closed

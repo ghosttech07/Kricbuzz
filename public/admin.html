@@ -33,7 +33,7 @@
 <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
 <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.500 6v12M15.500 6v12"/></symbol>
 <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10-6.500Z"/></symbol>
-<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.800 19.500h18.400Z"/><path d="M12 10v4.500M12 17v.01"/></symbol>
+<symbol id="i-bug" viewBox="0 0 24 24"><path d="M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 11H4m16 0h-4M8 15H4m16 0h-4M9.5 5.5 8 3.5m6.5 2 1.5-2M12 9.5V19"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.800 19.500h18.400Z"/><path d="M12 10v4.500M12 17v.01"/></symbol>
 <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="1.500"/><rect x="4" y="13" width="16" height="7" rx="1.500"/><path d="M8 7.500v.01M8 16.500v.01"/></symbol>
 <symbol id="i-shirt" viewBox="0 0 24 24"><path d="M8.500 4 3 7l2 4 2.500-1V20h9V10l2.500 1 2-4-5.500-3a3.500 3.500 0 0 1-7 0Z"/></symbol>
 <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 5c5-3 8 3 14 0v9c-6 3-9-3-14 0"/></symbol>
@@ -53,6 +53,7 @@
     <input id="email" type="email" autocomplete="username" maxlength="254" required>
     <label for="pass">Admin password</label>
     <div class="pass"><input id="pass" type="password" autocomplete="current-password" maxlength="128" required><button id="eye" type="button" aria-pressed="false">Show</button></div>
+    <div id="second" hidden><label for="code">Code from your authenticator app</label><input id="code" inputmode="text" autocomplete="one-time-code" maxlength="11"></div>
     <p id="why" class="bad" role="alert" hidden></p>
     <button class="btn main" type="submit">Sign in</button>
   </form>

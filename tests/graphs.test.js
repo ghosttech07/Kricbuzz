@@ -1,3 +1,4 @@
+import { clientCode } from './client.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -36,7 +37,7 @@ test('run rate is runs an over at the end of each over, and at the latest ball',
 });
 
 test('Graphs is a tab right after Statistics, and works offline', () => {
-  const app = src('app.js');
+  const app = clientCode;
   for (const name of ['TABS']) { const t = app.match(new RegExp(`const ${name} = \\[(.*?)\\]`))[1].replace(/['\s]/g, '').split(','); assert.equal(t[t.indexOf('stats') + 1], 'graphs'); }
   assert.match(app, /graphs: 'Graphs'/); assert.match(src('sw.js'), /'\/graphs\.js'/);
 });

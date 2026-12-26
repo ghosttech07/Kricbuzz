@@ -1,3 +1,4 @@
+import { clientCode } from './client.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -41,6 +42,6 @@ test('every catch names its catcher from the fielding side, and always the same 
 });
 
 test('the batting card marks the captain and the wicketkeeper', () => {
-  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), row = app.slice(app.indexOf('const batTable'), app.indexOf('const bowlTable'));
+  const app = clientCode, row = app.slice(app.indexOf('const batTable'), app.indexOf('const bowlTable'));
   assert.match(row, /markOf\(/); assert.match(app, /captain \? '\(c\)'/); assert.match(app, /keeper \? '\(wk\)'/);
 });

@@ -15,23 +15,39 @@ const toast = (t) => { clearTimeout(toastTimer); $('#toast').textContent = t; to
 const oops = (x) => { if (!x.out) toast(x.message); };
 
 async function api(path, method = 'GET', body) {
-  let r; try { r = await fetch(`/api/admin${path}`, { method, headers: { 'content-type': 'application/json', 'x-admin-panel': '1' }, body: body && JSON.stringify(body) }); } catch { throw new Error('No connection. Check your internet and try again'); }
+  let r; try { r = await fetch(`/api/admin${path}`, { method, headers: { 'content-type': 'application/json', 'x-admin-panel': '1' }, body: body && JSON.stringify(body) }); } catch { throw Object.assign(new Error('No connection. Check your internet and try again'), { known: true }); }
   const d = r.status === 204 ? null : await r.json().catch(() => null);
-  if (r.status === 401 && path !== '/login') { shut('You were signed out. Sign in again.'); throw Object.assign(new Error('Signed out'), { out: true }); }
-  if (!r.ok) throw new Error(d?.error?.message ?? 'Something went wrong'); return d;
+  if (r.status === 401 && d?.error?.code === 'unauthorized') { shut('You were signed out. Sign in again.'); throw Object.assign(new Error('Signed out'), { out: true }); }
+  if (!r.ok) throw Object.assign(new Error(d?.error?.message ?? 'Something went wrong'), { code: d?.error?.code, known: true }); return d;
+}
+
+/* A fault in this page goes to the error list too, without anything about who it was. */
+const report = (e) => { if (e && !e.known && !e.out && e.name !== 'AbortError' && !/fetch/i.test(e.message ?? '')) fetch('/api/errors', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: `Admin page, ${e.name ?? 'Error'}: ${e.message ?? e}`, stack: e.stack }) }).catch(() => {}); };
+addEventListener('error', (e) => report(e.error)); addEventListener('unhandledrejection', (e) => report(e.reason));
+
+/** Says under a box what is wrong with it. It goes as soon as the person types. */
+function wrong(input, text) {
+  const id = `${input.id}Err`; document.getElementById(id)?.remove(); if (!text) { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); return; }
+  (input.closest('.pass') ?? input).after(h('span', { class: 'f-err', id }, ic('warn'), h('span', {}, text))); input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', id); input.addEventListener('input', () => wrong(input, ''), { once: true });
+}
+/** Puts what the server refused under the box it is about, found by its label. Gives back whether there was one. */
+function pin(form, text) {
+  const hit = [...form.querySelectorAll('label[for]')].map((l) => [document.getElementById(l.htmlFor), l.textContent.toLowerCase().split(/[\s,(]+/).filter((w) => w.length > 3)]).find(([el, words]) => el?.matches('input:not([type=color]),textarea,select') && words.some((w) => text.toLowerCase().includes(w)));
+  if (!hit) return false; wrong(hit[0], text); hit[0].focus(); return true;
 }
 
 /* ---- the door ---- */
 function shut(why = '') {
   clearInterval(timer); data = null; turn++; if ($('#dlg').open) $('#dlg').close(); $('#dlg').replaceChildren(); $('#body').replaceChildren(); // nothing stays on the page after signing out
-  $('#panel').hidden = true; $('#door').hidden = false; $('#pass').value = ''; $('#why').textContent = why; $('#why').hidden = !why; $('#email').focus();
+  $('#panel').hidden = true; $('#door').hidden = false; $('#pass').value = ''; $('#second').hidden = true; $('#code').value = ''; for (const x of ['#email', '#pass', '#code']) wrong($(x), ''); $('#why').textContent = why; $('#why').hidden = !why; $('#email').focus();
 }
 const hidePass = () => { $('#pass').type = 'password'; $('#eye').textContent = 'Show'; $('#eye').setAttribute('aria-pressed', 'false'); };
 $('#eye').onclick = () => { if ($('#pass').type === 'text') return hidePass(); $('#pass').type = 'text'; $('#eye').textContent = 'Hide'; $('#eye').setAttribute('aria-pressed', 'true'); };
 $('#login').onsubmit = async (e) => {
-  e.preventDefault(); const go = $('#login .main'); go.disabled = true; $('#why').hidden = true;
-  try { await api('/login', 'POST', { email: $('#email').value, password: $('#pass').value }); $('#pass').value = ''; hidePass(); await enter(); }
-  catch (x) { if (!x.out) { $('#why').textContent = x.message; $('#why').hidden = false; } }
+  e.preventDefault(); $('#why').hidden = true; const bad = [[$('#email'), /^\S+@\S+\.\S+$/.test($('#email').value.trim()) ? '' : 'Enter the admin email address'], [$('#pass'), $('#pass').value ? '' : 'Enter the admin password'], [$('#code'), $('#second').hidden || $('#code').value.trim() ? '' : 'Type the 6 digits the app shows, or a backup code']].filter(([x, t]) => { wrong(x, t); return t; }); if (bad.length) return bad[0][0].focus();
+  const go = $('#login .main'); go.disabled = true;
+  try { await api('/login', 'POST', { email: $('#email').value, password: $('#pass').value, ...($('#second').hidden ? {} : { code: $('#code').value }) }); $('#pass').value = $('#code').value = ''; $('#second').hidden = true; hidePass(); await enter(); }
+  catch (x) { if (x.code === 'code_needed') { $('#second').hidden = false; $('#code').focus(); } else if (x.code === 'invalid_code') { wrong($('#code'), x.message); $('#code').focus(); } else if (!x.out) { $('#why').textContent = x.message; $('#why').hidden = false; } }
   go.disabled = false;
 };
 $('#out').onclick = async () => { try { await api('/logout', 'POST'); shut(); } catch (x) { oops(x); } };
@@ -60,7 +76,7 @@ function ask(name, fields, save, run) {
   const dlg = $('#dlg'), why = h('p', { class: 'bad', role: 'alert', hidden: true }), go = h('button', { class: 'btn main', type: 'submit' }, save);
   dlg.replaceChildren(h('form', { novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); go.disabled = true; why.hidden = true;
-    try { const said = await run(); dlg.close(); toast(said); await show(); } catch (x) { if (!x.out) { why.textContent = x.message; why.hidden = false; } }
+    try { const said = await run(); dlg.close(); toast(said); await show(); } catch (x) { if (!x.out && !pin(dlg, x.message)) { why.textContent = x.message; why.hidden = false; } }
     go.disabled = false;
   } }, h('h2', { id: 'dlgTitle' }, name), fields, why, h('div', { class: 'foot' }, btn('Cancel', () => dlg.close()), go)));
   dlg.showModal();
@@ -71,7 +87,7 @@ const both = (t) => COUNTRIES.has(t);
 const groups = () => [{ name: 'Countries, men', teams: [...COUNTRIES].filter((t) => !t.women) }, { name: 'Countries, women', teams: [...COUNTRIES].filter((t) => t.women) }, ...SERIES.filter((s) => !s.custom && s.hasTable && !s.teams.some(both)).map((s) => ({ name: s.name, teams: s.teams }))];
 
 /** Jobs the search on Home can open straight away: words to look for, the section, and the form. */
-const JOBS = [['Add a match', 'matches', () => addMatch(), 'new fixture'], ['Write a story', 'news', () => writeStory(), 'new article post'], ['Add a player', 'players', () => openPlayer(), 'new squad team'], ['Add a series', 'series', () => addSeries(), 'new tournament tour cup'], ['Set ranking points', 'rankings', null, 'icc'], ['Pause or start the match', 'live', null, 'stop play resume'], ['Bowl a ball by hand', 'live', null, 'simulate over'], ['Change the match speed', 'live', null, 'slow fast'], ['Stop a fan from chatting', 'members', null, 'mute block ban'], ['Delete a member', 'members', null, 'remove account ban'], ['Cancel ticket bookings', 'tickets', null, 'seats refund'], ['Check the AI models', 'system', null, 'gemini groq key limit'], ['Sign out on every device', 'security', null, 'log out session']];
+const JOBS = [['Add a match', 'matches', () => addMatch(), 'new fixture'], ['Write a story', 'news', () => writeStory(), 'new article post'], ['Add a player', 'players', () => openPlayer(), 'new squad team'], ['Add a series', 'series', () => addSeries(), 'new tournament tour cup'], ['Set ranking points', 'rankings', null, 'icc'], ['Pause or start the match', 'live', null, 'stop play resume'], ['Bowl a ball by hand', 'live', null, 'simulate over'], ['Change the match speed', 'live', null, 'slow fast'], ['Stop a fan from chatting', 'members', null, 'mute block ban'], ['Delete a member', 'members', null, 'remove account ban'], ['Cancel ticket bookings', 'tickets', null, 'seats refund'], ['Check the AI models', 'system', null, 'gemini groq key limit'], ['Turn on two-factor sign-in', 'security', null, '2fa code authenticator phone'], ['Show a feature to some fans first', 'parts', null, 'flag rollout percent test'], ['See what failed', 'errors', null, 'crash bug fault'], ['Sign out on every device', 'security', null, 'log out session']];
 const ago = (ts) => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : here(ts); };
 const changes = (n) => (data.log.length ? h('ul', { class: 'list log' }, data.log.slice(0, n).map((x) => h('li', {}, h('div', {}, h('b', {}, x.text)), h('time', {}, ago(x.ts))))) : h('p', { class: 'empty' }, 'Nothing has been changed yet.'));
 const setRun = (next, said) => async () => { await api('/live', 'PUT', { ...data.live.run, ...next }); return said; };
@@ -81,6 +97,7 @@ function attention() {
   if (d.live.run.paused) add('The live match is paused', 'Fans see no new balls until you start it.', 'live', 'Open');
   if (!d.backup) add('Accounts are not backed up', 'A restart of the server can wipe them. Add the Redis address in Render.', 'system', 'See');
   if (!d.ai.some((x) => x.ready)) add('The AI is not answering', d.ai.length ? 'Its free limit is used up for now. Built-in texts are used.' : 'No AI key is set. Built-in texts are used.', 'system', 'See');
+  if (d.faults) add(`${many(d.faults, 'fault')} in the error list`, 'Something in the app or on the server failed. Nobody\u2019s details are in the list.', 'errors', 'See');
   if (d.wrongTries >= 5) add(`${num(d.wrongTries)} wrong admin sign-ins today`, 'If that was not you, choose a new admin password in Render.', 'security', 'See');
   if (d.content.hidden.length) add(`${many(d.content.hidden.length, 'part')} of the app ${d.content.hidden.length === 1 ? 'is' : 'are'} hidden`, 'Fans cannot open them.', 'parts', 'Open', true);
   if (d.content.notice) add('A notice is up', d.content.notice.text, 'notice', 'Open', true);
@@ -230,7 +247,7 @@ async function tickets() {
 
 async function members() {
   let got = (await api('/members')).members, q = '', typing = 0; const box = h('div'), more = btn('Show more', () => find(true).catch(oops)), input = h('input', { type: 'search', placeholder: 'Find by name or user ID', 'aria-label': 'Find a member by name', maxlength: 50, oninput: () => { clearTimeout(typing); typing = setTimeout(() => find().catch(oops), 250); } });
-  const draw = (last) => { more.hidden = last < 30; box.replaceChildren(list(got.map((m) => li(null, m.name, [`User ID: ${m.username}`, m.role === 'admin' ? 'Admin' : `Joined ${here(m.createdAt)}`, m.muted ? h('small', { class: 'warned' }, 'Cannot chat') : null], m.role === 'admin' ? null : h('div', { class: 'acts' }, btn(m.muted ? 'Let chat' : 'Stop chat', async (e) => { const b = e.currentTarget; b.disabled = true; try { await api(`/members/${m.id}/chat`, 'PUT', { on: m.muted }); m.muted = !m.muted; toast(m.muted ? `${m.name} can no longer chat` : `${m.name} can chat again`); draw(last); } catch (x) { oops(x); b.disabled = false; } }, m.name), sure('Remove', m.name, 'The account and everything in it is deleted: predictions, chat, tickets and photo. This cannot be undone.', async () => { await api(`/members/${m.id}`, 'DELETE'); return `${m.name} removed`; }, 'Delete account')))), 'Nobody by that name or user ID.')); };
+  const draw = (last) => { more.hidden = last < 30; box.replaceChildren(list(got.map((m) => li(null, m.name, [`User ID: ${m.username}`, m.role === 'admin' ? 'Admin' : `Joined ${here(m.createdAt)}`, m.muted ? h('small', { class: 'warned' }, 'Cannot chat') : null, m.early ? mine('Sees new features first') : null], m.role === 'admin' ? null : h('div', { class: 'acts' }, btn(m.early ? 'Not first' : 'New first', async (e) => { const b = e.currentTarget; b.disabled = true; try { m.early = (await api(`/members/${m.id}/early`, 'PUT', { on: !m.early })).early; toast(m.early ? `${m.name} sees new features first` : `${m.name} sees them with everyone else`); draw(last); } catch (x) { oops(x); b.disabled = false; } }, m.name), btn(m.muted ? 'Let chat' : 'Stop chat', async (e) => { const b = e.currentTarget; b.disabled = true; try { await api(`/members/${m.id}/chat`, 'PUT', { on: m.muted }); m.muted = !m.muted; toast(m.muted ? `${m.name} can no longer chat` : `${m.name} can chat again`); draw(last); } catch (x) { oops(x); b.disabled = false; } }, m.name), sure('Remove', m.name, 'The account and everything in it is deleted: predictions, chat, tickets and photo. This cannot be undone.', async () => { await api(`/members/${m.id}`, 'DELETE'); return `${m.name} removed`; }, 'Delete account')))), 'Nobody by that name or user ID.')); };
   async function find(next = false) { q = input.value.trim(); const mineQ = q, d = await api(`/members?q=${encodeURIComponent(q)}${next && got.length ? `&before=${got.at(-1).id}` : ''}`); if (mineQ !== q) return; got = next ? [...got, ...d.members] : d.members; draw(d.members.length); }
   draw(got.length); return [head('Members', 'Everyone with an account. Emails, phone numbers and photos are private, so they are never shown here.'), input, card(null, box), more];
 }
@@ -241,7 +258,23 @@ async function problems() {
 }
 
 const PARTS = [['news', 'News', 'The News page'], ['play', 'Predictions and leaderboard', 'The Play page and the Predict button'], ['chat', 'Fan chat', 'Chat in the live match'], ['ask', 'Ask AI', 'Questions about the match'], ['tickets', 'Ticket booking', 'Tickets already booked stay in Account'], ['rankings', 'Rankings', 'The rankings pages'], ['tests', 'Test matches', 'Tests on the Matches and Series pages'], ['real', 'Real match', 'The World Cup final played back ball by ball'], ['recap', 'AI match recap', 'The written recap of a finished match'], ['voice', 'AI match summary', 'The spoken summary in five languages']];
-const parts = () => [head('Show and hide', 'Switch a part of the app off and it disappears for fans at once. Nothing is deleted.'), card(null, h('ul', { class: 'list' }, PARTS.map(([k, name, sub]) => { const on = !data.content.hidden.includes(k); return li(null, name, [sub], sw(name, on, async (next) => { await api(`/sections/${k}`, 'PUT', { on: next }); return `${name} ${next ? 'shown' : 'hidden'}`; })); })))];
+const FEATURES = [['mic', 'Voice questions', 'The microphone in Ask AI'], ['lang', 'Menu languages', 'Hindi, Telugu, Tamil and Kannada menus'], ['dark', 'Dark theme', 'The dark look in App Theme'], ['twofa', 'Two-factor sign-in', 'Setting it up. Fans who have it keep it']], SHARES = [[100, 'Everyone'], [50, 'Half of the fans'], [20, '1 in 5 fans'], [5, '1 in 20 fans']];
+const parts = () => {
+  const row = ([k, name, sub]) => {
+    const on = !data.content.hidden.includes(k), share = data.content.part?.[k] ?? 100, who = h('select', { 'aria-label': `Who sees ${name}`, onchange: async () => { who.disabled = true; try { await api(`/sections/${k}`, 'PUT', { on: true, percent: Number(who.value) }); toast(`${name}: ${who.selectedOptions[0].textContent.toLowerCase()}`); await show(); } catch (x) { oops(x); who.disabled = false; } } }, options(SHARES.some(([v]) => v === share) ? SHARES : [...SHARES, [share, `${share}% of the fans`]], share));
+    return li(null, name, [sub, on ? who : null], sw(name, on, async (next) => { await api(`/sections/${k}`, 'PUT', { on: next }); return `${name} ${next ? 'shown' : 'hidden'}`; }), 'part');
+  };
+  return [head('Show and hide', 'Switch something off and it disappears for fans at once. Nothing is deleted. To try something out, show it to a part of the fans first.'), card('Parts of the app', h('ul', { class: 'list' }, PARTS.map(row))), card('Features', h('ul', { class: 'list' }, FEATURES.map(row))),
+    h('p', { class: 'note' }, 'Fans marked \u201cNew first\u201d under Members see everything that is on, whatever the share. Each phone works out for itself whether it is in the share, so nobody is followed.')];
+};
+/** What failed, in the app on a phone or on the server. */
+async function errors() {
+  const { errors: all } = await api('/errors'), when = (e) => `${e.count === 1 ? 'Once' : `${num(e.count)} times`}, last ${ago(e.last)}`;
+  return [head('Error list', 'Faults in the app or on the server, newest first. The same fault is one line. No names, emails, phone numbers or addresses are kept with it.'),
+    card(null, list(all.map((e) => li(null, e.message, [`${e.where === 'app' ? 'In the app' : 'On the server'}${e.page ? `, ${e.page}` : ''}`, when(e), e.stack ? h('details', { class: 'trace' }, h('summary', {}, 'Where in the code'), h('pre', {}, e.stack)) : null], h('div', { class: 'acts' }, sure('Remove', 'this fault', 'It disappears from this list, and comes back if it happens again.', async () => { await api(`/errors/${e.id}`, 'DELETE'); return 'Removed'; })))), 'Nothing has failed.')),
+    all.length > 1 ? sureAll() : null];
+}
+const sureAll = () => btn('Clear the list', () => ask('Clear the error list?', h('p', { class: 'lead' }, 'All lines disappear. A fault that still happens comes back.'), 'Clear the list', async () => { await api('/errors', 'DELETE'); return 'The error list is empty'; }));
 
 /* ---- how the app looks and what it says ---- */
 const COLORS = [['#d3122e', 'Red'], ['#c2410c', 'Orange'], ['#0b6b38', 'Green'], ['#0f6b74', 'Teal'], ['#1d4ed8', 'Blue'], ['#1e3a6e', 'Navy'], ['#6d28d9', 'Purple'], ['#b0186b', 'Pink']], PAGE_NAMES = [['cool', 'Cool grey'], ['plain', 'White'], ['warm', 'Warm']];
@@ -260,7 +293,7 @@ function theme() {
 }
 function form(titleText, fields, label, run, extra) {
   const why = h('p', { class: 'bad', role: 'alert', hidden: true }), go = h('button', { class: 'btn main', type: 'submit' }, label);
-  return h('form', { class: 'card', novalidate: true, onsubmit: async (e) => { e.preventDefault(); go.disabled = true; why.hidden = true; try { toast(await run()); await show(); } catch (x) { if (!x.out) { why.textContent = x.message; why.hidden = false; } } go.disabled = false; } }, h('h3', {}, titleText), fields, why, h('div', { class: 'acts2' }, go, extra));
+  return h('form', { class: 'card', novalidate: true, onsubmit: async (e) => { e.preventDefault(); go.disabled = true; why.hidden = true; try { toast(await run()); await show(); } catch (x) { if (!x.out && !pin(e.target, x.message)) { why.textContent = x.message; why.hidden = false; } } go.disabled = false; } }, h('h3', {}, titleText), fields, why, h('div', { class: 'acts2' }, go, extra));
 }
 let kind = 'info';
 function notice() {
@@ -287,15 +320,32 @@ function aiList(ai) {
     tips.map((s) => h('p', { class: 'lead' }, s)), now('Check all models now', async () => { const { ai: seen } = await api('/ai/check', 'POST'); return `${seen.filter((x) => x.ready).length} of ${seen.length} ready`; }));
   box.open = aiOpen; return box;
 }
-function system() {
-  const d = data, hr = Math.floor(d.uptimeSec / 3600), mi = Math.floor(d.uptimeSec / 60) % 60, row = ([k, v, ok]) => h('div', {}, h('dt', {}, k), h('dd', { class: ok == null ? null : ok ? 'yes' : 'no' }, v));
+const STATE = { ok: ['Working', true], off: ['Not in use', null], down: ['Not working', false] };
+async function system() {
+  const d = data, x = await api('/health'), c = x.checks, hr = Math.floor(d.uptimeSec / 3600), mi = Math.floor(d.uptimeSec / 60) % 60, row = ([k, v, ok]) => h('div', {}, h('dt', {}, k), h('dd', { class: ok == null ? null : ok ? 'yes' : 'no' }, v)), state = (k, name, more) => [name, `${STATE[c[k]][0]}${c[k] === 'ok' && more ? `, ${more}` : ''}`, STATE[c[k]][1]];
+  const got = x.cache.hits + x.cache.shared, all = got + x.cache.misses;
   return [head('Health', 'Whether everything behind the app is working.'),
-    card('The app', h('dl', {}, [['Live match', d.live.run.paused ? 'Paused' : `Running, ball ${num(d.lastSeq)}`, !d.live.run.paused], ['Server running for', hr ? `${hr} h ${mi} min` : `${mi} min`], ['Backup (Redis)', d.backup ? 'On' : 'Not set up', !!d.backup]].map(row))),
+    card('Checks', h('dl', {}, [state('database', 'Database', `answers in ${x.databaseMs} ms`), d.live.run.paused ? ['Live match', 'Paused', false] : state('match', 'Live match', x.lastBallSec == null ? '' : `last ball ${x.lastBallSec} s ago`), c.backup === 'off' ? ['Backup (Redis)', d.backup ? 'On' : 'Not set up', !!d.backup] : state('backup', 'Backup (Redis)', x.backupAt ? `whole copy ${ago(x.backupAt)}` : ''), state('redis', 'Shared cache (Redis)'), state('ai', 'AI')].map(row))),
+    card('The server', h('dl', {}, [['Running for', hr ? `${hr} h ${mi} min` : `${mi} min`], ['Memory in use', `${num(x.memoryMb)} MB of 512`, x.memoryMb < 440 ? null : false], ['Longest wait for a turn', `${x.delayMs} ms`, x.delayMs < 250 ? null : false], ['Answers from the cache', all ? `${Math.round((100 * got) / all)}% of ${num(all)}` : 'None asked yet'], ...(x.pool ? [['Extra database connections', x.pool.open ? `${x.pool.open} open` : 'Ready when needed']] : []), ...(x.copy ? [['Copy behind the load balancer', x.copy]] : []), ...(x.commit ? [['Version', x.commit]] : [])].map(row))),
     card('AI', d.ai.length ? aiList(d.ai) : null, h('dl', {}, [...(d.ai.length ? [] : [['AI models', 'No key set', false]]), ['Voice (Sarvam)', d.voice ? 'On' : 'No key set', !!d.voice]].map(row)))];
 }
+/** Two-factor sign-in for this panel: scan, type a code, keep the backup codes. */
+function secondLock() {
+  const pass = () => h('input', { type: 'password', autocomplete: 'current-password', maxlength: 128 }), code = () => h('input', { inputmode: 'text', autocomplete: 'one-time-code', maxlength: 11 });
+  if (data.twoFactor) return card('Two-factor sign-in', h('p', { class: 'lead' }, 'On. This panel asks for a code from your authenticator app after the password. If you lose your phone and your backup codes, set a new ADMIN_PASSWORD in Render: that turns it off.'),
+    btn('Turn it off', () => { const p = pass(), c = code(); ask('Turn two-factor sign-in off?', [h('p', { class: 'lead' }, 'After this the password alone opens the panel.'), field('Admin password', p), field('Code from the app, or a backup code', c)], 'Turn it off', async () => { await api('/2fa/disable', 'POST', { password: p.value, code: c.value }); return 'Two-factor sign-in is off'; }); }));
+  return card('Two-factor sign-in', h('p', { class: 'lead' }, 'Off. When it is on, this panel asks for a code from an authenticator app on your phone after the password. Anyone you gave the admin password to will need that code as well, so turn it on only when nobody else has to sign in.'),
+    btn('Set it up', () => { const p = pass(); ask('Set up two-factor sign-in', field('Admin password', p), 'Next', async () => { const s = await api('/2fa/start', 'POST', { password: p.value }); setTimeout(() => scan(s), 0); return 'Now scan the code'; }); }));
+}
+function scan(s) {
+  const c = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6 }), pic = h('div', { class: 'qr', role: 'img', 'aria-label': 'QR code for your authenticator app' }); if (/^[Mhvz\d -]+$/.test(s.qr)) pic.innerHTML = `<svg viewBox="0 0 ${Number(s.size)} ${Number(s.size)}" shape-rendering="crispEdges"><path d="${s.qr}"/></svg>`;
+  ask('Scan this with the app', [h('p', { class: 'lead' }, 'In Google Authenticator, Microsoft Authenticator or a similar app, add an account and point the camera here.'), pic, h('p', { class: 'note' }, 'Or type this key: ', h('b', { class: 'key' }, s.secret.match(/.{4}/g).join(' '))), field('The 6-digit code it shows', c)], 'Turn it on', async () => { const { codes } = await api('/2fa/enable', 'POST', { code: c.value }); setTimeout(() => keep(codes), 0); return 'Two-factor sign-in is on'; });
+}
+const keep = (codes) => ask('Keep these backup codes', [h('p', { class: 'lead' }, 'If you lose your phone, one of these lets you in. Each works once, and they are shown only now.'), h('ol', { class: 'spare' }, codes.map((c) => h('li', {}, c)))], 'I have saved them', async () => 'Backup codes saved');
 function security() {
   return [head('Security', 'Who can get in, and everything that was done here.'),
     card('Who can open this panel', h('ul', { class: 'facts' }, ['Only the admin email with the admin password. No code, Google account or link opens it.', 'Five wrong tries from one place, or thirty from anywhere, and new places wait 15 minutes.', 'It asks for the password on every visit, and signs you out after 30 minutes without use.', 'To change the password, open Render, then Environment, and edit ADMIN_PASSWORD.'].map((t) => h('li', {}, t))), h('dl', {}, h('div', {}, h('dt', {}, 'Wrong tries today'), h('dd', {}, num(data.wrongTries))))),
+    secondLock(),
     card('Sign out everywhere', h('p', { class: 'lead' }, 'Ends the admin session on every device, this one too.'), btn('Sign out on every device', () => $('#out').click())),
     card('What was done here', changes(30))];
 }
@@ -312,8 +362,8 @@ const AREAS = [['Home', 'home', 'home', [['home', 'Home', home, true, 'home', ''
     ['members', 'Members', members, false, 'people', 'Find a fan, stop them chatting, delete an account'], ['chat', 'Fan chat', chat, true, 'chat', 'Read the newest messages and remove bad ones'],
     ['predictions', 'Predictions', predictions, true, 'target', 'What fans expect, and the leaderboard'], ['tickets', 'Tickets', tickets, false, 'ticket', 'Seats booked for each match'], ['problems', 'Problem reports', problems, false, 'flag', 'What fans say is not working']]],
   ['App', 'gear', 'app', [
-    ['theme', 'Colours', theme, false, 'drop', 'The main colour and background'], ['parts', 'Show and hide', parts, false, 'eye', 'Switch parts of the app on or off'],
-    ['system', 'Health', system, true, 'server', 'Server, backup and AI models'], ['security', 'Security', security, true, 'lock', 'Who can get in, and what was changed']]]];
+    ['theme', 'Colours', theme, false, 'drop', 'The main colour and background'], ['parts', 'Show and hide', parts, false, 'eye', 'Switch parts on or off, or try them on some fans'],
+    ['system', 'Health', system, true, 'server', 'Server, backup and AI models'], ['errors', 'Error list', errors, false, 'bug', 'What failed in the app or on the server'], ['security', 'Security', security, true, 'lock', 'Who can get in, and what was changed']]]];
 const LANDINGS = AREAS.slice(1).map(([name, , key, p]) => [key, name, () => landing(name, p)]);
 const PAGES = [...AREAS.flatMap(([, , , p]) => p), ...LANDINGS], page = () => PAGES.find(([k]) => k === location.hash.slice(1)) ?? PAGES[0], areaOf = (k) => AREAS.find(([, , key, p]) => key === k || p.some((x) => x[0] === k)), titleOf = (k) => PAGES.find((x) => x[0] === k)[1];
 let after = null; // a form to open once the section it belongs to is there

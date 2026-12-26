@@ -85,6 +85,7 @@ export function createBackup({ client, bus = null, key, now = Date.now, idleMs =
         ready = true; return text ? 'restored' : 'empty';
       } catch (e) { log(`[backup] could not read the saved copy (${e.message}); starting fresh and leaving it untouched`); return 'unavailable'; }
     },
+    status: () => ({ ready, savedAt: Number.isFinite(savedAt) ? savedAt : null, up: client.isReady !== false }),
     async save(store) { return ready && !still ? run(write, store) : false; },
     /** Called every few seconds. A small copy soon after someone did something, spaced by its size so the free monthly traffic of the store (10 GB) and of the host (5 GB) lasts.
      *  The whole database when a photo changed (at most every gapMs), and every idleMs for the match itself. */

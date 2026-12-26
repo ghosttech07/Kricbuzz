@@ -1,8 +1,9 @@
+import { clientCode } from './client.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const app = clientCode;
 
 test('the app is silent unless the fan turns sound on', () => {
   assert.match(app, /const PREFS = \{[^}]*\bsound: false\b/);

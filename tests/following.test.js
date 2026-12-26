@@ -1,3 +1,4 @@
+import { clientCode } from './client.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { createApp } from '../src/app.js';
 import { rankings, playerProfile } from '../src/stats.js';
 import { currentSeries, teamNow, TEAMS, registerSeasons, seriesOf } from '../src/game.js';
 
-const at = (s) => Date.parse(`${s}T12:00:00Z`), src = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8'), app = src('app.js');
+const at = (s) => Date.parse(`${s}T12:00:00Z`), src = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8'), app = clientCode;
 const body = (n) => app.slice(app.indexOf(`function ${n}(`), app.indexOf('\n}\n', app.indexOf(`function ${n}(`)));
 let ctx, base, token, other;
 const call = (path, { method = 'GET', t = token, body: b, type = 'application/json' } = {}) => fetch(base + path, { method, headers: { ...(b ? { 'content-type': type } : {}), ...(t ? { authorization: `Bearer ${t}` } : {}) }, body: b });
@@ -147,6 +148,6 @@ test('head to head shows the series a match belongs to, not the one being played
 });
 
 test('the series endpoint takes ?match= for a tour, and ignores it when the match is from elsewhere', () => {
-  const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8'), app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8'), app = clientCode;
   assert.match(src, /seriesOf\(no\)\.slug === s\.slug\) \{/); assert.match(app, /\/series\/\$\{slug\}\?match=\$\{no\}/);
 });

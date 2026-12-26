@@ -1,9 +1,10 @@
+import { clientCode } from './client.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CODES, wordsIn } from '../public/lang.js';
 
-const src = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8'), app = src('app.js'), css = src('night.css');
+const src = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8'), app = clientCode, css = src('night.css');
 const body = (n) => app.slice(app.indexOf(`function ${n}(`), app.indexOf('\n}\n', app.indexOf(`function ${n}(`)));
 const SCRIPT = { hi: /\p{Script=Devanagari}/u, te: /\p{Script=Telugu}/u, ta: /\p{Script=Tamil}/u, kn: /\p{Script=Kannada}/u };
 

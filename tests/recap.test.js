@@ -1,3 +1,4 @@
+import { clientCode } from './client.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { createApp } from '../src/app.js';
 import { LANGS, recapFacts, templateRecap, recapOk, createRecaps } from '../src/recap.js';
 import { makeVoice } from '../src/voice.js';
 
-const src = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8'), app = src('app.js');
+const src = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8'), app = clientCode;
 const body = (n) => app.slice(app.indexOf(`function ${n}(`), app.indexOf('\n}\n', app.indexOf(`function ${n}(`)));
 const FACTS = { winner: 'Karnataka', loser: 'Saurashtra', margin: { by: 'runs', n: 4 }, first: { name: 'Karnataka', runs: 45, wickets: 3 }, second: { name: 'Saurashtra', runs: 41, wickets: 6 }, topScorer: { name: 'Arjun Rao', runs: 22, balls: 11 }, bestBowler: { name: 'Dev Shah', wickets: 3, runs: 9 }, playerOfMatch: 'Dev Shah' };
 let ctx, base, spoken = [], fail = false;

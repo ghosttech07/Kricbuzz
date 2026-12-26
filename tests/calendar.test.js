@@ -60,7 +60,7 @@ test('an existing database keeps its past, and a match people have booked keeps 
   try {
     backfill(store, { matches: 3, rng: mulberry32(1) });
     const cur = Math.ceil(store.getState('demo').innings / 2), u = store.createUser({ email: 'a@b.co', name: 'A', passHash: 'x' });
-    store.bookTickets({ userId: u.id, id: 'demo', matchNo: cur + 4, stand: 'general', qty: 1, price: 18, seats: 100, ref: 'KB-1' });
+    store.asFan(u.id, () => store.bookTickets({ userId: u.id, id: 'demo', matchNo: cur + 4, stand: 'general', qty: 1, price: 18, seats: 100, ref: 'KB-1' }));
     const list = syncSeasons(store, at('2026-12-23'));
     assert.deepEqual(list.map((x) => [x.from, x.slugs === null]), [[1, true], [cur + 5, false]]);
     const next = syncSeasons(store, at('2027-03-25')); // spring: a new set of series, after everything that can be booked

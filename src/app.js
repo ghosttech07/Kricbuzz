@@ -1,8 +1,13 @@
 import http from 'node:http';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { Store, USERNAME } from './store.js';
+import { createPool } from './pool.js';
+import { createCache, cacheRedis } from './cache.js';
+import { createErrors } from './errors.js';
+import { newKey, base32, checkCode, spareCodes, uriOf, qrPath } from './totp.js';
 import { Hub } from './hub.js';
 import { Simulator } from './simulator.js';
 import { createAi } from './ai.js';
@@ -14,7 +19,7 @@ import { makeVoice, makeWriter } from './voice.js';
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { makePrivacy } from './privacy.js';
 import { sendersFromEnv, googleVerifier } from './senders.js';
-import { hashPassword, verifyPassword, isWeak, signToken, authMiddleware } from './auth.js';
+import { hashPassword, verifyPassword, isWeak, signToken, verifyToken, authMiddleware } from './auth.js';
 import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint, goodKeys, goodList } from './push.js';
 import { buildNews } from './news.js';
@@ -22,6 +27,7 @@ import { allRankings, withOwn, topOf, rankKey, FORMATS } from './ranks.js';
 import { trending, tourScore, seriesAround, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
 import { addMatch, cutMatch, swapMatch, refreshSeasons, syncSeasons } from './seasons.js';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { createContent, SECTIONS, SPEEDS } from './content.js';
 import { buildStory, createStories } from './story.js';
 import { seasonsOf } from './pasttables.js';
@@ -47,6 +53,7 @@ export async function createApp(o = {}) {
   const oversLimit = o.oversPerInnings ?? Number(process.env.OVERS_PER_INNINGS || 5);
   const store = new Store(o.dbPath ?? ':memory:', { oversLimit });
   store.ensureMatch('demo', 'Krikbuzz Live demo match');
+  const pool = o.dbPath && o.dbPath !== ':memory:' ? createPool(o.dbPath) : null;
   const production = o.production ?? process.env.NODE_ENV === 'production';
   if (production && !o.secret && !process.env.TOKEN_SECRET) throw new Error('Set TOKEN_SECRET (a long random string) before running in production');
   const secret = o.secret ?? process.env.TOKEN_SECRET ?? (store.getMeta('secret') ?? (store.setMeta('secret', randomBytes(32).toString('hex')), store.getMeta('secret')));
@@ -56,6 +63,7 @@ export async function createApp(o = {}) {
   if (production && !o.dataKey && !process.env.DATA_KEY) throw new Error('Set DATA_KEY (a long random string) before running in production: it protects customers\' email and phone numbers');
   const privacy = makePrivacy(o.dataKey ?? process.env.DATA_KEY ?? secret);
   store.usePrivacy(privacy);
+  const errors = createErrors({ store }), cache = createCache({ redis: o.cacheRedis ?? await cacheRedis(process.env.REDIS_URL || process.env.BACKUP_REDIS_URL) });
   const envSenders = sendersFromEnv(), mailer = o.mailer ?? envSenders.email, smsSender = o.sms ?? envSenders.sms;
   const googleClientId = o.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? null;
   const verifyGoogle = o.googleVerify ?? (googleClientId ? googleVerifier(googleClientId) : null);
@@ -63,7 +71,7 @@ export async function createApp(o = {}) {
   const admin = store.userByEmail(adminEmail);
   if (!admin) store.createUser({ email: adminEmail, name: 'Admin', passHash: await hashPassword(adminPass ?? 'Admin@12345'), role: 'admin' });
   // a configured password wins over the stored one, so changing it in the environment really changes it. Never touches a fan account
-  else if (adminPass && admin.role === 'admin' && !(await verifyPassword(adminPass, admin.pass_hash))) store.setPassword(admin.id, await hashPassword(adminPass));
+  else if (adminPass && admin.role === 'admin' && !(await verifyPassword(adminPass, admin.pass_hash))) { store.setPassword(admin.id, await hashPassword(adminPass)); store.totpOff(admin.id); } // a new password in the settings is also the way back in when the admin's phone is lost
 
   const llm = o.llm === undefined ? makeLlm() : o.llm, may = dailyShares({ ask: 150, chat: 300, report: 200, ...o.aiShares }), ai = createAi({ store, llm, may });
   const plainWriter = o.llm === undefined ? makeWriter(process.env, llm) : llm, writer = plainWriter && (async (q) => { if (!may('report')) throw new Error('the reports have used their share for today'); return plainWriter(q); });
@@ -93,7 +101,7 @@ export async function createApp(o = {}) {
     if (ended) sum(ball.innings, { fresh: watching() > 0, ahead: ball.innings % 2 ? sim.ahead() : [] });
     else if (id === 'demo' && watching() && last > 0 && retold !== last && store.getSummary(id, last)?.source === 'template') { retold = last; sum(last); } // the innings that ended before anyone was here
   };
-  const content = createContent(store);
+  const content = createContent(store), clock = () => (o.calendar ? o.calendar() : Date.now());
   setTossLoader((n) => store.getToss('demo', n));
   // which series are on comes from the calendar. Checked every minute, on every instance, so a new season reaches them all.
   const tidy = () => store.prune('demo', { max: o.keepBalls ?? 60_000, seriesOf: (no) => seriesOf(no).slug });
@@ -113,8 +121,10 @@ export async function createApp(o = {}) {
   app.set('trust proxy', hops || false); app.disable('x-powered-by'); app.set('query parser', 'simple'); // no nested values from an address
   // Browser protections on every response, including errors and static files.
   const G = 'https://accounts.google.com/gsi/'; // Google's sign-in script, frame and styles: allowed only when a client ID is configured
-  const cspFor = (live) => ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline'${googleClientId ? ` ${G}style` : ''}`, "font-src 'self'", "img-src 'self' data:",
-    `connect-src 'self'${live}${googleClientId ? ` ${G}` : ''}`, ...(googleClientId ? [`frame-src ${G}`] : []), "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
+  /* A free CDN (jsDelivr) serves this very version's pictures and fonts from near the visitor, straight from the public repository. Scripts and styles stay here: code from elsewhere could read what a fan types. */
+  const cdn = o.cdn !== undefined ? o.cdn : process.env.RENDER_GIT_COMMIT && process.env.CDN !== 'off' ? `https://cdn.jsdelivr.net/gh/${process.env.RENDER_GIT_REPO_SLUG || 'ghosttech07/Kricbuzz'}@${process.env.RENDER_GIT_COMMIT}/public` : null, from = cdn ? ` ${cdn}/` : '';
+  const cspFor = (live) => ["default-src 'self'", `script-src 'self'${googleClientId ? ` ${G}client` : ''}`, `style-src 'self' 'unsafe-inline'${googleClientId ? ` ${G}style` : ''}`, `font-src 'self'${from}`, `img-src 'self' data:${from}`,
+    `connect-src 'self'${live}${from}${googleClientId ? ` ${G}` : ''}`, ...(googleClientId ? [`frame-src ${G}`] : []), "worker-src 'self'", "manifest-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
   app.use((req, res, next) => {
     const host = /^[\w.-]+(:\d+)?$/.test(req.headers.host ?? '') ? req.headers.host : null; // live connections go to this site only. Named in full for browsers whose 'self' leaves them out
     res.set({ 'content-security-policy': cspFor(host ? ` ws://${host} wss://${host}` : ''), 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'geolocation=(), camera=(), payment=(), usb=()', 'cross-origin-opener-policy': 'same-origin' });
@@ -122,13 +132,14 @@ export async function createApp(o = {}) {
     next();
   });
   server.on('request', app);
-  // On a public server one address gets a generous share a minute. The host's own check is never refused.
-  const apiLimit = o.apiLimit ?? (production ? 6000 : 0); let asked = new Map(), askedFrom = Date.now();
-  app.use('/api', (req, res, next) => {
-    req.from = addressKey(req.ip); if (!apiLimit || req.path === '/health') return next();
+  // On a public server one address gets a generous share a minute, and a smaller share for changing things. The host's own check is never refused.
+  const limits = { all: o.apiLimit ?? (production ? 6000 : 0), write: o.writeLimit ?? (production ? 600 : 0), page: o.pageLimit ?? (production ? 12_000 : 0) }; let asked = new Map(), askedFrom = Date.now();
+  app.use((req, res, next) => {
+    const api = /^\/api(\/|$)/i.test(req.path); req.from = addressKey(req.ip); if (/^\/api\/health(\/|$)/i.test(req.path)) return next();
     const now = Date.now(); if (now - askedFrom >= 60000) { asked = new Map(); askedFrom = now; }
-    const n = (asked.get(req.from) ?? 0) + 1; asked.set(req.from, n);
-    return n > apiLimit ? res.set('retry-after', String(Math.ceil((askedFrom + 60000 - now) / 1000))) && err(res, 429, 'rate_limited', 'Too many requests. Try again in a minute') : next();
+    const left = Math.ceil((askedFrom + 60000 - now) / 1000), over = (kind) => { const most = limits[kind]; if (!most) return false; const k = `${kind}|${req.from}`, n = (asked.get(k) ?? 0) + 1; asked.set(k, n); if (api) res.set({ 'ratelimit-limit': String(most), 'ratelimit-remaining': String(Math.max(0, most - n)), 'ratelimit-reset': String(left) }); return n > most; };
+    const no = api ? over('all') || (!/^(GET|HEAD|OPTIONS)$/.test(req.method) && over('write')) : over('page');
+    return no ? res.set('retry-after', String(left)) && err(res, 429, 'rate_limited', 'Too many requests. Try again in a minute') : next();
   });
   app.use('/api', (req, res, next) => {
     if (!/^\/admin(\/|$)/i.test(req.path)) res.set({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS' }); // the admin API is for its own page only
@@ -164,20 +175,51 @@ export async function createApp(o = {}) {
   };
   const withMatch = (req, res, next) => (store.match(req.params.id) ? next() : err(res, 404, 'not_found', 'Unknown match'));
   const window = (map, key, limit, ms) => { const now = Date.now(), a = (map.get(key) ?? []).filter((t) => now - t < ms); if (a.length >= limit) { map.set(key, a); return Math.ceil((a[0] + ms - now) / 1000); } a.push(now); map.set(key, a); return 0; };
-  const HOUR = 3600000, askAiHits = new Map(), photoHits = new Map(), searchHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
+  const HOUR = 3600000, askAiHits = new Map(), photoHits = new Map(), editHits = new Map(), errorHits = new Map(), problemHits = new Map(), guessHits = new Map(), searchHits = new Map(), authHits = new Map(), askHits = new Map(), recapHits = new Map(), voteHits = new Map(), pushHits = new Map(), failHits = new Map(), otpIpHits = new Map(), otpTargetHits = new Map(), otpVerifyHits = new Map(), adminFails = new Map(), bookHits = new Map(), bigReads = new Map();
   const LOCK_N = 8, LOCK_MS = 15 * 60000, homes = new Set(), remember = (key) => { homes.delete(key); homes.add(key); if (homes.size > 20000) homes.delete(homes.values().next().value); }; // where each account has signed in from, kept only in memory
   const recentFails = (email) => { const now = Date.now(), a = (failHits.get(email) ?? []).filter((t) => now - t < LOCK_MS); if (a.length) failHits.set(email, a); else failHits.delete(email); return a; };
   // Rate-limit maps would otherwise keep one entry per key forever: sweep the stale ones.
-  const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); store.hitsPurge(now - HOUR); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [askAiHits, photoHits, searchHits, bookHits, bigReads, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > HOUR) m.delete(k); }, 5 * 60000); sweep.unref();
+  const sweep = setInterval(() => { const now = Date.now(); try { store.otpPurge(now); store.hitsPurge(now - HOUR); } catch (e) { console.error('could not clear old codes:', e.message); } for (const m of [askAiHits, photoHits, editHits, errorHits, guessHits, problemHits, searchHits, bookHits, bigReads, authHits, askHits, recapHits, voteHits, pushHits, failHits, otpIpHits, otpTargetHits, otpVerifyHits, adminFails]) for (const [k, a] of m) if (!a.length || now - a[a.length - 1] > HOUR) m.delete(k); }, 5 * 60000); sweep.unref();
   /** Counted as wrong before the check and taken back when right, so many guesses sent at once cannot slip past the count. */
   const guess = async (map, key, fails, check) => { const t = Date.now(); map.set(key, [...fails, t]); const ok = await check(); if (ok) map.delete(key); return ok; };
   const DUMMY_HASH = await hashPassword('placeholder-password'); // verified against when the email is unknown, so timing does not reveal which emails exist
 
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok' })); // what the host asks. It stays this simple: a tired AI must never restart the app
+  /* The deeper check: words only, for anyone. The figures are for the admin. */
+  const health = { backup: () => null }, delay = monitorEventLoopDelay({ resolution: 20 }); delay.enable();
+  const checks = () => {
+    const say = (f) => { try { return f(); } catch { return 'down'; } }, t = performance.now(), database = say(() => (store.alive() ? 'ok' : 'down')), databaseMs = Math.round((performance.now() - t) * 100) / 100, models = llm?.status?.(), b = say(() => health.backup());
+    const last = say(() => store.ballsSince('demo', store.lastSeq('demo') - 1, 1)[0]?.ts ?? null), still = o.autosim === false || held || say(() => pace().paused) === true, since = typeof last === 'number' ? Math.round((Date.now() - last) / 1000) : null, pub = hub.pub ? (hub.pub.isReady ? 'ok' : 'down') : null;
+    return { databaseMs, lastBallSec: since, backupAt: b?.savedAt ?? null, checks: { database, match: still ? 'off' : since === null || since < 60 ? 'ok' : 'down', redis: pub ?? cache.status().redis, ai: !models?.length ? 'off' : models.some((m) => m.ready) ? 'ok' : 'down', backup: b === 'down' ? 'down' : b ? (b.ready && b.up ? 'ok' : 'down') : 'off' } };
+  };
+  let checkedAt = 0, checked; const look = () => { if (Date.now() - checkedAt > 5000) { checked = checks(); checkedAt = Date.now(); } return checked; };
+  const verdict = (c) => (c.database === 'down' || c.match === 'down' ? 'down' : Object.values(c).includes('down') ? 'limited' : 'ok');
+  app.get('/api/health/ready', (_req, res) => { const { checks: c } = look(), status = verdict(c); res.status(status === 'down' ? 503 : 200).set('cache-control', 'no-store').json({ status, checks: c }); });
+
+  /* Public answers are worked out once and shared. The name of each says what it depends on, so a new ball, a finished innings or an admin change is seen at once. */
+  let verOf, ver; const version = () => { const raw = ['content', 'seasons', 'pruned', 'history'].map((k) => store.getMeta(k) ?? '').join('|'); if (raw !== verOf) { verOf = raw; ver = createHash('sha256').update(raw + (process.env.RENDER_GIT_COMMIT ?? '')).digest('hex').slice(0, 16); } return ver; };
+  const cached = (slow, ttl = 60) => (req, res, next) => {
+    const q = new URLSearchParams(Object.entries(req.query).map(([k, v]) => [k, String(v)])).toString(), k = `${version()}|${slow ? `i${store.getState('demo').innings}|${Math.floor(clock() / 60_000)}` : `b${store.lastSeq('demo')}`}|${req.path}?${q}`; if (k.length > 300) return next();
+    cache.get(k, slow).then((text) => {
+      if (text !== null) return res.set('x-cache', 'hit').type('json').send(text);
+      const json = res.json.bind(res); res.set('x-cache', 'miss'); res.json = (body) => { if (res.statusCode === 200) cache.put(k, JSON.stringify(body), ttl, slow); return json(body); }; next();
+    }).catch(next);
+  };
 
   const credentials = (b) => ({ email: str(b?.email).trim().toLowerCase(), password: str(b?.password), name: str(b?.name).trim() });
-  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, username: u.username, usernameChosen: u.usernameChosen, role: u.role, phone: u.phone ?? null, createdAt: u.createdAt ?? u.created_at });
-  const session = (user) => ({ token: signToken({ sub: user.id, v: user.tokenV }, secret), user: publicUser(user) });
+  const publicUser = (u) => ({ id: u.id, email: u.email, name: u.name, username: u.username, usernameChosen: u.usernameChosen, role: u.role, twoFactor: u.twoFactor, phone: u.phone ?? null, createdAt: u.createdAt ?? u.created_at });
+  const https = (req) => (req.secure || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''), fanCookie = (req, value, age) => `kb_fan=${value}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${age}${https(req)}`;
+  /** The app's own page gets its session as a cookie that no script can read, and never sees the token. Everyone else gets the Bearer token of the API. */
+  const giveSession = (req, res, user, status = 200, extra = {}) => { const token = signToken({ sub: user.id, v: user.tokenV }, secret), own = req.headers['x-krikbuzz'] === '1'; if (own) res.set('set-cookie', fanCookie(req, token, 7 * 86400)); res.status(status).json({ ...(own ? {} : { token }), user: publicUser(user), ...extra }); };
+  /** Someone proved who they are. With two-factor on that is only the first half: they get a ticket for the second, good for five minutes and for nothing else. */
+  const letIn = (req, res, user, status) => (user.twoFactor ? res.json({ twoFactor: true, ticket: signToken({ step: '2fa', sub: user.id, v: user.tokenV }, secret, 300) }) : giveSession(req, res, user, status));
+  /** Checks a code from the authenticator app, or one of the spare codes. Answers the request itself when it is wrong. */
+  const codeOk = (user, raw, res) => {
+    const k = `2fa:${user.id}`, fails = recentFails(k), code = str(raw).toLowerCase().replace(/\s/g, ''), t = store.totp(user.id);
+    if (fails.length >= 5) { const wait = Math.ceil((fails[0] + LOCK_MS - Date.now()) / 1000); res.set('retry-after', String(wait)); err(res, 429, 'account_locked', `Too many wrong codes. Try again in ${Math.ceil(wait / 60)} min`); return false; }
+    const step = t && checkCode(t.key, code, t.last), ok = !!t?.on && (step !== null ? store.totpUsed(user.id, step) : /^[a-z2-9]{5}-?[a-z2-9]{5}$/.test(code) && store.totpSpare(user.id, code.replace(/^(.{5})-?/, '$1-')));
+    if (!ok) { failHits.set(k, [...fails, Date.now()]); err(res, 401, 'invalid_code', 'That code is wrong or was already used'); } else failHits.delete(k); return ok;
+  };
   const cleanPhone = (v) => { if (v == null || str(v).trim() === '') return { ok: v == null || typeof v === 'string', value: null }; const p = str(v).replace(/[\s\-().]/g, ''); return /^\+?\d{7,15}$/.test(p) ? { ok: true, value: p } : { ok: false }; };
   const badId = (res) => err(res, 400, 'invalid_username', 'A user ID needs 3 to 20 letters, numbers or underscores'), idTaken = (res) => err(res, 409, 'username_taken', 'That user ID is taken. Try another one');
   const userId = (v) => { const t = typeof v === 'string' ? v.trim() : ''; return USERNAME.test(t) ? t : null; };
@@ -199,7 +241,7 @@ export async function createApp(o = {}) {
     const passHash = await hashPassword(password);
     let u; try { u = store.createUser({ email, name, phone: phone.value, passHash, username }); } // role is always "fan"
     catch (e) { if (!/UNIQUE/.test(e.message)) throw e; if (/username/.test(e.message)) return idTaken(res); return err(res, 409, /phone/.test(e.message) ? 'phone_taken' : 'email_taken', /phone/.test(e.message) ? 'That phone number is already in use' : 'Email already registered'); } // someone took it a moment ago
-    remember(`${email}|${req.from}`); res.status(201).json(session(u));
+    remember(`${email}|${req.from}`); giveSession(req, res, u, 201);
   }));
   app.post('/api/auth/login', later(async (req, res) => {
     if (window(authHits, `l:${req.from}`, 20, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
@@ -211,8 +253,15 @@ export async function createApp(o = {}) {
     failHits.set(all, [...recentFails(all), Date.now()]);
     if (!(await guess(failHits, key, fails, async () => (await verifyPassword(password, u ? u.pass_hash : DUMMY_HASH)) && !!u))) { if (u?.role === 'admin') wrongAdmin(); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
     failHits.get(all)?.pop(); remember(key); if (!held && isWeak(u.pass_hash)) store.rehash(u.id, await hashPassword(password));
-    res.json(session(u));
+    letIn(req, res, u);
   }));
+  app.post('/api/auth/2fa', (req, res) => {
+    if (window(authHits, `2:${req.from}`, 30, 60000)) return err(res, 429, 'rate_limited', 'Too many attempts');
+    const p = verifyToken(str(req.body?.ticket), secret), u = p?.step === '2fa' ? store.userById(p.sub) : null; if (!u || u.tokenV !== p.v) return err(res, 401, 'expired', 'That took too long. Sign in again');
+    if (u.twoFactor && !codeOk(u, req.body?.code, res)) return; giveSession(req, res, u);
+  });
+  app.post('/api/auth/cookie', auth.required, (req, res) => giveSession(req, res, req.user)); // moves a page that signed in before there was a cookie
+  app.post('/api/auth/logout', (req, res) => res.set('set-cookie', fanCookie(req, '', 0)).json({ ok: true }));
 
 
   /* ---- sign in with a one-time code (email or phone) or with Google ---- */
@@ -261,7 +310,7 @@ export async function createApp(o = {}) {
     store.otpDelete(key); // a code works once
     const found = ch === 'email' ? store.userByEmail(t) : store.userByPhone(t); if (found?.role === 'admin') return wrong(); // the admin signs in with the password only
     const user = (found && store.claim(ch, found)) ?? newUser(ch, { email: ch === 'email' ? t : null, phone: ch === 'phone' ? t : null, name: newName(ch, t), passHash: NO_PASSWORD });
-    res.json(session(user));
+    letIn(req, res, user);
   });
   app.post('/api/auth/google', later(async (req, res) => {
     if (!verifyGoogle) return err(res, 503, 'google_unavailable', 'Google sign-in is not available yet');
@@ -272,13 +321,14 @@ export async function createApp(o = {}) {
     if (!EMAIL.test(email) || !info.emailVerified) return err(res, 401, 'google_rejected', 'Google sign-in could not be verified');
     const name = String(info.name ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 50) || newName('email', email);
     const found = store.userByEmail(email); if (found?.role === 'admin') return err(res, 401, 'google_rejected', 'Google sign-in could not be verified'); // the admin signs in with the password only
-    res.json(session((found && store.claim('email', found)) ?? newUser('email', { email, name, passHash: NO_PASSWORD })));
+    letIn(req, res, (found && store.claim('email', found)) ?? newUser('email', { email, name, passHash: NO_PASSWORD }));
   }));
 
   /** Code and Google accounts have no password; an admin password set in the environment would be put back on the next start. */
   const canChange = (u) => !(u.role === 'admin' && adminPass) && store.passHash(u.id) !== NO_PASSWORD;
-  app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id), hasPassword: canChange(req.user) }));
+  app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id), hasPassword: canChange(req.user), early: content.isEarly(req.user.id) }));
   app.patch('/api/me', auth.required, (req, res) => {
+    if (window(editHits, req.user.id, 60, HOUR)) return err(res, 429, 'rate_limited', 'Too many changes. Try again later');
     const name = req.body?.name === undefined ? req.user.name : str(req.body.name).trim();
     if (!name || name.length > 50) return err(res, 400, 'invalid_name', 'Name must be 1–50 characters');
     const phone = req.body?.phone === undefined ? { ok: true, value: req.user.phone } : cleanPhone(req.body.phone);
@@ -307,7 +357,7 @@ export async function createApp(o = {}) {
   };
   /** Removes a fan and everything they left, here and on every open page. */
   const forgetFan = (id) => {
-    const chat = store.deleteUser(id); if (!chat) return false; if (content.isMuted(id)) content.mute(id, false);
+    const chat = store.deleteUser(id); if (!chat) return false; if (content.isMuted(id)) content.mute(id, false); if (content.isEarly(id)) content.early(id, false);
     for (const c of chat) hub.publish('demo', { type: 'chat_removed', matchId: 'demo', id: c });
     hub.publish('demo', { type: 'leaderboard', matchId: 'demo', entries: store.leaderboard('demo', 10) }); return true;
   };
@@ -315,16 +365,33 @@ export async function createApp(o = {}) {
     const u = req.user; if (u.role === 'admin') return err(res, 409, 'admin', 'The admin account cannot be deleted');
     if (store.passHash(u.id) === NO_PASSWORD) { if (req.body?.confirm !== 'DELETE') return err(res, 400, 'confirm', 'Type DELETE to confirm'); }
     else if (!(await isOwner(u, str(req.body?.password), res))) return;
-    forgetFan(u.id); res.json({ deleted: true });
+    forgetFan(u.id); if (req.headers['x-krikbuzz'] === '1') res.set('set-cookie', fanCookie(req, '', 0)); res.json({ deleted: true });
   }));
-  app.post('/api/me/signout-others', auth.required, (req, res) => res.json(session(store.endSessions(req.user.id))));
+  app.post('/api/me/signout-others', auth.required, (req, res) => giveSession(req, res, store.endSessions(req.user.id)));
+  /* Two-factor sign-in, for whoever wants it. The same three steps serve a fan and the admin. */
+  const twoFactor = (base, done) => {
+    app.post(`${base}/2fa/start`, later(async (req, res) => {
+      const u = req.user; if (u.twoFactor) return err(res, 409, 'already_on', 'Two-factor sign-in is already on'); if (store.passHash(u.id) !== NO_PASSWORD && !(await isOwner(u, str(req.body?.password), res))) return;
+      const key = newKey(), uri = uriOf(key, u.username); store.totpStart(u.id, key); const { size, path } = qrPath(uri); res.json({ secret: base32(key), uri, qr: path, size });
+    }));
+    app.post(`${base}/2fa/enable`, (req, res) => {
+      const u = req.user, t = store.totp(u.id); if (!t || t.on) return err(res, 409, t ? 'already_on' : 'not_started', t ? 'Two-factor sign-in is already on' : 'Start again'); if (window(guessHits, u.id, 20, HOUR)) return err(res, 429, 'rate_limited', 'Too many attempts. Try again later');
+      const step = checkCode(t.key, str(req.body?.code).replace(/\s/g, ''), 0); if (step === null) return err(res, 401, 'invalid_code', 'That code is not right. Type the one the app shows now');
+      const codes = spareCodes(); store.totpOn(u.id, step, codes); done(req, res, u, codes);
+    });
+    app.post(`${base}/2fa/disable`, later(async (req, res) => {
+      const u = req.user; if (!u.twoFactor) return err(res, 409, 'already_off', 'Two-factor sign-in is not on'); if (store.passHash(u.id) !== NO_PASSWORD && !(await isOwner(u, str(req.body?.password), res))) return;
+      if (!codeOk(u, req.body?.code, res)) return; store.totpOff(u.id); if (base === '/api/admin') noted('Turned two-factor sign-in off'); res.json({ ok: true });
+    }));
+  };
+  app.use('/api/me/2fa', auth.required); twoFactor('/api/me', (req, res, u, codes) => giveSession(req, res, store.endSessions(u.id), 200, { codes })); // sessions from before end
   app.post('/api/me/password', auth.required, later(async (req, res) => {
     const u = req.user, current = str(req.body?.current), next = str(req.body?.next);
     if (!canChange(u)) return err(res, 409, 'no_password', u.role === 'admin' ? 'The admin password is set in the server settings' : 'You sign in with a code or Google, so there is no password to change');
     if (!(await isOwner(u, current, res))) return;
     if (next.length < 8 || next.length > 128) return err(res, 400, 'invalid_password', 'Password must be 8–128 characters');
     if (next === current) return err(res, 400, 'same_password', 'Choose a password you are not using now');
-    res.json(session(store.setPassword(u.id, await hashPassword(next)))); // a fresh token for this device; every older one stops working
+    giveSession(req, res, store.setPassword(u.id, await hashPassword(next))); // a fresh token for this device; every older one stops working
   }));
 
   app.get('/api/matches', (_req, res) => res.json({ matches: store.matches().map((m) => view(m.id)).map(({ scorecard, ...m }) => m) }));
@@ -400,7 +467,7 @@ export async function createApp(o = {}) {
     const key = `recapvote:${req.lang}:${req.body.up ? 'up' : 'down'}`; store.setMeta(key, Number(store.getMeta(key) ?? 0) + 1); store.touch(); // totals only, never who voted
     res.sendStatus(204);
   });
-  const memos = [], forget = () => memos.forEach((f) => f()); // after an admin change nothing worked out earlier is served
+  const memos = [], forget = () => { cache.clear(); memos.forEach((f) => f()); }; // after an admin change nothing worked out earlier is served
   const memo = (ms, fn) => { let at = 0, v; memos.push(() => { at = 0; }); return () => { if (Date.now() - at > ms) { v = fn(); at = Date.now(); } return v; }; };
   const allResults = memo(2000, () => resultsOf('demo', 100000));
   const rows = memo(2000, () => { const f = figures('demo'); return { bat: f.bat(), bowl: f.bowl() }; });
@@ -410,8 +477,8 @@ export async function createApp(o = {}) {
     const rows = standings(results, oversLimit)[0]?.rows ?? [], seen = new Set(rows.map((r) => r.team));
     return [...rows, ...s.teams.filter((t) => !seen.has(t.name)).map((t) => ({ team: t.name, short: t.short, slug: t.slug, logo: t.logo, played: 0, won: 0, lost: 0, tied: 0, points: 0, nrr: 0, form: [] }))];
   };
-  app.get('/api/series', (_req, res) => res.json({ series: SERIES.map((s) => ({ slug: s.slug, name: s.name, hasTable: s.hasTable, teams: s.teams.map(side), played: seriesResults(s).length })) }));
-  app.get('/api/series/:slug', (req, res) => {
+  app.get('/api/series', cached(false), (_req, res) => res.json({ series: SERIES.map((s) => ({ slug: s.slug, name: s.name, hasTable: s.hasTable, teams: s.teams.map(side), played: seriesResults(s).length })) }));
+  app.get('/api/series/:slug', cached(false), (req, res) => {
     const s = seriesBySlug(req.params.slug); if (!s) return err(res, 404, 'not_found', 'Unknown series');
     const results = seriesResults(s), r = rows(), here = (x) => seriesOf(Math.ceil(x.innings / 2)).slug === s.slug;
     const no = Number(req.query.match), cur = curNo('demo'); let around = null; // ?match= asks for the series that match belongs to
@@ -426,20 +493,19 @@ export async function createApp(o = {}) {
       score: s.hasTable ? null : s.teams.map((t) => ({ ...side(t), won: wins(t.name) })), tied: results.filter((m) => m.teams[0].runs === m.teams[1].runs).length,
       stats: records(r.bat.filter(here), r.bowl.filter(here), results), boundaries: r.bat.filter(here).reduce((n, x) => ({ fours: n.fours + x.fours, sixes: n.sixes + x.sixes }), { fours: 0, sixes: 0 }), simulated: true });
   });
-  const clock = () => (o.calendar ? o.calendar() : Date.now());
   /* this season's table and the ones before it. Only a league or a tournament has them, never a tour between two countries */
-  app.get('/api/series/:slug/table', (req, res) => {
+  app.get('/api/series/:slug/table', cached(false), (req, res) => {
     const s = SERIES.find((x) => x.slug === req.params.slug); if (!s?.hasTable) return err(res, 404, 'not_found', 'This series has no points table');
     res.json({ slug: s.slug, name: s.name, table: fullTable(s, seriesResults(s)), ...seasonsOf(s.slug, clock(), oversLimit), simulated: true });
   });
   app.get('/api/real-match', (_req, res) => res.set('cache-control', 'no-cache').json(realMatch()));
-  app.get('/api/tests', (_req, res) => res.json({ series: testsNow(clock()) }));
-  app.get('/api/tests/:id', (req, res) => { const m = testAt(req.params.id, clock()); return m ? res.json({ ...m, simulated: true }) : err(res, 404, 'not_found', 'Unknown Test'); });
-  app.get('/api/tests/:slug/:year', (req, res) => { const e = /^\d{4}$/.test(req.params.year) && testEdition(req.params.slug, Number(req.params.year), clock()); return e ? res.json(e) : err(res, 404, 'not_found', 'Unknown Test series'); });
+  app.get('/api/tests', cached(true), (_req, res) => res.json({ series: testsNow(clock()) }));
+  app.get('/api/tests/:id', cached(true), (req, res) => { const m = testAt(req.params.id, clock()); return m ? res.json({ ...m, simulated: true }) : err(res, 404, 'not_found', 'Unknown Test'); });
+  app.get('/api/tests/:slug/:year', cached(true), (req, res) => { const e = /^\d{4}$/.test(req.params.year) && testEdition(req.params.slug, Number(req.params.year), clock()); return e ? res.json(e) : err(res, 404, 'not_found', 'Unknown Test series'); });
   const best = memo(10000, () => { const r = rows(); return leaders(r.bat, r.bowl); });
-  app.get('/api/stats/leaders', (_req, res) => res.json(best()));
-  app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
-  app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
+  app.get('/api/stats/leaders', cached(false), (_req, res) => res.json(best()));
+  app.get('/api/stats/table', cached(false), (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
+  app.get('/api/teams/:slug', cached(false), (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
   const ranks = memo(5000, () => { const r = rows(); return withOwn(allRankings(r.bat, r.bowl, allResults(), clock()), content.load().ranks); });
   const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g].t20i[k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
   /* most searched and trending. A visitor counts once an hour per name, so nobody can push a name up by tapping it */
@@ -454,13 +520,13 @@ export async function createApp(o = {}) {
     if (now - (seenSearch.get(key) ?? 0) > 3600000 && seenSearch.size < 50000) { seenSearch.set(key, now); store.addSearch(kind, id); }
     res.sendStatus(204);
   });
-  app.get('/api/rankings', (_req, res) => res.json({ ...topOf(ranks()), edited: Object.keys(content.load().ranks).length > 0, simulated: true }));
+  app.get('/api/rankings', cached(true), (_req, res) => res.json({ ...topOf(ranks()), edited: Object.keys(content.load().ranks).length > 0, simulated: true }));
   app.get('/api/players', (req, res) => {
     const names = [...new Set(str(req.query.names).split(',').filter(Boolean))], n = str(req.query.names).split(',').length;
     if (n > 50) return err(res, 400, 'too_many', 'Ask for up to 50 players at a time');
     const r = rows(); res.json({ players: names.map((x) => playerProfile(x, r.bat, r.bowl)).filter(Boolean).map((p) => ({ ...p, ranks: ranksOf(p.name) })) });
   });
-  app.get('/api/players/:name', (req, res) => { const r = rows(), p = playerProfile(req.params.name, r.bat, r.bowl); return p ? res.json({ ...p, ranks: ranksOf(p.name) }) : err(res, 404, 'not_found', 'Unknown player'); });
+  app.get('/api/players/:name', cached(false), (req, res) => { const r = rows(), p = playerProfile(req.params.name, r.bat, r.bowl); return p ? res.json({ ...p, ranks: ranksOf(p.name) }) : err(res, 404, 'not_found', 'Unknown player'); });
   const autoNews = () => {
     const id = 'demo', cur = curNo(id), st = store.getState(id), balls = store.ballsOfInnings(id, st.innings), sb = scoreboard(balls);
     const results = resultsOf(id, 8).map((r) => {
@@ -471,7 +537,7 @@ export async function createApp(o = {}) {
     const live = { matchNo: cur, competition: f.competition, venue: f.venue, teams: f.teams.map(({ name }) => ({ name })), status: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` };
     return buildNews({ live, results, upcoming: [1, 2, 3].map((k) => mk(cur + k)) });
   };
-  app.get('/api/news', (_req, res) => { const { news, hiddenNews } = content.load(); res.json({ simulated: true, articles: [...news.map((p) => ({ ...p, kind: 'post', tag: 'News', teams: [], competition: '' })), ...autoNews().filter((a) => !hiddenNews.includes(a.id))] }); });
+  app.get('/api/news', cached(false), (_req, res) => { const { news, hiddenNews } = content.load(); res.json({ simulated: true, articles: [...news.map((p) => ({ ...p, kind: 'post', tag: 'News', teams: [], competition: '' })), ...autoNews().filter((a) => !hiddenNews.includes(a.id))] }); });
   app.post('/api/matches/:id/events/:no/tickets', withMatch, withEvent, auth.required, (req, res) => {
     const { stand, qty } = req.body ?? {}, st = STANDS.find((s) => s.id === stand);
     if (!st) return res.status(400).json({ error: 'invalid_stand' });
@@ -484,15 +550,18 @@ export async function createApp(o = {}) {
     if (!t) return res.status(409).json({ error: 'not_enough_seats', message: 'Not enough seats left in that stand' });
     res.status(201).json({ ticket: { ...t, standName: st.name, venue: ev.venue, teams: ev.teams.map((x) => x.name), competition: ev.competition } });
   });
-  const problemHits = new Map();
   app.post('/api/problems', auth.optional, (req, res) => {
     const text = str(req.body?.text).trim(), page = str(req.body?.page); if (text.length < 5 || text.length > 600) return err(res, 400, 'invalid_text', 'Write 5 to 600 characters');
     if (window(problemHits, req.from, 5, 3600000)) return err(res, 429, 'rate_limited', 'You have sent several reports. Try again in an hour');
     store.addProblem({ id: randomUUID(), by: req.user?.id ?? null, text, page: /^#\/[\w/%.-]{0,80}$/.test(page) ? page : null }); res.status(201).json({ sent: true });
   });
+  app.post('/api/errors', (req, res) => { // a fault on somebody's phone. Nothing says whose
+    if (window(errorHits, req.from, 30, 60000)) return err(res, 429, 'rate_limited', 'Too many reports'); const b = req.body ?? {}, message = str(b.message).trim(); if (!message) return err(res, 400, 'invalid', 'Say what went wrong');
+    errors.add({ where: 'app', message, stack: str(b.stack), page: /^#\/[\w/%.-]{0,80}$/.test(b.page) ? b.page : null }); res.sendStatus(204);
+  });
   app.get('/api/me/tickets', auth.required, (req, res) => res.json({ tickets: store.myTickets(req.user.id).map((t) => { const f = fixtureOf(t.matchNo); return { ...t, standName: STANDS.find((s) => s.id === t.stand)?.name ?? t.stand, venue: f.venue, teams: f.teams.map((x) => x.name), competition: f.competition }; }) }));
   app.get('/api/matches/:id', withMatch, (req, res) => res.json(view(req.params.id)));
-  app.get('/api/matches/:id/balls', withMatch, (req, res) => {
+  app.get('/api/matches/:id/balls', withMatch, later(async (req, res) => {
     if (req.query.match !== undefined) {
       const no = Number(req.query.match); if (!Number.isInteger(no) || no < 1 || no > curNo(req.params.id)) return err(res, 400, 'invalid_match', 'match must be the number of a match that has started');
       return res.json({ balls: [no * 2 - 1, no * 2].flatMap((i) => store.ballsOfInnings(req.params.id, i)), lastSeq: store.lastSeq(req.params.id) });
@@ -503,11 +572,14 @@ export async function createApp(o = {}) {
     // The whole history is many megabytes. Anyone may read it, but not again and again.
     const wait = Math.min(limit, store.lastSeq(req.params.id) - since) > 5000 ? window(bigReads, req.from, 10, 60000) : 0;
     if (wait) return res.set('retry-after', String(wait)) && err(res, 429, 'rate_limited', `Too many full downloads. Try again in ${wait}s, or ask for fewer balls`);
+    if (pool && Math.min(limit, store.lastSeq(req.params.id) - since) > 500) { // read on another thread, so the live ball never waits for it
+      const body = await pool.balls(req.params.id, since, limit).catch((e) => { console.error('the pool could not read:', e.message); }); if (body) return res.type('json').end(body);
+    }
     res.json({ balls: store.ballsSince(req.params.id, since, limit), lastSeq: store.lastSeq(req.params.id) });
-  });
+  }));
 
   app.post('/api/matches/:id/predictions', withMatch, auth.required, (req, res) => {
-    const { innings, over, bucket } = req.body ?? {};
+    const { innings, over, bucket } = req.body ?? {}; if (window(guessHits, `p:${req.user.id}`, 60, 60000)) return err(res, 429, 'rate_limited', 'Too many predictions. Try again in a minute');
     if (!Number.isInteger(innings) || innings < 1 || !Number.isInteger(over) || over < 0 || !BUCKETS.includes(bucket)) return err(res, 400, 'invalid_prediction', `innings and over must be integers; bucket one of ${BUCKETS.join(', ')}`);
     const r = store.createPrediction(req.params.id, req.user.id, innings, over, bucket);
     if (r.error === 'locked') return err(res, 409, 'locked', 'That over has already started');
@@ -568,6 +640,7 @@ export async function createApp(o = {}) {
     const { email, password } = credentials(req.body), u = store.userByEmail(email), admin = u?.role === 'admin' ? u : null;
     const ok = await guess(adminFails, req.from, fails, async () => password.length <= 128 && (await verifyPassword(password, admin ? admin.pass_hash : DUMMY_HASH)) && !!admin);
     if (!ok) { wrongAdmin(); return err(res, 401, 'bad_credentials', 'Wrong email or password'); }
+    if (admin.twoFactor) { if (!str(req.body?.code)) return err(res, 401, 'code_needed', 'Type the code from your authenticator app'); if (!codeOk(admin, req.body.code, res)) { wrongAdmin(); return; } }
     adminFails.get('all')?.pop(); if (!adminHomes().includes(home)) store.setMeta('admin_homes', JSON.stringify([home, ...adminHomes()].slice(0, 10))); noted('Signed in to the admin panel');
     if (isWeak(admin.pass_hash)) store.rehash(admin.id, await hashPassword(password));
     const token = signToken({ panel: true, sub: admin.id, v: admin.tokenV, g: Number(store.getMeta('admin_gen') ?? 0) }, secret, ADMIN_HOURS * 3600);
@@ -577,10 +650,16 @@ export async function createApp(o = {}) {
   const noteList = () => JSON.parse(store.getMeta('admin_log') ?? '[]'), noted = (text) => store.setMeta('admin_log', JSON.stringify([{ ts: Date.now(), text }, ...noteList()].slice(0, 60)));
   app.use('/api/admin', auth.panel); // everything below needs the panel session
   app.post('/api/admin/logout', (req, res) => { noted('Signed out on every device'); store.setMeta('admin_gen', Number(store.getMeta('admin_gen') ?? 0) + 1); res.set('set-cookie', adminCookie(req, '', 0)).sendStatus(204); });
+  twoFactor('/api/admin', (_req, res, _u, codes) => { noted('Turned two-factor sign-in on'); res.json({ codes }); });
+  app.get('/api/admin/health', (_req, res) => { const h = look(), m = process.memoryUsage(); res.json({ status: verdict(h.checks), ...h, memoryMb: Math.round(m.rss / 1048576), delayMs: Math.round(delay.percentile(99) / 1e6), fans: hub.size, pool: pool?.status() ?? null, cache: cache.status(), copy: process.env.KB_COPY ?? null, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null, limits }); });
+  app.get('/api/admin/errors', (_req, res) => res.json({ errors: errors.list() }));
+  app.delete('/api/admin/errors/:errorId', (req, res) => (errors.remove(req.params.errorId) ? res.json({ ok: true }) : err(res, 404, 'not_found', 'That one is already gone')));
+  app.delete('/api/admin/errors', (_req, res) => { errors.clear(); noted('Cleared the error list'); res.json({ ok: true }); });
+  app.put('/api/admin/members/:userId/early', (req, res) => { const u = store.userById(Number(req.params.userId)); if (!u) return err(res, 404, 'not_found', 'That member is already gone'); if (typeof req.body?.on !== 'boolean') return err(res, 400, 'invalid', 'Send on as true or false'); content.early(u.id, req.body.on); noted(req.body.on ? 'Let a fan see new features first' : 'Stopped showing a fan new features first'); res.json({ early: req.body.on }); });
   const AHEAD = 20, brief = (no) => { const f = fixtureOf(no); return { matchNo: no, competition: f.competition, venue: `${f.venue.name}, ${f.venue.city}`, teams: f.teams.map(({ name, short, logo }) => ({ name, short, logo })), added: !!f.added, booked: store.bookedFor('demo', no) }; };
   app.get('/api/admin/overview', (_req, res) => {
     const cur = curNo('demo'), st = store.getState('demo'), sb = scoreboard(store.ballsOfInnings('demo', st.innings)), day = new Date().setHours(0, 0, 0, 0);
-    res.json({ content: content.open(), seasons: season, uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, wrongTries: wrongToday(),
+    res.json({ content: content.open(), seasons: season, twoFactor: store.userById(_req.user.id).twoFactor, faults: errors.list().length, uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, wrongTries: wrongToday(),
       counts: { ...store.adminCounts(), joinedToday: store.joinedSince(day), joinedWeek: store.joinedSince(Date.now() - 7 * 86400000) },
       ai: llm?.status?.() ?? [], voice: !!process.env.SARVAM_API_KEY, backup: !!(process.env.BACKUP_REDIS_URL && process.env.DATA_KEY),
       log: noteList().slice(0, 30), live: { ...brief(cur), run: content.run(), score: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` }, upcoming: Array.from({ length: AHEAD }, (_, i) => brief(cur + 1 + i)), chat: store.recentChat('demo', 30).reverse().map(({ id, name, text, ts }) => ({ id, name, text, ts })) });
@@ -628,7 +707,7 @@ export async function createApp(o = {}) {
   app.delete('/api/admin/tickets/:no', (req, res) => { const no = Number(req.params.no), n = Number.isInteger(no) && no >= curNo('demo') ? store.cancelTickets('demo', no) : 0; if (!n) return err(res, 404, 'not_found', 'No bookings for that match'); store.touch(); noted(`Cancelled the bookings for ${versus(no)}`); res.json({ cancelled: n }); });
   app.get('/api/admin/problems', (_req, res) => res.json({ problems: store.problems() }));
   app.delete('/api/admin/problems/:problemId', (req, res) => { if (!store.removeProblem(req.params.problemId)) return err(res, 404, 'not_found', 'That report is already gone'); noted('Removed a problem report'); res.json({ ok: true }); });
-  app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }).map((m) => ({ ...m, muted: content.isMuted(m.id) })) })); // names only: never an email or a phone number
+  app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }).map((m) => ({ ...m, muted: content.isMuted(m.id), early: content.isEarly(m.id) })) })); // names only: never an email or a phone number
   app.delete('/api/admin/members/:userId', (req, res) => {
     const id = Number(req.params.userId), u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone');
     if (!forgetFan(id)) return err(res, 409, 'admin', 'The admin account cannot be removed');
@@ -673,7 +752,7 @@ export async function createApp(o = {}) {
   app.get('/api/admin/reports/:no/:kind', edit(async (req, res) => res.json(await report(...withReport(req)))));
   app.put('/api/admin/reports/:no/:kind', edit((req, res, b) => { const [no, kind] = withReport(req); content.setReport(no, kind, b.text ?? ''); noted(`Wrote the report of ${versus(no)}`); res.json({ ok: true }); }));
   app.post('/api/admin/reports/:no/:kind/again', edit(async (req, res) => { const [no, kind] = withReport(req); content.setReport(no, kind, null); noted(`Had the report of ${versus(no)} written again`); if (kind === 'recap') stories.forget('demo', no); else recaps.forget('demo', no, kind); res.json(await report(no, kind, 25_000)); }));
-  app.put('/api/admin/sections/:key', edit((req, res, b) => { content.setSection(req.params.key, b.on); changed(); noted(`${b.on ? 'Showed' : 'Hid'} ${SECTIONS[req.params.key].name}`); res.json({ ok: true }); }));
+  app.put('/api/admin/sections/:key', edit((req, res, b) => { content.setSection(req.params.key, b.on, b.percent); changed(); noted(`${b.on ? 'Showed' : 'Hid'} ${SECTIONS[req.params.key].name}${b.on && b.percent < 100 ? ` for ${b.percent}% of fans` : ''}`); res.json({ ok: true }); }));
   app.put('/api/admin/theme', edit((req, res, b) => { const theme = content.setTheme(b); changed(); noted('Changed the theme'); res.json({ theme }); }));
   app.put('/api/admin/notice', edit((req, res, b) => { content.setNotice(b, Date.now()); changed(); noted('Put up a notice'); res.json({ ok: true }); }));
   app.put('/api/admin/welcome', edit((req, res, b) => { content.setWelcome(b); changed(); noted('Changed the welcome screen'); res.json({ ok: true }); }));
@@ -701,14 +780,22 @@ export async function createApp(o = {}) {
   app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(str(req.body?.endpoint)); res.sendStatus(204); });
 
   app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));
+  if (cdn) {
+    const read = (f) => readFileSync(join(PUBLIC, f), 'utf8'), send = (type, text) => (_req, res) => res.set('cache-control', 'public, max-age=0').type(type).send(text);
+    app.get(['/', '/index.html'], send('html', read('index.html').replace(/(src|href|poster)="(\/(?:[\w-]+\.webp|fonts\/[\w-]+\.woff2))"/g, `$1="${cdn}$2"`).replace('<link rel="manifest"', `<meta name="cdn" content="${cdn}">\n<link rel="preconnect" href="${new URL(cdn).origin}" crossorigin>\n<link rel="manifest"`)));
+    app.get('/fonts.css', send('css', read('fonts.css').replace(/src:url\((\/fonts\/[\w-]+\.woff2)\) format\("woff2"\)/g, `src:url(${cdn}$1) format("woff2"),url($1) format("woff2")`)));
+  }
   app.use(express.static(PUBLIC, { extensions: ['html'], setHeaders: (r, p) => { if (/admin\.html$/i.test(p)) r.set({ 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' }); else if (p.endsWith('sw.js')) r.set('cache-control', 'no-cache'); else if (p.endsWith('.woff2')) r.set('cache-control', 'public, max-age=31536000, immutable'); } }));
-  app.use((e, _req, res, next) => (res.headersSent ? next(e) : e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : e.type === 'entity.too.large' ? err(res, 413, 'too_large', 'Request body is too large') : e.status >= 400 && e.status < 500 ? err(res, e.status, 'bad_request', 'The request could not be read') : (console.error(e), err(res, 500, 'internal', 'Something went wrong'))));
+  app.use((e, req, res, next) => (res.headersSent ? next(e) : e.type === 'entity.parse.failed' ? err(res, 400, 'bad_json', 'Invalid JSON') : e.type === 'entity.too.large' ? err(res, 413, 'too_large', 'Request body is too large') : e.status >= 400 && e.status < 500 ? err(res, e.status, 'bad_request', 'The request could not be read') : (console.error(e), errors.add({ where: 'server', message: e?.message ?? e, stack: e?.stack, page: `${req.method} ${req.route?.path ?? req.path}` }), err(res, 500, 'internal', 'Something went wrong'))));
 
   await hub.initRedis();
   return {
-    app, server, store, hub, sim, ai, hold, sendAway: () => hub.sendAway(),
+    app, server, store, pool, cache, health, hub, sim, ai, hold,
+    /** From here on everything the server writes down as an error is in the admin's list too. */
+    errors: { ...errors, watch: () => { const say = console.error; console.error = (...a) => { say(...a); const e = a.find((x) => x instanceof Error); errors.add({ where: 'server', message: a.map((x) => (x instanceof Error ? x.message : String(x))).join(' '), stack: e?.stack }); }; } },
+    sendAway: () => hub.sendAway(),
     listen: (port, host = '0.0.0.0') => new Promise((r, no) => { server.once('error', no); server.listen(port, host, () => { server.off('error', no); r(); }); }),
     start: () => { if (o.autosim !== false) sim.start(); },
-    close: async () => { clearInterval(sweep); clearInterval(seasonTimer); sim.stop(); await hub.close(); onContent.splice(onContent.indexOf(unkeep), 1); const cut = setTimeout(() => server.closeAllConnections(), 2000); await new Promise((r) => server.close(r)); clearTimeout(cut); store.close(); },
+    close: async () => { clearInterval(sweep); clearInterval(seasonTimer); sim.stop(); await hub.close(); onContent.splice(onContent.indexOf(unkeep), 1); const cut = setTimeout(() => server.closeAllConnections(), 2000); await new Promise((r) => server.close(r)); clearTimeout(cut); delay.disable(); cache.close(); await pool?.close(); store.close(); },
   };
 }

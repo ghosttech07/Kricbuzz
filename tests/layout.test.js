@@ -1,8 +1,9 @@
+import { clientCode } from './client.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 
-const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const app = clientCode;
 const body = (name) => app.slice(app.indexOf(`function ${name}(`), app.indexOf('\n}\n', app.indexOf(`function ${name}(`)));
 
 test('Summary shows the batters, the partnership, the bowlers, this over, then commentary', () => {
@@ -48,13 +49,13 @@ test('the welcome screen is a headline, one line and Continue: no scoreboard, no
 const src = (p) => readFileSync(new URL(`../public/${p}`, import.meta.url), 'utf8');
 test('a selected filter says so: aria states are written as true or false, never empty', () => {
   const el = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, append() {} };
-  const h = new Function('document', `${body('h')}\n} return h;`)({ createElement: () => el, createTextNode: (t) => t });
+  const h = new Function('document', `const CDN = ''; ${body('h')}\n} return h;`)({ createElement: () => el, createTextNode: (t) => t });
   h('button', { 'aria-pressed': true, 'aria-expanded': false, hidden: false, disabled: true });
   assert.deepEqual(el.attrs, { 'aria-pressed': 'true', 'aria-expanded': 'false', disabled: '' });
 });
 
 test('the opening is the intro film: silent, can be skipped, and never leaves anyone waiting', () => {
-  const html = src('index.html'), js = src('app.js'), css = src('shell.css'), film = html.match(/<video[^>]*>/)[0];
+  const html = src('index.html'), js = clientCode, css = src('shell.css'), film = html.match(/<video[^>]*>/)[0];
   for (const a of ['muted', 'playsinline', 'poster="/intro.webp"', 'data-src="/intro.mp4"']) assert.ok(film.includes(a), a); assert.doesNotMatch(film, / src=/, 'not downloaded on a visit that has seen it');
   assert.match(html, /<button id="bootSkip"[^>]*>Skip<\/button>/); assert.match(js, /'ended', next/); assert.match(js, /film\.play\(\)\.catch\(still\)/); assert.match(js, /prefers-reduced-motion/); assert.match(css, /\.boot\.still \.boot-film/);
   assert.match(src('sw.js'), /\.mp4/); assert.ok(statSync('public/intro.mp4').size < 1.5e6, 'small enough for a phone');
@@ -68,7 +69,7 @@ test('the live score comes before the demo note on the matches page', () => {
 
 test('the sign-in page does not offer Sign in twice and has no small print under the form', () => {
   assert.match(body('route'), /\$\('#acct'\)\.style\.visibility = r\.name === 'signin'/);
-  assert.doesNotMatch(src('app.js'), /privacyNote|signin-note/);
+  assert.doesNotMatch(clientCode, /privacyNote|signin-note/);
 });
 
 test('the password box has an eye button that shows and hides what was typed', () => {
@@ -113,7 +114,7 @@ test('sign in still offers Google, email, phone and a password, and lets people 
 
 test('h() draws lists however deeply they are nested, and never prints an array as text', () => {
   const doc = { createElement: () => ({ nodeType: 1, kids: [], setAttribute() {}, append(...k) { this.kids.push(...k); } }) };
-  const h = new Function('document', `${body('h')}\n}\nreturn h;`)(doc);
+  const h = new Function('document', `const CDN = ''; ${body('h')}\n}\nreturn h;`)(doc);
   const a = h('i'), b = h('i'), el = h('div', {}, [[a, [b]], null]);
   assert.deepEqual(el.kids, [a, b]);
 });
@@ -161,11 +162,11 @@ test('password sign-in is always offered, so the admin is not locked out once Go
 });
 
 test('a connection that dies silently is noticed: silence, going offline and coming back each start a new one from the last ball', () => {
-  const app = readFileSync('public/app.js', 'utf8'); assert.match(app, /since=\$\{S\.lastSeq\}/); assert.match(app, /Date\.now\(\) - heard > 9000\) reconnect\(\)/); assert.match(app, /!S\.content\?\.paused/, 'a paused match is quiet on purpose');
+  const app = clientCode; assert.match(app, /since=\$\{S\.lastSeq\}/); assert.match(app, /Date\.now\(\) - heard > 9000\) reconnect\(\)/); assert.match(app, /!S\.content\?\.paused/, 'a paused match is quiet on purpose');
   assert.match(app, /addEventListener\('offline', [^\n]*reconnect\(8000\)/); assert.match(app, /document\.hidden\) \{ away = setTimeout\(/, 'a page nobody looks at stops listening'); assert.match(app, /addEventListener\('online', [^\n]*reconnect\(\)/);
 });
 
 test('offline shows the last ball the fan saw: each live ball goes into the copy the service worker answers from', () => {
-  const app = readFileSync('public/app.js', 'utf8'), sw = readFileSync('public/sw.js', 'utf8'), name = /DATA = '([^']+)'/.exec(sw)[1];
+  const app = clientCode, sw = readFileSync('public/sw.js', 'utf8'), name = /DATA = '([^']+)'/.exec(sw)[1];
   assert.ok(app.includes(`caches.open('${name}')`)); assert.match(/function onBall[\s\S]*?\n}/.exec(app)[0], /keepOffline\(\)/);
 });

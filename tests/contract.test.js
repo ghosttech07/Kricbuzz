@@ -293,7 +293,7 @@ test('tickets: a finished match cannot be booked, and a stand cannot oversell', 
   const cur = (await api('/api/matches/demo')).body.matchNo;
   if (cur > 1) assert.equal((await api(`/api/matches/demo/events/${cur - 1}/tickets`, { method: 'POST', token: fanToken, body: { stand: 'general', qty: 1 } })).status, 409);
   const ev = (await api(`/api/matches/demo/events/${cur + 3}`)).body, fam = ev.stands.find((s) => s.id === 'family');
-  ctx.store.q('INSERT INTO tickets(ref,user_id,match_id,match_no,stand,qty,total,created_at) VALUES(?,?,?,?,?,?,?,?)').run('KB-SEEDSEED', 1, 'demo', cur + 3, 'family', fam.available - 1, 0, Date.now());
+  ctx.store.asServer(() => ctx.store.q('INSERT INTO tickets(ref,user_id,match_id,match_no,stand,qty,total,created_at) VALUES(?,?,?,?,?,?,?,?)').run('KB-SEEDSEED', 1, 'demo', cur + 3, 'family', fam.available - 1, 0, Date.now()));
   const r = await api(`/api/matches/demo/events/${cur + 3}/tickets`, { method: 'POST', token: fanToken, body: { stand: 'family', qty: 2 } });
   assert.equal(r.status, 409); assert.equal(r.body.error, 'not_enough_seats');
 });

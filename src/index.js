@@ -7,15 +7,17 @@ import { mulberry32, seasonFixtures } from './game.js';
 
 const port = Number(process.env.PORT || 3000);
 const dbPath = process.env.DB_PATH || 'krikbuzz.db';
-const backup = await backupFromEnv();
+const first = !process.env.KB_COPY || process.env.KB_COPY === '1'; // behind the load balancer only one copy looks after the backup
+const backup = first ? await backupFromEnv() : null;
 if (backup) console.log(`[backup] ${await backup.restore(dbPath)}`);
 const ctx = await createApp({ dbPath, calendar: Date.now });
 const played = backfill(ctx.store, { matches: seasonFixtures('all').length + 12, // every series, then a few from the ones being played now
   rng: mulberry32(Date.now()), oversLimit: ctx.store.oversLimit });
 if (played) console.log(`Played ${played} past matches so tables and stats have history`);
-await ctx.listen(port);
+ctx.errors.watch(); ctx.health.backup = () => backup?.status() ?? null;
+await ctx.listen(port, process.env.HOST);
 ctx.start();
-keepAwake();
+if (first) keepAwake();
 console.log(`Krikbuzz Live on http://localhost:${port}  (demo match "demo", ball every ${ctx.sim.tickMs}ms)`);
 if (backup) {
   setInterval(() => backup.tick(ctx.store).catch((e) => console.error('[backup]', e.message)), 10_000).unref();

@@ -34,10 +34,11 @@ export function verifyToken(token, secret) {
 /** Express middleware factory. Role is always re-read from the DB, never trusted from the token. */
 export function authMiddleware(store, secret) {
   const load = (req) => {
-    const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? ''); if (!m) return null;
+    /* The app's own page keeps its session in a cookie no script can read. It counts only with a header that no other site can send. */
+    const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '') ?? (req.headers['x-krikbuzz'] === '1' ? /(?:^|;\s*)kb_fan=([^;]+)/.exec(req.headers.cookie ?? '') : null); if (!m) return null;
     const p = verifyToken(m[1], secret), u = p && store.userById(p.sub);
     if (u && (p.iat ?? (p.exp - WEEK + 1) * 1000) < u.createdAt) return null; // made before this account was: it belonged to one that is gone
-    return u && !p.panel && (p.v ?? 0) === u.tokenV ? u : null; // changing the password raises tokenV, which ends older sessions
+    return u && !p.panel && !p.step && (p.v ?? 0) === u.tokenV ? u : null; // changing the password raises tokenV, which ends older sessions
   };
   /* The admin panel has a session of its own: a cookie scripts cannot read, only sent to /api/admin. No other token opens the panel, and this one opens nothing else. */
   const panel = (req) => {
@@ -46,9 +47,10 @@ export function authMiddleware(store, secret) {
   };
   const fail = (res, status, code, message) => res.status(status).json({ error: { code, message } });
   return {
-    panel: (req, res, next) => { req.user = panel(req); return req.user ? next() : fail(res, 401, 'unauthorized', 'Admin sign-in required'); },
-    optional: (req, _res, next) => { req.user = load(req); next(); },
-    required: (req, res, next) => { req.user = load(req); return req.user ? next() : fail(res, 401, 'unauthorized', 'Sign in required'); },
-    admin: (req, res, next) => { req.user = load(req); if (!req.user) return fail(res, 401, 'unauthorized', 'Sign in required'); return req.user.role === 'admin' ? next() : fail(res, 403, 'forbidden', 'Admin only'); },
+    // each one also says whose request this is, and from there on the database keeps to that person's rows
+    panel: (req, res, next) => { req.user = panel(req); return req.user ? store.asServer(next) : fail(res, 401, 'unauthorized', 'Admin sign-in required'); },
+    optional: (req, _res, next) => { req.user = load(req); return req.user ? store.asFan(req.user.id, next) : next(); },
+    required: (req, res, next) => { req.user = load(req); return req.user ? store.asFan(req.user.id, next) : fail(res, 401, 'unauthorized', 'Sign in required'); },
+    admin: (req, res, next) => { req.user = load(req); if (!req.user) return fail(res, 401, 'unauthorized', 'Sign in required'); return req.user.role === 'admin' ? store.asServer(next) : fail(res, 403, 'forbidden', 'Admin only'); },
   };
 }

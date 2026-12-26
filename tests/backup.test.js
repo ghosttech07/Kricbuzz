@@ -54,11 +54,11 @@ test('the copy stays under the store\'s 10 MB request limit: old balls go first,
   const client = fake(), a = new Store(at('a.db')); addFan(a, 'asha@example.com'); a.ensureMatch('demo', 'Demo'); a.db.exec('PRAGMA synchronous=OFF');
   const add = a.db.prepare("INSERT INTO meta(key,value) VALUES(?,?)"); add.run('state:x', '{}');
   const sim = new (await import('../src/simulator.js')).Simulator({ store: a, rng: Math.random, owner: 'x' }); for (let i = 0; i < 400; i++) sim.bowl();
-  const all = a.lastSeq('demo'); a.setPhoto(1, 'image/png', Buffer.from(Array.from({ length: 60000 }, () => Math.random() * 256)));
+  const all = a.lastSeq('demo'); a.asFan(1, () => a.setPhoto(1, 'image/png', Buffer.from(Array.from({ length: 60000 }, () => Math.random() * 256))));
   const b = createBackup({ client, key: 'k', keepBalls: 150, max: 70_000, log: () => {} }); await b.restore(at('a.db')); assert.equal(await b.save(a), true);
-  assert.equal(a.ballsSince('demo', 0).length, all, 'the running app keeps everything'); assert.ok(a.photo(1)); a.close();
+  assert.equal(a.ballsSince('demo', 0).length, all, 'the running app keeps everything'); assert.ok(a.asFan(1, () => a.photo(1))); a.close();
   await createBackup({ client, key: 'k' }).restore(at('b.db')); const s = new Store(at('b.db')); const kept = s.ballsSince('demo', 0);
-  assert.ok(s.userByEmail('asha@example.com')); assert.equal(s.photo(1), null); assert.equal(s.lastSeq('demo'), all); assert.ok(kept.length <= 150 && kept.length > 50); assert.equal(kept[0].innings % 2, 1, 'starts with a whole match');
+  assert.ok(s.userByEmail('asha@example.com')); assert.equal(s.asFan(1, () => s.photo(1)), null); assert.equal(s.lastSeq('demo'), all); assert.ok(kept.length <= 150 && kept.length > 50); assert.equal(kept[0].innings % 2, 1, 'starts with a whole match');
   s.close();
 }));
 
@@ -82,7 +82,7 @@ test('the live match goes on while a copy is being packed', () => inDir(async (a
 
 test('a new account, prediction or message is safe within seconds, without copying the whole match history again', () => inDir(async (at) => {
   let t = 0; const client = fake(), a = new Store(at('a.db')); a.ensureMatch('demo', 'Demo'); addFan(a, 'first@example.com'); const b = createBackup({ client, key: 'k', now: () => t }); await b.restore(at('a.db')); assert.equal(await b.tick(a), true);
-  const whole = client.m.get('krikbuzz:snapshot'); const u = addFan(a, 'second@example.com'); a.addChat('demo', u, 'hello'); a.setMeta('notice', 'x'); a.deleteUser(1); t += 20_000; assert.equal(await b.tick(a), true); assert.equal(client.m.get('krikbuzz:snapshot'), whole);
+  const whole = client.m.get('krikbuzz:snapshot'); const u = addFan(a, 'second@example.com'); a.asFan(u.id, () => a.addChat('demo', u, 'hello')); a.setMeta('notice', 'x'); a.asServer(() => a.deleteUser(1)); t += 20_000; assert.equal(await b.tick(a), true); assert.equal(client.m.get('krikbuzz:snapshot'), whole);
   t += 5_000; assert.equal(await b.tick(a), false, 'nothing new'); a.close(); await createBackup({ client, key: 'k' }).restore(at('b.db')); const s = new Store(at('b.db'));
   assert.equal(s.userByEmail('second@example.com').name, 'Asha'); assert.equal(s.userByEmail('first@example.com'), null, 'a removed account stays removed'); assert.equal(s.recentChat('demo')[0].text, 'hello'); assert.equal(s.getMeta('notice'), 'x'); assert.ok(s.getState('demo')); s.close();
 }));

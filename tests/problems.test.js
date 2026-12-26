@@ -25,7 +25,7 @@ test('reports are kept encrypted, leave with the account, and the admin can remo
   const fan = await join('c@f.dev', 'Chitra'); await call('/api/problems', { method: 'POST', t: fan.token, b: { text: 'My number is 98765 43210, call me' } });
   assert.doesNotMatch(ctx.store.getMeta('problems'), /98765/);
   const list = async () => (await (await call('/api/admin/problems', { c: cookie })).json()).problems;
-  assert.equal((await list())[0].name, 'Chitra'); ctx.store.deleteUser(fan.user.id); assert.ok((await list()).every((p) => !p.text.includes('98765')));
+  assert.equal((await list())[0].name, 'Chitra'); ctx.store.asServer(() => ctx.store.deleteUser(fan.user.id)); assert.ok((await list()).every((p) => !p.text.includes('98765')));
   const [first] = await list(); assert.equal((await call(`/api/admin/problems/${first.id}`, { method: 'DELETE', c: cookie })).status, 200); assert.ok((await list()).every((p) => p.id !== first.id));
   assert.equal((await call('/api/admin/problems/nope', { method: 'DELETE', c: cookie })).status, 404);
 });

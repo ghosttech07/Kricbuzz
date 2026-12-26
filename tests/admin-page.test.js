@@ -1,3 +1,4 @@
+import { clientCode } from './client.js';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ const get = (p, o = {}) => call(p, { cookie, ...o });
 test('/admin is its own page: a form, never cached, never listed by search engines', async () => {
   const r = await call('/admin'); assert.equal(r.status, 200); assert.match(r.text, /type="email"/); assert.match(r.text, /type="password"/);
   assert.match(r.headers.get('cache-control'), /no-store/); assert.match(r.headers.get('x-robots-tag'), /noindex/);
-  assert.match(readFileSync('public/sw.js', 'utf8'), /\^\\\/admin/); assert.doesNotMatch(readFileSync('public/app.js', 'utf8'), /adminView|'Admin panel'/);
+  assert.match(readFileSync('public/sw.js', 'utf8'), /\^\\\/admin/); assert.doesNotMatch(clientCode, /adminView|'Admin panel'/);
 });
 
 test('only the admin email with the admin password gets in; a fan and a wrong password get the same answer', async () => {
@@ -64,7 +65,7 @@ test('guessing is stopped after five tries, and signing out ends the session eve
 test('the overview tells the admin how many people use the app, and never shows an email or phone', async () => {
   const r = await get('/api/admin/overview'); assert.equal(r.status, 200); assert.equal(r.body.counts.members, 2); assert.equal(r.body.counts.joinedToday, 2); assert.equal(r.body.fansOnline, 0);
   assert.ok(r.body.wrongTries >= 1); assert.equal(r.body.upcoming.length, 20); assert.equal(r.body.live.matchNo, 1);
-  const m = await get('/api/admin/members?q=ash'); assert.deepEqual(m.body.members.map((x) => x.name), ['Asha']); assert.deepEqual(Object.keys(m.body.members[0]).sort(), ['createdAt', 'id', 'muted', 'name', 'role', 'username']); assert.equal((await get('/api/admin/members?q=%25')).body.members.length, 0);
+  const m = await get('/api/admin/members?q=ash'); assert.deepEqual(m.body.members.map((x) => x.name), ['Asha']); assert.deepEqual(Object.keys(m.body.members[0]).sort(), ['createdAt', 'early', 'id', 'muted', 'name', 'role', 'username']); assert.equal((await get('/api/admin/members?q=%25')).body.members.length, 0);
   for (const x of [r, m]) assert.doesNotMatch(x.text, /x\.dev|"email"|"phone"|98765|pass_hash|boss/);
 });
 
@@ -112,13 +113,13 @@ test('added and removed matches survive a restart and a new season', () => {
 });
 
 test('the privacy page says what is taken, what is not, and what the admin can see', () => {
-  const p = readFileSync('public/app.js', 'utf8'); for (const s of ['What we do not collect', 'What the admin can see', 'location', 'bank or card']) assert.ok(p.includes(s), s); assert.doesNotMatch(p, /only you can see those\.'/);
+  const p = clientCode; for (const s of ['What we do not collect', 'What the admin can see', 'location', 'bank or card']) assert.ok(p.includes(s), s); assert.doesNotMatch(p, /only you can see those\.'/);
 });
 
 test('every section sits in one of five areas, says what it is for, and has its own icon', () => {
   const html = readFileSync('public/admin.html', 'utf8'), css = readFileSync('public/admin.css', 'utf8'), js = readFileSync('public/admin.js', 'utf8');
   assert.match(css, /#nav\{position:fixed;inset:auto 0 0;/, 'a bar at the bottom of a phone'); assert.match(css, /min-width:900px[^@]*#nav\{position:fixed;top:60px/, 'a list on the left of a wide screen');
-  const rows = [...js.matchAll(/\['([a-z]+)', '([^']+)', ([a-z]+), (true|false), '([a-z]+)', '([^']*)'\]/g)]; assert.deepEqual(rows.map((r) => r[1]), ['home', 'live', 'matches', 'series', 'players', 'rankings', 'news', 'reports', 'notice', 'welcome', 'members', 'chat', 'predictions', 'tickets', 'problems', 'theme', 'parts', 'system', 'security']);
+  const rows = [...js.matchAll(/\['([a-z]+)', '([^']+)', ([a-z]+), (true|false), '([a-z]+)', '([^']*)'\]/g)]; assert.deepEqual(rows.map((r) => r[1]), ['home', 'live', 'matches', 'series', 'players', 'rankings', 'news', 'reports', 'notice', 'welcome', 'members', 'chat', 'predictions', 'tickets', 'problems', 'theme', 'parts', 'system', 'errors', 'security']);
   for (const [, k, , draw, , icon, sub] of rows) { assert.ok(html.includes(`id="i-${icon}"`), `icon of ${k}`); assert.match(js, new RegExp(`(function|const) ${draw}\\b`), k); if (k !== 'home') assert.ok(sub.length > 15, `${k} says what it is for`); }
   assert.equal(new Set(rows.map((r) => r[5])).size, rows.length, 'no two sections share an icon');
   for (const [, id] of js.matchAll(/ic\('([a-z]+)'\)/g)) assert.ok(html.includes(`id="i-${id}"`), `icon ${id}`);
@@ -127,3 +128,7 @@ test('every section sits in one of five areas, says what it is for, and has its 
 });
 
 test('the panel signs itself out after 30 minutes without use, on the server too', () => { const js = readFileSync('public/admin.js', 'utf8'); assert.match(js, /IDLE = 30 \* 60000/); assert.match(js, /used < IDLE\) return; try \{ await api\('\/logout', 'POST'\)/); });
+
+test('the QR code in the admin panel is drawn sharp: icons have an outline, its squares must not', () => {
+  assert.match(readFileSync('public/admin.css', 'utf8'), /\.qr svg\{[^}]*stroke:none\}\.qr path\{fill:#000\}/);
+});
