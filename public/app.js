@@ -2,6 +2,14 @@ import { squadOf, registerContent, seriesBySlug, TEST_SERIES, testCalendar, bowl
 import { createGraphs } from '/graphs.js';
 import { REAL, realCard, realState, upTo } from '/real.js';
 import { face as portrait, picture } from '/pictures.js';
+import { flag } from '/flags.js';
+
+/* The language of the menus and buttons. English is in the code; the others are fetched only when someone picks one. */
+const LANG = (() => { try { const l = JSON.parse(localStorage.getItem('kb_prefs') || '{}').lang; return ['hi', 'te', 'ta', 'kn'].includes(l) ? l : 'en'; } catch { return 'en'; } })();
+const WORDS = LANG === 'en' ? null : await import('/lang.js').then((m) => m.wordsIn(LANG), () => null); // offline before it was saved: English
+const tr = (t) => WORDS?.get(t) ?? t;
+document.documentElement.lang = WORDS ? LANG : 'en';
+if (WORDS) for (const e of document.querySelectorAll('.tabbar span, .skip, #wGo, #bootSkip')) if (!e.childElementCount) e.textContent = tr(e.textContent);
 
 const MATCH = 'demo';
 const TABS = ['overview', 'summary', 'scorecard', 'commentary', 'stats', 'graphs', 'squads', 'table', 'h2h']; // live and finished matches alike; the last is the points table in a league, head to head otherwise
@@ -16,7 +24,7 @@ const S = { m: null, inn: [], lastSeq: 0, token: localStorage.getItem('kb_token'
   route: { name: 'home' }, tab: 'summary', nav: 0, filter: 'all', results: null, resErr: false, past: null, acct: null, editing: false,
   chat: [], board: null, preds: [], summary: null, pick: null,
   alerts: localStorage.getItem('kb_alerts') === '1', loading: true, loadErr: null, fresh: 0, conn: 'wait' };
-const PREFS = { wk: true, ms: true, start: false, mine: false, pl: true, sound: false, text: 'normal' };
+const PREFS = { wk: true, ms: true, start: false, mine: false, pl: true, sound: false, text: 'normal', theme: 'light', lang: 'en' };
 S.prefs = { ...PREFS, ...JSON.parse(localStorage.getItem('kb_prefs') || '{}') };
 S.follow = JSON.parse(localStorage.getItem('kb_follow') || '[]');
 S.followP = JSON.parse(localStorage.getItem('kb_follow_p') || '[]'); S.photo = null;
@@ -49,7 +57,9 @@ function noticeCard() {
   const n = S.notice; if (!n || (n.until && n.until < Date.now()) || localStorage.getItem('kb_notice') === n.id) return null;
   return h('div', { class: `notice ${n.kind}`, role: 'note' }, icon('bell'), h('p', {}, n.text), h('button', { type: 'button', 'aria-label': 'Close this notice', onclick: (e) => { localStorage.setItem('kb_notice', n.id); e.currentTarget.parentElement.remove(); } }, '×'));
 }
-function applyPrefs() { document.documentElement.dataset.text = S.prefs.text; }
+const night = matchMedia('(prefers-color-scheme:dark)');
+function applyPrefs() { const r = document.documentElement; r.dataset.text = S.prefs.text; r.toggleAttribute('data-night', S.prefs.theme === 'dark' || (S.prefs.theme === 'auto' && night.matches)); }
+night.addEventListener('change', applyPrefs);
 function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); if (['wk', 'start', 'mine'].includes(k)) syncPush(); }
 applyPrefs(); paintNav(); welcomeWords();
 
@@ -59,9 +69,9 @@ function h(tag, attrs = {}, ...kids) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith('aria-') && typeof v === 'boolean') { el.setAttribute(k, String(v)); continue; } // aria states need the words true and false
     if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'class') el.className = v; else el.setAttribute(k, v === true ? '' : v);
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'class') el.className = v; else el.setAttribute(k, v === true ? '' : k === 'aria-label' || k === 'placeholder' ? tr(v) : v);
   }
-  for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(tr(String(k))));
   return el;
 }
 const icon = (id) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ic'); s.setAttribute('aria-hidden', 'true'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `#i-${id}`); s.append(u); return s; };
@@ -71,7 +81,7 @@ async function api(path, { method = 'GET', body } = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error?.message || `Request failed (${res.status})`), { status: res.status, retry: res.headers.get('retry-after') });
   return data;
 }
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3500); }
+function toast(msg) { const t = $('#toast'); t.textContent = tr(msg); t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 3500); }
 const label = (b) => (b.wicket ? ['W', 'w'] : b.extraType === 'wd' ? ['Wd', 'x'] : b.extraType === 'nb' ? [`Nb${b.runs ? '+' + b.runs : ''}`, 'x'] : b.extraType === 'b' ? [`B${b.extras}`, 'x'] : b.extraType === 'lb' ? [`Lb${b.extras}`, 'x'] : [String(b.runs), b.runs === 6 ? 'b6' : b.runs === 4 ? 'b4' : '']);
 const ballEl = (b) => { const [t, c] = label(b); return h('span', { class: `ball ${c}`, 'aria-label': b.wicket ? 'Wicket' : b.extraType ? `Extra ${t}` : `${t} runs` }, t); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -97,7 +107,7 @@ function toggleFollowP(name) {
 /** One Follow button for teams and players. In a list (after is set) a followed one is just the star, to leave room for the text. */
 function followBtn(name, is, toggle, after) {
   const b = h('button', { class: 'btn follow', type: 'button', 'aria-label': `Follow ${name}`, onclick: () => { toggle(); paint(); after?.(); } });
-  const paint = () => { b.setAttribute('aria-pressed', String(is())); b.textContent = is() ? (after ? '★' : '★ Following') : 'Follow'; }; paint(); return b;
+  const paint = () => { b.setAttribute('aria-pressed', String(is())); b.textContent = is() ? (after ? '★' : `★ ${tr('Following')}`) : tr('Follow'); }; paint(); return b;
 }
 /* An upcoming match starts when the live one ends, then one match length after each. The schedule is simulated, so this is a close estimate. */
 function startsIn(no) {
@@ -127,7 +137,7 @@ const initial = (s) => (s || '?').trim()[0].toUpperCase();
 const since = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
 /* ---------- pieces every page shares ---------- */
-const setTitle = (t) => { $('#barTitle').textContent = t; };
+const setTitle = (t) => { $('#barTitle').textContent = tr(t); };
 const logoImg = (src, size = 34) => h('img', { class: 'li-logo', src, alt: '', width: size, height: size });
 const twoLogos = (teams) => h('span', { class: 'li-logos' }, teams.map((t) => logoImg(t.logo, 30)));
 const val = (...v) => h('strong', { class: 'val' }, v);
@@ -535,7 +545,7 @@ async function load() {
   } catch (e) { S.loadErr = e.message; }
   S.loading = false; S.fresh = 0;
   const err = $('#scoreErr'); if (err) { err.textContent = S.loadErr ? `Couldn't load the match: ${S.loadErr}` : ''; err.hidden = !S.loadErr; }
-  renderHomeBody(); renderMatch(); refreshEta(); refreshNow(); if (S.route.name === 'match') keepChat(); else if (['tickets', 'ask', 'play', 'series', 'event'].includes(S.route.name)) route(true);
+  renderHomeBody(); renderMatch(); refreshEta(); refreshNow(); if (S.route.name === 'match') keepChat(); else if (['tickets', 'ask', 'play', 'series', 'event', 'fixtures'].includes(S.route.name)) route(true);
 }
 
 /* ---------- websocket with gapless reconnect ---------- */
@@ -866,7 +876,7 @@ function boardPanel(p) {
 }
 async function loadBoard() { try { S.board = (await api(`/matches/${MATCH}/leaderboard`)).leaderboard; } catch { S.board = []; } repaint('leaderboard'); }
 
-const bubble = (m) => { const mine = S.user && m.userId === S.user.id; return h('div', { class: `bub${mine ? ' mine' : ''}` }, mine ? null : avatar(m.name, 0), h('div', { class: 'bub-b' }, mine ? null : h('span', { class: 'who' }, m.name), h('p', {}, m.text)), h('time', {}, clock(m.ts))); };
+const bubble = (m) => { const mine = S.user && m.userId === S.user.id; return h('div', { class: `bub${mine ? ' mine' : ''}` }, mine ? null : avatar(m.name, 0), h('div', { class: 'bub-b' }, mine ? null : h('span', { class: 'who' }, m.name), h('p', {}, document.createTextNode(m.text))), h('time', {}, clock(m.ts))); };
 function appendChat(m) { const l = $('#chatList'); if (!l) return; l.querySelector('.empty')?.remove(); const stick = l.scrollTop + l.clientHeight >= l.scrollHeight - 48; l.append(bubble(m)); if (stick) l.scrollTop = l.scrollHeight; }
 function chatPanel(p) {
   const list = h('div', { class: 'chat', id: 'chatList', role: 'log', 'aria-live': 'polite', 'aria-label': 'Fan chat' });
@@ -1144,17 +1154,25 @@ async function teamView(slug) {
 }
 /* ---------- rankings, and the teams and players you follow ---------- */
 const lastText = (p) => { const l = p.last; if (!l) return 'No matches played yet'; return `Last match: ${[l.bat ? `${l.bat.runs}${l.bat.out ? '' : '*'} off ${plural(l.bat.balls, 'ball')}` : null, l.bowl ? `${l.bowl.wickets}/${l.bowl.runs} with the ball` : null].filter(Boolean).join(', ')}`; };
-const rankText = (p) => [['batting', 'batting'], ['bowling', 'bowling'], ['allRounder', 'all-rounders']].filter(([k]) => p.ranks?.[k] && p.ranks[k] <= 50).map(([k, t], i) => `No. ${p.ranks[k]} ${i ? '' : 'in '}${t}`).join(', ');
-const RANKS = [['teams', 'Teams'], ['batting', 'Batting'], ['bowling', 'Bowling'], ['allRounders', 'All-rounders']];
-async function rankingsView(side, kind) {
-  const v = $('#view'), tok = S.nav, head = [pageHead('ICC rankings'), segBar('Men or women', [['men', 'Men'], ['women', 'Women']].map(([k, t]) => [t, `#/rankings/${k}/${kind}`, k === side])),
-    h('nav', { class: 'innsw fit', 'aria-label': 'Ranking' }, RANKS.map(([k, t]) => h('a', { class: 'inns-b', href: `#/rankings/${side}/${k}`, 'aria-current': k === kind ? 'page' : null }, t)))];
+const rankText = (p) => [['batting', 'batting'], ['bowling', 'bowling'], ['allRounder', 'all-rounders']].filter(([k]) => p.ranks?.[k] && p.ranks[k] <= 20).map(([k, t], i) => `No. ${p.ranks[k]} ${i ? '' : 'in '}${t}`).join(', ');
+const RANKS = [['teams', 'Team'], ['batting', 'Batter'], ['bowling', 'Bowler'], ['allRounders', 'All Rounder']], FORMATS = [['odi', 'ODI'], ['t20i', 'T20I'], ['test', 'Test']]; // women play no ranked Tests
+const formatsOf = (side) => (side === 'women' ? FORMATS.slice(0, 2) : FORMATS);
+const flagEl = (key, women) => { const f = drawn(`flag${women ? ' w' : ''}`, flag(key)); f.setAttribute('aria-hidden', 'true'); return f; };
+const moveEl = (n) => (n ? h('span', { class: `mv ${n > 0 ? 'up' : 'dn'}`, role: 'img', 'aria-label': `${n > 0 ? 'Up' : 'Down'} ${plural(Math.abs(n), 'place')}` }, Math.abs(n)) : null);
+async function rankingsView(side, format, kind) {
+  const v = $('#view'), tok = S.nav, women = side === 'women', to = (g, f, k) => `#/rankings/${g}/${f}/${k}`, isTeam = kind === 'teams';
+  const pick = h('select', { 'aria-label': 'Men or women', onchange: (e) => { const g = e.target.value; location.hash = to(g, g === 'women' && format === 'test' ? 'odi' : format, kind); } }, [['men', 'Men'], ['women', 'Women']].map(([k, t]) => h('option', { value: k, selected: k === side }, t)));
+  const head = [pageHead('Rankings'), segBar('Ranking', RANKS.map(([k, t]) => [t, to(side, format, k), k === kind])),
+    h('div', { class: 'rk-bar' }, h('nav', { class: 'rk-f', 'aria-label': 'Format' }, formatsOf(side).map(([k, t]) => h('a', { href: to(side, k, kind), 'aria-current': k === format ? 'page' : null }, t))), h('span', { class: 'rk-sel' }, pick))];
   v.replaceChildren(...head, skel());
-  let d; try { d = await api('/rankings'); } catch (e) { if (tok === S.nav) v.replaceChildren(...head, failBox('the rankings', () => rankingsView(side, kind))(e)); return; }
+  let d = rankingsView.kept; if (!d || Date.now() - d.at > 30000) { try { d = rankingsView.kept = { ...await api('/rankings'), at: Date.now() }; } catch (e) { if (tok === S.nav) v.replaceChildren(...head, failBox('the rankings', () => rankingsView(side, format, kind))(e)); return; } }
   if (tok !== S.nav) return;
-  const list = d[side][kind];
-  v.replaceChildren(...head, list.length ? listCard(list.map((x) => liRow({ left: [h('span', { class: `rank${x.rank <= 3 ? ' top' : ''}` }, x.rank), logoImg(teamBy(x.team ?? x.name).logo, 34)], title: x.name, sub: x.team ? `${x.team} · ${x.note}` : x.note, right: val(x.rating), href: x.team ? `#/player/${encodeURIComponent(x.name)}` : `#/team/${x.slug}` })))
-    : emptyCard(kind === 'allRounders' ? 'No one has both scored runs and taken a wicket yet.' : 'No rankings yet. They appear after the first match.'), footNote(d.edited ? 'Worked out from the simulated matches in this app, with some points set by Krikbuzz. These are not official ICC figures.' : 'Worked out from the simulated matches in this app. These are not official ICC figures.'));
+  const th = (t, c) => h('th', { scope: 'col', class: c }, t), name = (x) => (isTeam ? (x.slug ? h('a', { class: 'plink', href: `#/team/${x.slug}` }, x.name) : h('span', { class: 'plink' }, x.name)) : h('a', { class: 'plink', href: `#/player/${encodeURIComponent(x.name)}` }, x.name));
+  const row = (x) => h('tr', {}, h('td', { class: 'rk-n' }, x.rank), h('th', { scope: 'row' }, h('div', { class: 'rk-who' }, isTeam ? flagEl(x.flag, women) : h('span', { class: 'rk-face' }, drawn('', portrait(x.name, [teamBy(x.team).crest.c1, teamBy(x.team).crest.c2], women)), flagEl(x.flag, women)),
+    h('div', {}, h('span', { class: 'rk-name' }, name(x), isTeam ? null : moveEl(x.move)), isTeam ? null : h('small', {}, x.team)))), isTeam ? [h('td', {}, x.matches), h('td', {}, x.points)] : null, h('td', { class: 'rk-pts' }, x.rating));
+  v.replaceChildren(...head, h('section', { class: 'card rk' }, h('table', { class: isTeam ? 'by-team' : null }, h('caption', { class: 'sr-only' }, `${women ? 'Women' : 'Men'}, ${format === 'test' ? 'Test' : format.toUpperCase()}, ${RANKS.find(([k]) => k === kind)[1]}`),
+    h('thead', {}, h('tr', {}, th('Rank', 'rk-n'), th(h('span', { class: 'sr-only' }, isTeam ? 'Team' : 'Player')), isTeam ? [th(WORDS ? 'Mat' : 'Matches'), th('Points')] : null, th('Rating'))), h('tbody', {}, d[side][format][kind].map(row)))),
+    footNote(`Made-up figures for this demo, not official ICC rankings. ${format === 't20i' ? 'They also move with the T20 matches played in the app.' : 'They change a little every week.'}${d.edited ? ' Some points are set by Krikbuzz.' : ''}`));
 }
 /** The Players page and the Teams page: search, the ones you follow, trending, and most searched. */
 async function peopleView(kind) {
@@ -1176,12 +1194,12 @@ async function peopleView(kind) {
     const lists = failed ? [failBox(`trending ${word}`, get)(failed)] : !hot ? [skel()] : [
       subHead('Trending', 'Last 20 matches'), hot.trending.length ? listCard(hot.trending.map((x) => row(x.id, isP ? `${byId.get(x.id).team.name} · ${x.note}` : x.note))) : emptyCard('Nothing yet. This fills in as matches finish.'),
       subHead('Most searched'), hot.searched.length ? listCard(hot.searched.map((x) => row(x.id, `${isP ? `${byId.get(x.id).team.name} · ` : ''}${x.n === 1 ? '1 search' : `${num(x.n)} searches`}`))) : emptyCard(`No searches yet. The ${word} people look up most show here.`)];
-    body.replaceChildren(...followed(), ...lists, isP && off('rankings') ? '' : h('a', { class: 'btn more', href: isP ? '#/rankings' : '#/series' }, isP ? 'See ICC rankings' : 'See all series'));
+    body.replaceChildren(...followed(), ...lists, isP && off('rankings') ? '' : h('a', { class: 'btn more', href: isP ? '#/rankings' : '#/series' }, isP ? 'See rankings' : 'See all series'));
   };
   const details = async () => { if (isP && S.followP.length) { try { mine = (await api(`/players?names=${encodeURIComponent(S.followP.join(','))}`)).players; } catch { /* names and match times still show */ } } };
   async function changed() { draw(); await details(); if (tok === S.nav && !box.value.trim()) draw(); }
   async function get() { failed = null; try { const [d] = await Promise.all([api('/popular'), details()]); hot = d[word]; } catch (e) { failed = e; } if (tok === S.nav) draw(); }
-  v.replaceChildren(pageHead(isP ? 'Players' : 'Teams'), h('div', { class: 'card find', role: 'search' }, box), body); draw(); get();
+  v.replaceChildren(pageHead('Following'), segBar('Teams or players', [['Teams', '#/teams', !isP], ['Players', '#/players', isP]]), h('div', { class: 'card find', role: 'search' }, box), body); draw(); get();
 }
 async function playerView(name) {
   const v = $('#view'), tok = S.nav; v.replaceChildren(pageHead('Player'), skel(), skel());
@@ -1189,7 +1207,7 @@ async function playerView(name) {
   if (tok !== S.nav) return;
   const b = d.batting, w = d.bowling, ov = `${Math.floor(w.balls / 6)}.${w.balls % 6}`, top = Math.max(1, ...d.recent.map((x) => x.runs));
   v.replaceChildren(h('section', { class: 'card team-head' }, avatar(d.name, 1), h('div', {}, h('h1', {}, d.name), h('p', {}, rolePill(d)), h('a', { class: 'plink tm', href: `#/team/${d.teamSlug}` }, h('img', { src: d.logo, alt: '', width: 20, height: 20 }), d.team)), followBtn(d.name, () => followingP(d.name), () => toggleFollowP(d.name))),
-    listCard(liRow({ left: h('span', { class: 'more-ico' }, icon('matches')), title: nowEl(d.teamSlug), sub: lastText(d) }), rankText(d) && !off('rankings') ? liRow({ left: h('span', { class: 'more-ico' }, icon('rank')), title: rankText(d), sub: 'ICC rankings', right: chev(), href: `#/rankings/${TEAMS.find((t) => t.slug === d.teamSlug).women ? 'women' : 'men'}/batting` }) : null),
+    listCard(liRow({ left: h('span', { class: 'more-ico' }, icon('matches')), title: nowEl(d.teamSlug), sub: lastText(d) }), rankText(d) && !off('rankings') ? liRow({ left: h('span', { class: 'more-ico' }, icon('rank')), title: rankText(d), sub: 'T20I rankings', right: chev(), href: `#/rankings/${TEAMS.find((t) => t.slug === d.teamSlug).women ? 'women' : 'men'}/t20i/${d.ranks.batting <= 20 ? 'batting' : d.ranks.bowling <= 20 ? 'bowling' : 'allRounders'}` }) : null),
     subHead('Batting'), b.innings ? tilesCard([[String(b.runs), 'Runs'], [String(b.innings), 'Innings'], [String(b.best), 'Best score'], [b.strikeRate.toFixed(1), 'Strike rate'], [b.average == null ? '–' : b.average.toFixed(1), 'Average'], [String(b.balls), 'Balls faced'], [String(b.fours), 'Fours'], [String(b.sixes), 'Sixes'], [String(b.outs), 'Times out']]) : emptyCard('Has not batted yet.'),
     ...(d.recent.length ? [subHead('Recent innings'), h('section', { class: 'card' }, d.recent.map((x) => h('div', { class: 'inn-r' }, h('span', {}, `Innings ${x.innings}`), h('span', { class: 'sbar', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.round((x.runs / top) * 100)}%` })), h('b', {}, `${x.runs}${x.out ? '' : '*'} `, h('small', {}, `(${x.balls})`)))))] : []),
     subHead('Bowling'), w.innings ? tilesCard([[String(w.wickets), 'Wickets'], [ov, 'Overs'], [w.economy.toFixed(2), 'Economy'], [w.best ?? '–', 'Best']], 4) : emptyCard('Has not bowled yet.'),
@@ -1225,21 +1243,53 @@ function playView() {
 /* ---------- account ---------- */
 /* Tickets and Ask AI are not in the bottom bar, so Account links to them. */
 const menuRow = (ico, title, sub, on) => { const kids = [h('span', { class: 'more-ico' }, icon(ico)), h('span', { class: 'li-m' }, h('b', {}, title), sub ? h('small', {}, sub) : null), chev()]; return typeof on === 'string' ? h('a', { class: 'li', href: on }, kids) : h('button', { class: 'li', type: 'button', onclick: on }, kids); };
+const APP_VERSION = '1.1.0';
+const LANGUAGES = [['en', 'English'], ['hi', 'हिन्दी'], ['te', 'తెలుగు'], ['ta', 'தமிழ்'], ['kn', 'ಕನ್ನಡ']], THEMES = [['light', 'Light', 'The usual Krikbuzz look'], ['dark', 'Dark', 'Easier on the eyes at night'], ['auto', 'Same as my phone', 'Follows the light or dark setting of this device']];
+/** The top of the menu: what there is to open. */
 function moreCard() {
   const row = menuRow;
-  return h('div', {}, subHead('Your stuff'), listCard(
+  return listCard(
+    off('rankings') ? null : row('rank', 'Rankings', null, '#/rankings'),
+    row('cal', 'Fixtures', null, '#/fixtures'),
+    row('trophy', 'All Series', null, '#/series'),
+    row('people', 'Following', null, '#/teams'),
     off('tickets') && !S.user ? null : row('ticket', 'Tickets', null, '#/tickets'),
-    row('user', 'Players', null, '#/players'),
-    row('star', 'Teams', null, '#/teams'),
-    off('rankings') ? null : row('rank', 'ICC rankings', null, '#/rankings'),
-    off('ask') ? null : row('ai', 'Ask AI', null, '#/ask')));
+    off('ask') ? null : row('ai', 'Ask AI', null, '#/ask'));
 }
-function aboutCard() {
+/** The lower half: settings and help. */
+function appSettings() {
   const row = menuRow;
-  return h('div', {}, subHead('About'), listCard(row('doc', 'Terms and Conditions', null, '#/terms'), row('shield', 'Privacy Policy', null, '#/privacy'), row('replay', 'Show welcome screen', null, replayWelcome)));
+  return h('div', { class: 'app-set' }, subHead('App settings'), listCard(
+    row('gear', 'Match Settings', null, '#/settings/match'),
+    row('contrast', 'App Theme', null, '#/settings/theme'),
+    row('bell', 'Notification Settings', null, '#/settings/alerts'),
+    row('lang', 'Languages', null, '#/settings/language'),
+    row('report', 'Report a Problem', null, '#/report'),
+    row('shield', 'Terms & Privacy Policy', null, '#/terms'),
+    S.user ? row('logout', 'Logout', null, signOut) : null), h('p', { class: 'app-v' }, `v ${APP_VERSION}`));
 }
 function safetyCard() {
   return h('div', {}, subHead('Account safety'), listCard(menuRow('lock', 'Change password', null, '#/password'), menuRow('logout', 'Sign out other devices', 'Keeps you signed in here only', signOutOthers), S.user.role === 'admin' ? null : menuRow('trash', 'Delete my account', null, '#/delete')));
+}
+/** The next matches, and the Tests coming up. */
+function fixturesView() {
+  const v = $('#view'), only = { mine: false }, box = h('div'), draw = () => {
+    if (!S.m) return box.replaceChildren(waiting('the next matches'));
+    const nos = Array.from({ length: 20 }, (_, i) => liveNo() + 1 + i).filter((n) => !only.mine || followsMatch(n));
+    box.replaceChildren(...(nos.length ? nos.map(upcomingCard) : [emptyCard('None of the next 20 matches has a team you follow. ', h('a', { class: 'link', href: '#/teams' }, 'Follow a team'))]));
+  };
+  const tabs = [['All matches', false], ['My teams', true]].map(([t, mine]) => h('button', { type: 'button', 'aria-pressed': !mine, onclick: (e) => { only.mine = mine; tabs.forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); draw(); } }, t)), which = h('div', { class: 'segbar', role: 'group', 'aria-label': 'Which matches' }, tabs);
+  v.replaceChildren(pageHead('Fixtures'), which, box, h('a', { class: 'btn more', href: '#/series' }, 'See all series')); draw();
+}
+/** Tell the person who runs the app that something is wrong. */
+function reportView() {
+  const v = $('#view'), text = h('textarea', { id: 'rpText', maxlength: '600', rows: '6', placeholder: 'What went wrong, and on which page?' }), say = h('p', { class: 'error', role: 'alert', hidden: true }), go = h('button', { class: 'btn primary block', type: 'submit' }, 'Send report');
+  const send = async (e) => {
+    e.preventDefault(); say.hidden = true; if (text.value.trim().length < 5) { say.textContent = tr('Write a few words about the problem first'); say.hidden = false; return text.focus(); }
+    go.disabled = true; try { await api('/problems', { method: 'POST', body: { text: text.value, page: S.cameFrom } }); v.replaceChildren(pageHead('Report a Problem'), h('section', { class: 'card welcome-c rp-done' }, h('h1', { tabindex: '-1' }, 'Thank you'), h('p', {}, 'Your report was sent. The person who runs Krikbuzz will read it.'), h('a', { class: 'btn block', href: '#/account' }, 'Back to Account'))); $('.rp-done h1').focus(); }
+    catch (x) { say.textContent = x.message; say.hidden = false; go.disabled = false; }
+  };
+  v.replaceChildren(pageHead('Report a Problem'), h('div', { class: 'signin' }, h('section', { class: 'card signin-card' }, h('form', { class: 'signin-form', novalidate: true, onsubmit: send }, h('label', { for: 'rpText' }, 'What is the problem?'), text, h('p', { class: 'p-lead' }, 'Please don’t write passwords or phone numbers here.'), say, go))));
 }
 async function signOutOthers() {
   try { const r = await api('/me/signout-others', { method: 'POST' }); S.token = r.token; localStorage.setItem('kb_token', r.token); toast('Every other device is signed out'); } catch (e) { toast(e.message); }
@@ -1247,7 +1297,7 @@ async function signOutOthers() {
 /* ---------- profile photo: picked up to 20 MB, shrunk here, seen only by its owner ---------- */
 const PHOTO_MAX = 20 * 1024 * 1024;
 const face = (cls, name) => h('span', { class: cls, 'aria-hidden': 'true' }, S.photo ? h('img', { src: S.photo, alt: '' }) : initial(name));
-const showPhoto = () => { paintAuth(); if (S.route.name === 'account') { document.querySelectorAll('.acc-av').forEach((e) => e.replaceWith(face('acc-av', S.user.name))); const r = $('.photo-row'); if (r) r.replaceWith(photoRow()); } };
+const showPhoto = () => { paintAuth(); if (['account', 'profile'].includes(S.route.name)) { document.querySelectorAll('.acc-av').forEach((e) => e.replaceWith(face('acc-av', S.user.name))); const r = $('.photo-row'); if (r) r.replaceWith(photoRow()); } };
 async function loadPhoto() {
   const t = S.token; if (!t) return;
   try {
@@ -1290,17 +1340,18 @@ function idBox(id, onType = () => {}) {
   } });
   return { input, say };
 }
-async function accountView() {
-  const v = $('#view'), tok = S.nav;
-  if (!S.user) {
-    const perk = (t) => h('li', {}, h('i', {}, '✓'), h('span', {}, t));
-    setTitle('Account');
-    return v.replaceChildren(h('div', { class: 'acc' }, h('section', { class: 'card' }, h('div', { class: 'welcome-c' },
-      h('h1', {}, 'Your Krikbuzz account'), h('p', {}, 'Sign in with Google, your email or your phone, to:'),
-      h('ul', { class: 'perks' }, perk('Predict the next over and earn points'), perk('Climb the match leaderboard'), perk('Chat with other fans live')),
-      h('button', { class: 'btn primary block', onclick: () => openAuth() }, icon('login'), 'Sign in'))), moreCard(), settingsCard(), aboutCard()));
-  }
-  setTitle('Account');
+/** The menu: who you are on top, then where to go, then the settings. */
+function accountView() {
+  const v = $('#view'); setTitle('Account');
+  const u = S.acct?.user ?? S.user, sub = !u ? 'Predict overs, chat and earn points' : u.email ? maskEmail(u.email) : u.phone ? maskPhone(u.phone) : u.role === 'admin' ? 'Admin' : 'See your details';
+  const top = [u ? face('acc-av', u.name) : h('span', { class: 'acc-av', 'aria-hidden': 'true' }, icon('user')), h('span', { class: 'li-m' }, h('b', { class: 'acc-name' }, u ? document.createTextNode(u.name) : 'Sign in'), h('small', { class: 'acc-mail' }, sub)), chev()];
+  v.replaceChildren(h('div', { class: 'acc' }, h('h1', { class: 'sr-only' }, 'Account'), h('section', { class: 'card' }, u ? h('a', { class: 'li me-row', href: '#/profile' }, top) : h('button', { class: 'li me-row', type: 'button', onclick: () => openAuth() }, top)), moreCard(), appSettings()));
+  if (S.user && !S.acct) { const tok = S.nav; api('/me').then((d) => { S.acct = d; if (tok === S.nav) accountView(); }, (e) => { if (e.status === 401) signOut(); }); }
+}
+/** Your own details: name, contact, photo, points, password. */
+async function profileView() {
+  const v = $('#view'), tok = S.nav; if (!S.user) return openAuth();
+  setTitle('Your details');
   let shown = false; // email and phone stay hidden until their owner taps Show
   const draw = () => {
     const u = S.acct?.user ?? S.user, st = S.acct?.stats;
@@ -1318,12 +1369,12 @@ async function accountView() {
     };
     if (tok !== S.nav) return;
     v.replaceChildren(h('div', { class: 'acc' },
-      h('section', { class: 'card acc-head' }, h('button', { class: 'av-btn', type: 'button', 'aria-label': S.photo ? 'Change your photo' : 'Add your photo', onclick: pickPhoto }, face('acc-av', u.name), h('span', { class: 'av-cam' }, icon('camera'))), h('div', { class: 'li-m' }, h('h1', { class: 'acc-name' }, u.name), h('div', { class: 'acc-mail' }, u.email ? maskEmail(u.email) : u.phone ? maskPhone(u.phone) : ''), u.role === 'admin' ? h('span', { class: 'pillrole' }, 'Admin') : null),
+      h('section', { class: 'card acc-head' }, h('button', { class: 'av-btn', type: 'button', 'aria-label': S.photo ? 'Change your photo' : 'Add your photo', onclick: pickPhoto }, face('acc-av', u.name), h('span', { class: 'av-cam' }, icon('camera'))), h('div', { class: 'li-m' }, h('h1', { class: 'acc-name' }, document.createTextNode(u.name)), h('div', { class: 'acc-mail' }, u.email ? maskEmail(u.email) : u.phone ? maskPhone(u.phone) : ''), u.role === 'admin' ? h('span', { class: 'pillrole' }, 'Admin') : null),
         S.editing ? null : h('button', { class: 'btn', type: 'button', 'aria-label': 'Edit your details', onclick: () => { S.editing = true; draw(); $('#eName')?.focus(); } }, 'Edit')),
       tilesCard([['Predictions', st?.predictions], ['Points', st?.points], ['Exact', st?.exact]].map(([k, n]) => [n == null ? '–' : num(n), k])),
       u.usernameChosen === false && u.role !== 'admin' && !S.editing ? h('section', { class: 'card id-ask' }, h('div', {}, h('b', {}, 'Choose your user ID'), h('p', {}, `Yours is ${u.username} for now. Pick one that nobody else has.`)), h('button', { class: 'btn primary', type: 'button', onclick: () => { S.editing = true; draw(); $('#eUser')?.focus(); } }, 'Choose')) : null,
       subHead('Your details', S.editing ? null : peek), S.editing ? h('section', { class: 'card' }, form()) : rows,
-      moreCard(), settingsCard(), safetyCard(), aboutCard(),
+      safetyCard(),
       h('div', { class: 'acc-end' }, h('button', { class: 'btn out', type: 'button', onclick: signOut }, icon('logout'), 'Sign out'))));
   };
   draw();
@@ -1385,6 +1436,7 @@ const LEGAL = {
     ['How it is protected', 'Your email, phone number and photo are encrypted in our database. A photo is made smaller on your device first, which also removes the location saved in it. Your password is stored only as a scrambled hash that cannot be turned back into the password.'],
     ['Who can see it', 'Other fans can see your name, chat messages and leaderboard points. They never see your user ID, email, phone number or photo.'],
     ['What the admin can see', 'The person who runs Krikbuzz can see your name, your user ID, the day you joined and your chat messages, plus totals such as how many people are watching or how many seats are booked. The admin panel never shows an email, phone number, photo or password. The admin can remove a chat message, stop someone from chatting, or remove an account together with its predictions, messages, tickets and photo.'],
+    ['Problem reports', 'If you use Report a Problem, we keep what you wrote, the page you came from and, if you are signed in, your name, so the person who runs Krikbuzz can fix it. It is encrypted, and it goes when your account is deleted.'],
     ['What we do not collect', 'We do not ask for or keep your location, contacts, date of birth, address, or bank or card details, and we do not track you on other sites. Your internet address is used for a short time to stop spam and password guessing, and is not saved with your account. Totals such as the most searched players never record who searched.'],
     ['Services we use', 'If you sign in with a code, your email or phone number goes to the company that delivers it. If you use Google sign-in, Google handles that step. Chat messages and Ask AI questions can be sent to an AI service to be checked or answered, without your name, email or phone number. If you ask a question by voice, your browser turns the speech into text, and we only receive the text. The company that hosts the site handles the traffic to it. An encrypted copy of our database is kept with a storage company, which cannot read it.'],
     ['On your device', 'The app saves your sign-in, the teams and players you follow and your settings in this browser. Signing out removes the sign-in. If you turn on match alerts, we keep the address and key your browser gives us for sending them, and, if you choose alerts only for what you follow, that list. They are not linked to your account.'],
@@ -1394,7 +1446,7 @@ const LEGAL = {
 };
 function legalView(which) {
   const [title, parts] = LEGAL[which];
-  $('#view').replaceChildren(pageHead(title), h('section', { class: 'card legal' }, parts.map(([t, p]) => [h('h2', {}, t), h('p', {}, p)])));
+  $('#view').replaceChildren(pageHead('Terms & Privacy Policy'), segBar('Terms or privacy', [['Terms', '#/terms', which === 'terms'], ['Privacy', '#/privacy', which === 'privacy']]), h('section', { class: 'card legal' }, h('h2', { class: 'legal-t' }, title), parts.map(([t, p]) => [h('h2', {}, t), h('p', {}, p)])));
 }
 
 /* ---------- sign in: Google, a code by email, or a code by phone ---------- */
@@ -1480,7 +1532,7 @@ function paintAuth() {
   if (S.user) { a.setAttribute('aria-label', `Account: ${S.user.name}`); a.href = '#/account'; a.append(face('av-sm', S.user.name)); }
   else { a.setAttribute('aria-label', 'Sign in'); a.href = '#/account'; a.classList.add('signin'); a.append('Sign in'); a.onclick = (e) => { e.preventDefault(); openAuth(); }; }
 }
-function signOut() { S.photo = null; S.token = S.user = S.acct = S.tickets = null; S.preds = []; S.editing = false; localStorage.removeItem('kb_token'); localStorage.removeItem('kb_user'); paintAuth(); toast('Signed out'); if (S.route.name === 'account') accountView(); else route(true); }
+function signOut() { S.photo = null; S.token = S.user = S.acct = S.tickets = null; S.preds = []; S.editing = false; localStorage.removeItem('kb_token'); localStorage.removeItem('kb_user'); paintAuth(); toast('Signed out'); if (S.route.name === 'account') accountView(); else if (S.route.name === 'profile') location.hash = '#/account'; else route(true); }
 
 /* ---------- wicket alerts ---------- */
 /* keeps the server's copy of this browser's alert choice in step, so wickets arrive even with the app closed */
@@ -1548,14 +1600,21 @@ async function share() {
   catch (e) { if (e.name !== 'AbortError') toast('Could not share from here'); }
 }
 $('#share').onclick = share;
-function settingsCard() {
+/** The settings pages: match, theme, alerts and language. */
+function settingsView(which) {
   const sw = (k, label, hint) => { const id = `pf-${k}`; return h('label', { class: 'li sw-row', for: id }, h('span', { class: 'li-m' }, h('b', {}, label), hint ? h('small', {}, hint) : null), h('input', { id, type: 'checkbox', role: 'switch', checked: S.prefs[k], onchange: (e) => setPref(k, e.target.checked) })); };
   const size = (k, t) => h('button', { type: 'button', class: 'inns-b', 'aria-pressed': S.prefs.text === k, onclick: (e) => { setPref('text', k); e.currentTarget.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, t);
-  return h('div', { class: 'settings' }, subHead('Alerts'),
-    listCard(h('label', { class: 'li sw-row', for: 'pf-on' }, h('span', { class: 'li-m' }, h('b', {}, 'Turn on notifications'), h('small', {}, 'Off means nothing below is sent')), h('input', { id: 'pf-on', type: 'checkbox', role: 'switch', checked: alertsOn(), onchange: async (e) => { const el = e.target; el.checked = await setAlerts(el.checked); } })),
-      sw('wk', 'Wickets'), sw('ms', 'Milestones', 'A batter reaching 25, 50 or 100'), sw('start', 'Match start'), sw('pl', 'Players I follow', 'When they start a match, reach a milestone, take a wicket or get out'), sw('mine', 'Only what I follow', S.follow.length || S.followP.length ? 'Skip matches without my teams or players' : 'Follow a team or player first'), sw('sound', 'Sound and vibration', 'On a wicket, four or six')),
-    footNote('Wickets and match starts can arrive even when Krikbuzz is closed. The rest arrive while it is open.'),
-    subHead('Text size'), h('div', { class: 'innsw', role: 'group', 'aria-label': 'Text size' }, size('normal', 'Normal'), size('large', 'Large')));
+  const choice = (name, list, now, on) => h('fieldset', { class: 'card pick-one' }, h('legend', { class: 'sr-only' }, name), list.map(([k, t, hint]) => h('label', { class: 'li' }, h('span', { class: 'li-m' }, h('b', { lang: name === 'Languages' ? k : null }, t), hint ? h('small', {}, hint) : null), h('input', { type: 'radio', name: 'pick', value: k, checked: k === now, onchange: () => on(k) }))));
+  const pages = {
+    match: () => [pageHead('Match Settings'), listCard(sw('sound', 'Sound and vibration', 'On a wicket, four or six'), menuRow('replay', 'Show welcome screen', null, replayWelcome)), subHead('Text size'), h('div', { class: 'innsw', role: 'group', 'aria-label': 'Text size' }, size('normal', 'Normal'), size('large', 'Large'))],
+    theme: () => [pageHead('App Theme'), choice('App Theme', THEMES, S.prefs.theme, (k) => setPref('theme', k))],
+    alerts: () => [pageHead('Notification Settings'),
+      listCard(h('label', { class: 'li sw-row', for: 'pf-on' }, h('span', { class: 'li-m' }, h('b', {}, 'Turn on notifications'), h('small', {}, 'Off means nothing below is sent')), h('input', { id: 'pf-on', type: 'checkbox', role: 'switch', checked: alertsOn(), onchange: async (e) => { const el = e.target; el.checked = await setAlerts(el.checked); } })),
+        sw('wk', 'Wickets'), sw('ms', 'Milestones', 'A batter reaching 25, 50 or 100'), sw('start', 'Match start'), sw('pl', 'Players I follow', 'When they start a match, reach a milestone, take a wicket or get out'), sw('mine', 'Only what I follow', S.follow.length || S.followP.length ? 'Skip matches without my teams or players' : 'Follow a team or player first')),
+      footNote('Wickets and match starts can arrive even when Krikbuzz is closed. The rest arrive while it is open.')],
+    language: () => [pageHead('Languages'), choice('Languages', LANGUAGES, WORDS ? LANG : 'en', (k) => { setPref('lang', k); location.reload(); }), footNote('Changes the menus, headings and buttons. Player names, commentary and news stay in English.')],
+  };
+  $('#view').replaceChildren(h('div', { class: 'settings' }, pages[which]()));
 }
 
 /* ---------- router ---------- */
@@ -1567,7 +1626,8 @@ function parseRoute() {
   if (a === 'series' && /^\d{4}$/.test(b ?? '')) return { name: 'serieslist', year: Number(b) };
   if (a === 'tests' && c) return { name: 'tests', slug: b, year: c };
   if (a === 'test' && b) return { name: 'test', id: b };
-  if (a === 'rankings') return { name: 'rankings', side: b === 'women' ? 'women' : 'men', kind: RANKS.some(([k]) => k === c) ? c : 'teams' };
+  if (a === 'rankings') { const d = location.hash.split('/')[4], side = b === 'women' ? 'women' : 'men', kind = [d, c].find((x) => RANKS.some(([k]) => k === x)) ?? 'teams'; return { name: 'rankings', side, format: formatsOf(side).some(([k]) => k === c) ? c : 'odi', kind }; }
+  if (a === 'settings') return { name: 'settings', which: ['match', 'theme', 'alerts', 'language'].includes(b) ? b : 'match' };
   if (a === 'players' || a === 'teams') return { name: 'people', kind: a === 'players' ? 'player' : 'team' };
   if (a === 'series' || a === 'stats') { const d = location.hash.split('/')[4]; return a === 'series' && b ? { name: 'series', slug: b, tab: c || 'overview', key: d } : { name: 'serieslist' }; }
   if (a === 'team' && b) return { name: 'team', slug: b };
@@ -1575,20 +1635,21 @@ function parseRoute() {
   if (a === 'real') return { name: 'real' };
   if (a === 'admin') location.replace('/admin'); // it used to live here
   if (a === 'signin') return { name: 'signin' };
-  if (['news', 'tickets', 'ask', 'play', 'account', 'password', 'delete', 'terms', 'privacy'].includes(a)) return { name: a };
+  if (['news', 'tickets', 'ask', 'play', 'account', 'profile', 'fixtures', 'report', 'password', 'delete', 'terms', 'privacy'].includes(a)) return { name: a };
   return { name: 'home' };
 }
 function route(keepScroll = false) {
+  if (!['report', 'account'].includes(S.route.name)) S.cameFrom = route.at; route.at = location.hash; // so a report can say which page it is about
   stopRecap(); recaps.clear(); S.route = parseRoute(); S.nav++; S.editing = false;
-  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', password: ' · Change password', delete: ' · Delete my account', rankings: ' · ICC rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', tests: ' · Test series', test: ' · Test match', real: ' · Real match', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
+  const r = S.route, titles = { home: '', match: ' · Match centre', result: ' · Result', event: ' · Overview and tickets', account: ' · Account', profile: ' · Your details', settings: ' · Settings', fixtures: ' · Fixtures', report: ' · Report a Problem', password: ' · Change password', delete: ' · Delete my account', rankings: ' · Rankings', people: r.kind === 'player' ? ' · Players' : ' · Teams', terms: ' · Terms and Conditions', privacy: ' · Privacy Policy', news: ' · News', tickets: ' · Tickets', ask: ' · Ask AI', play: ' · Play', series: ' · Series', serieslist: ' · Series', tests: ' · Test series', test: ' · Test match', real: ' · Real match', signin: ' · Sign in', team: ' · Team', player: ' · Player' };
   document.title = `Krikbuzz${titles[r.name]}`;
-  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', rankings: 'account', people: 'account', password: 'account', delete: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', tests: 'home', test: 'home', real: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
+  const top = ['home', 'news', 'play', 'account'].includes(r.name), navOf = { signin: 'account', account: 'account', profile: 'account', settings: 'account', fixtures: 'account', report: 'account', rankings: 'account', people: 'account', password: 'account', delete: 'account', terms: 'account', privacy: 'account', home: 'home', series: 'home', serieslist: 'home', tests: 'home', test: 'home', real: 'home', team: 'home', player: 'home', match: 'home', result: 'home', event: 'home', news: 'news', tickets: 'account', ask: 'account', play: 'play' }[r.name];
   document.querySelectorAll('.tabbar a').forEach((a) => (a.dataset.nav === navOf ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   const onMatch = ['match', 'result', 'event'].includes(r.name); document.body.classList.toggle('pg', !onMatch); document.body.dataset.page = r.name; $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--m-red').trim() || '#d3122e'; $('#barTitle').hidden = r.name === 'home'; setTitle('');
   $('#acct').style.visibility = r.name === 'signin' ? 'hidden' : ''; // that page already has the form
   $('#back').hidden = top; $('#alerts').hidden = r.name !== 'match'; $('#share').hidden = !['match', 'result', 'event', 'team', 'player', 'series'].includes(r.name);
   if (gone(r.name) && r.name !== 'tickets') $('#view').replaceChildren(emptyCard('This part of Krikbuzz is switched off right now.'), h('a', { class: 'btn more', href: '#/' }, 'Back to matches'));
-  else if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'tests') testSeriesView(r.slug, r.year); else if (r.name === 'test') testView(r.id); else if (r.name === 'real') realView(); else if (r.name === 'rankings') rankingsView(r.side, r.kind); else if (r.name === 'people') peopleView(r.kind); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (r.name === 'delete') deleteView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
+  else if (r.name === 'home') homeView(); else if (r.name === 'match') mountMatch(r.tab); else if (r.name === 'result') mountResult(r.no, r.tab); else if (r.name === 'event') mountEvent(r.no); else if (r.name === 'series') seriesView(r.slug, r.tab, r.key); else if (r.name === 'serieslist') seriesListView(r.year); else if (r.name === 'tests') testSeriesView(r.slug, r.year); else if (r.name === 'test') testView(r.id); else if (r.name === 'real') realView(); else if (r.name === 'rankings') rankingsView(r.side, r.format, r.kind); else if (r.name === 'people') peopleView(r.kind); else if (r.name === 'team') teamView(r.slug); else if (r.name === 'player') playerView(r.who); else if (r.name === 'signin') signInView(); else if (r.name === 'news') newsView(); else if (r.name === 'tickets') ticketsView(); else if (r.name === 'ask') askView(); else if (r.name === 'play') playView(); else if (r.name === 'password') passwordView(); else if (r.name === 'profile') profileView(); else if (r.name === 'settings') settingsView(r.which); else if (r.name === 'fixtures') fixturesView(); else if (r.name === 'report') reportView(); else if (r.name === 'delete') deleteView(); else if (LEGAL[r.name]) legalView(r.name); else accountView();
   if (!keepScroll) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 }
 $('#back').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };

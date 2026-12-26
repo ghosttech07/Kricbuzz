@@ -118,7 +118,7 @@ test('the privacy page says what is taken, what is not, and what the admin can s
 test('every section sits in one of five areas, says what it is for, and has its own icon', () => {
   const html = readFileSync('public/admin.html', 'utf8'), css = readFileSync('public/admin.css', 'utf8'), js = readFileSync('public/admin.js', 'utf8');
   assert.match(css, /#nav\{position:fixed;inset:auto 0 0;/, 'a bar at the bottom of a phone'); assert.match(css, /min-width:900px[^@]*#nav\{position:fixed;top:60px/, 'a list on the left of a wide screen');
-  const rows = [...js.matchAll(/\['([a-z]+)', '([^']+)', ([a-z]+), (true|false), '([a-z]+)', '([^']*)'\]/g)]; assert.deepEqual(rows.map((r) => r[1]), ['home', 'live', 'matches', 'series', 'players', 'rankings', 'news', 'reports', 'notice', 'welcome', 'members', 'chat', 'predictions', 'tickets', 'theme', 'parts', 'system', 'security']);
+  const rows = [...js.matchAll(/\['([a-z]+)', '([^']+)', ([a-z]+), (true|false), '([a-z]+)', '([^']*)'\]/g)]; assert.deepEqual(rows.map((r) => r[1]), ['home', 'live', 'matches', 'series', 'players', 'rankings', 'news', 'reports', 'notice', 'welcome', 'members', 'chat', 'predictions', 'tickets', 'problems', 'theme', 'parts', 'system', 'security']);
   for (const [, k, , draw, , icon, sub] of rows) { assert.ok(html.includes(`id="i-${icon}"`), `icon of ${k}`); assert.match(js, new RegExp(`(function|const) ${draw}\\b`), k); if (k !== 'home') assert.ok(sub.length > 15, `${k} says what it is for`); }
   assert.equal(new Set(rows.map((r) => r[5])).size, rows.length, 'no two sections share an icon');
   for (const [, id] of js.matchAll(/ic\('([a-z]+)'\)/g)) assert.ok(html.includes(`id="i-${id}"`), `icon ${id}`);

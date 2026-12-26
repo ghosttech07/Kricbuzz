@@ -1,44 +1,13 @@
-/* Night stadium: dark mode only. Loads last. */
-:root:not([data-theme=light]){
-  --page:#070a13;--card:#0f1424;--surface:#121830;--surface2:#1a2140;
-  --ink:#f6f7fc;--muted:#aeb5cd;--line:rgba(160,175,255,.1);--line2:rgba(160,175,255,.2);
-  --glass:linear-gradient(180deg,rgba(30,38,72,.62),rgba(14,19,38,.78));--glass-2:rgba(60,72,120,.5);--edge:rgba(150,165,255,.16);
-  --brand:#f0243f;--gold:#ffc94d;--turf:#1f9d5c;
-}
-:root:not([data-theme=light]) html,:root:not([data-theme=light]) body{background-color:#070a13}
-/* floodlights from above, turf glow below */
-:root:not([data-theme=light]) body{background:
-  radial-gradient(60% 34% at 12% -6%,rgba(190,210,255,.2),transparent 70%),
-  radial-gradient(60% 34% at 88% -6%,rgba(190,210,255,.16),transparent 70%),
-  linear-gradient(180deg,#0a0f1f 0%,#070a13 55%,#06100f 100%) fixed}
-:root:not([data-theme=light]) body::before{background:
-  radial-gradient(46% 22% at 50% 104%,rgba(31,157,92,.22),transparent 72%),
-  radial-gradient(40% 22% at 92% 34%,rgba(240,36,63,.12),transparent 72%),
-  radial-gradient(36% 20% at 4% 56%,rgba(90,110,255,.12),transparent 72%)}
-/* layered surfaces with a lit top edge */
-:root:not([data-theme=light]) .card,:root:not([data-theme=light]) .mcard,:root:not([data-theme=light]) .team-tile,:root:not([data-theme=light]) .quick-l,:root:not([data-theme=light]) .story,:root:not([data-theme=light]) .tk-card,:root:not([data-theme=light]) .mini{
-  background:linear-gradient(180deg,rgba(28,36,68,.78),rgba(13,18,36,.9));border-color:var(--edge);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 14px 32px -12px rgba(0,0,0,.7)}
-:root:not([data-theme=light]) .card-h,:root:not([data-theme=light]) .mfoot,:root:not([data-theme=light]) tr.total td{background:rgba(120,140,255,.06)}
-/* the live match: crimson under the lights */
-:root:not([data-theme=light]) .match,:root:not([data-theme=light]) .mcard:has(.badge.live){
-  background:radial-gradient(120% 90% at 0% 0%,rgba(240,36,63,.34),transparent 62%),linear-gradient(180deg,rgba(40,24,48,.9),rgba(14,16,34,.95));
-  border-color:rgba(255,110,128,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 18px 40px -16px rgba(0,0,0,.8)}
-:root:not([data-theme=light]) .match .tscore,:root:not([data-theme=light]) .mcard:has(.badge.live) .tscore{font-size:1.12em;letter-spacing:-.02em}
-/* bars and chrome */
-:root:not([data-theme=light]) .appbar{background:linear-gradient(180deg,rgba(8,11,22,.92),rgba(8,11,22,.72));border-bottom-color:var(--edge)}
-:root:not([data-theme=light]) .tabs-wrap{background:rgba(8,11,22,.7)}
-:root:not([data-theme=light]) .tabbar{background:linear-gradient(180deg,rgba(14,19,38,.88),rgba(7,10,19,.96));border-top-color:var(--edge)}
-:root:not([data-theme=light]) .tabs button,:root:not([data-theme=light]) .fchip,:root:not([data-theme=light]) .chips button,:root:not([data-theme=light]) .btn,:root:not([data-theme=light]) .acct.signin,:root:not([data-theme=light]) .seg-b{background:rgba(30,38,72,.55);border-color:var(--edge)}
-:root:not([data-theme=light]) .tabs button[aria-selected=true],:root:not([data-theme=light]) .fchip[aria-pressed=true],:root:not([data-theme=light]) .seg-b[aria-pressed=true],:root:not([data-theme=light]) .btn.primary{background:linear-gradient(180deg,#ff3a55,#d81632);border-color:rgba(255,255,255,.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 10px -4px rgba(0,0,0,.6)}
-/* section headings get an accent tick */
-:root:not([data-theme=light]) h2.sec-h{display:flex;align-items:center;justify-content:flex-start;gap:10px}
-:root:not([data-theme=light]) h2.sec-h::before{content:"";flex:none;width:4px;height:18px;border-radius:2px;background:var(--brand)}
-:root:not([data-theme=light]) h2.sec-h small{margin-left:auto}
-/* data */
-:root:not([data-theme=light]) .win-bar{background:rgba(255,255,255,.1)}
-:root:not([data-theme=light]) .bar-col i{background:linear-gradient(180deg,#ff4a63,#a3132a)}
-:root:not([data-theme=light]) .tile,:root:not([data-theme=light]) .rec{background:rgba(120,140,255,.07);border:1px solid rgba(150,165,255,.1)}
-:root:not([data-theme=light]) .wf-rope{fill:rgba(31,157,92,.2);stroke:rgba(120,230,170,.35)}
-:root:not([data-theme=light]) .live-dot{box-shadow:0 0 0 2px #070a13}
-:root:not([data-theme=light]) dialog{background:rgba(14,19,38,.86)}
+/* The dark look. It does nothing until someone picks Dark, or their phone asks for it, in App Theme. Loads after every other sheet. */
+:root:root:root:root:root[data-night]{color-scheme:dark;--m-page:#0c101b;--m-card:#171d2e;--m-hover:#1e2539;--m-ink:#f1f3fa;--m-mute:#a7aec6;--m-line:#29314a;--m-chip:#232b42;--m-bd:#353f5d;--m-bd2:#4a5578;--m-shadow:none;
+  --m-navy:#5267c0;--m-navy-t:#9fb0ff;--m-green:#5fd392;--m-red-t:color-mix(in srgb,var(--m-red),#fff 48%);--m-tint:color-mix(in srgb,var(--m-red),#171d2e 78%);
+  --page:#0c101b;--card:#171d2e;--surface:#171d2e;--surface2:#232b42;--ink:#f1f3fa;--muted:#a7aec6;--line:#29314a;--line2:#4a5578;--brand-d:var(--m-red-t);--gold:#f4b740;--blue:#9fb0ff}
+:root:root[data-night],:root:root[data-night] body.mp{background:#0c101b;color:var(--m-ink)}
+:root:root[data-night] .ball.w{background:#f1f3fa;border-color:#f1f3fa;color:#12172a}
+:root:root[data-night] body.mp .skeleton{background-color:#1b2236}
+:root:root[data-night] body.mp input::placeholder,:root:root[data-night] textarea::placeholder{color:#8f97b3}
+:root:root[data-night] :is(.graphs,.g-full){--g0:#8197ff;--g1:#ff6479}:root:root[data-night] .g-dot{stroke:#171d2e}:root:root[data-night] .g-track i{border-color:#171d2e;color:#12172a}:root:root[data-night] .g-thumb{background:#fff}
+:root:root[data-night] .stand-bar .b{background:#8a3a48}:root:root[data-night] .av-cam{color:var(--m-red-t)}
+:root:root[data-night] .toast{background:#f1f3fa;color:#12172a}
+:root:root[data-night] body.mp dialog{background:#171d2e;color:var(--m-ink)}
+:root:root:root[data-night] body.mp .match .toss-line{background:none}

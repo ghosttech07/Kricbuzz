@@ -151,6 +151,8 @@ erDiagram
     text data }
 ```
 
+Problem reports are one encrypted list (the newest 200) in the `meta` table. A fan's reports go when their account is deleted.
+
 - `users.email` holds a keyed hash used only to look an account up; the readable address is encrypted in `email_enc`.
 - `users.username` is the user ID: 3 to 20 letters, numbers or underscores, unique whatever the capitals. A sign-up without one gets a free `fan_...` ID, which its owner can replace once. IDs of deleted accounts stay in `used_ids` as a keyed hash, so nobody can take them over.
 - `users.proof` records whether the email or the phone was proved with a code or Google. Typing an address at sign-up proves nothing, so the person who proves it later takes it over.

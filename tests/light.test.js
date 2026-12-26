@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs';
 
 const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
 
-test('the app is always light: no dark theme to switch to', () => {
+test('the app opens light, and dark is only there for those who pick it in App Theme', () => {
   const html = read('index.html'), app = read('app.js'), manifest = JSON.parse(read('manifest.webmanifest'));
   assert.match(html, /<html[^>]*data-theme="light"/);
   assert.doesNotMatch(html, /id="theme"|id="i-moon"/);
-  assert.doesNotMatch(app, /prefs\.theme|'Theme'|paintTheme/);
+  assert.match(app, /PREFS = \{[^}]*theme: 'light'/); assert.doesNotMatch(html, /data-night/);
   assert.match(html, /<meta name="theme-color" content="#f3f4f9">/);
   assert.equal(manifest.background_color, '#f3f4f9');
   assert.equal(manifest.theme_color, '#f3f4f9');

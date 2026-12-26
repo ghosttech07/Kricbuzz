@@ -100,10 +100,11 @@ test('a new ball leaves Ask, Chat, Squads and Overview alone, but a new match re
   assert.equal(run('summary', 'summary', 7), 1); assert.equal(run('ask', undefined, 7), 1); assert.equal(run('ask', 'ask', 7, false), 1);
 });
 
-test('tickets keep their reference, and account keeps details, alerts, text size and sign out', () => {
+test('tickets keep their reference, and account keeps details, alerts, text size and log out', () => {
   assert.match(app, /const ticketStub = .*t\.ref/);
-  for (const s of ['Your details', "'Name'", "'Email'", "'Phone number'", 'settingsCard()', 'moreCard()', 'aboutCard()', 'Sign out', 'Edit']) assert.ok(body('accountView').includes(s), s);
-  for (const s of ["'wk'", "'ms'", "'start'", "'mine'", "'sound'", 'Text size']) assert.ok(body('settingsCard').includes(s), s);
+  for (const s of ['Your details', "'Name'", "'Email'", "'Phone number'", 'safetyCard()', 'Edit']) assert.ok(body('profileView').includes(s), s);
+  for (const s of ['moreCard()', 'appSettings()', '#/profile']) assert.ok(body('accountView').includes(s), s); assert.match(body('appSettings'), /'Logout', null, signOut/);
+  for (const s of ["'wk'", "'ms'", "'start'", "'mine'", "'sound'", 'Text size']) assert.ok(body('settingsView').includes(s), s);
 });
 
 test('sign in still offers Google, email, phone and a password, and lets people look around first', () => {
@@ -131,19 +132,18 @@ test('the bottom bar is Matches, News, Play and Account, in that order', () => {
 
 test('tickets and Ask AI left the bottom bar but can still be opened from Account, signed in or not', () => {
   assert.match(body('moreCard'), /#\/tickets/); assert.match(body('moreCard'), /#\/ask/);
-  assert.equal(body('accountView').match(/moreCard\(\)/g).length, 2);
+  assert.match(body('accountView'), /moreCard\(\)/);
 });
 
 test('Account leads to change password, terms and privacy, and each of them is a real page', () => {
-  assert.match(body('safetyCard'), /#\/password/); assert.match(body('safetyCard'), /#\/delete/); assert.match(body('accountView'), /safetyCard\(\)/); assert.match(body('aboutCard'), /#\/terms/); assert.match(body('aboutCard'), /#\/privacy/);
-  assert.equal(body('accountView').match(/aboutCard\(\)/g).length, 2);
+  assert.match(body('safetyCard'), /#\/password/); assert.match(body('safetyCard'), /#\/delete/); assert.match(body('profileView'), /safetyCard\(\)/); assert.match(body('appSettings'), /#\/terms/); assert.match(body('legalView'), /#\/privacy/);
   for (const p of ['password', 'delete', 'terms', 'privacy']) assert.match(body('parseRoute'), new RegExp(`'${p}'`));
   assert.match(body('passwordView'), /\/me\/password/); assert.match(body('passwordView'), /hasPassword/);
 });
 
 test('the email and phone number stay hidden on Account until their owner asks to see them', () => {
-  assert.match(body('accountView'), /let shown = false/);
-  assert.match(body('accountView'), /shown \? u\.email : maskEmail\(u\.email\)/); assert.match(body('accountView'), /shown \? u\.phone : maskPhone\(u\.phone\)/);
+  assert.match(body('profileView'), /let shown = false/); assert.match(body('accountView'), /maskEmail\(u\.email\)/);
+  assert.match(body('profileView'), /shown \? u\.email : maskEmail\(u\.email\)/); assert.match(body('profileView'), /shown \? u\.phone : maskPhone\(u\.phone\)/);
 });
 
 test('every icon the pages ask for exists', () => {

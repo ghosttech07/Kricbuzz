@@ -108,14 +108,16 @@ test('predictions: the admin sees how fans are picking, as totals, with no email
 });
 
 test('rankings: the admin sets the points for a team or a player, and can go back to the worked-out ones', async () => {
-  assert.equal((await adm('/rankings/men/teams', 'PUT', { name: 'Afghanistan', rating: 999 })).status, 400); // not one of the ranked countries
+  assert.equal((await adm('/rankings/men/teams', 'PUT', { name: 'Japan', rating: 999 })).status, 400); // not one of the ranked countries
   const r = await adm('/rankings/men/teams', 'PUT', { name: 'New Zealand', rating: 300 }); assert.equal(r.status, 200, r.text);
-  let t = (await call('/api/rankings')).body; assert.equal(t.men.teams[0].name, 'New Zealand'); assert.equal(t.men.teams[0].rating, 300); assert.equal(t.men.teams[0].rank, 1); assert.deepEqual(t.men.teams.map((x) => x.rank), t.men.teams.map((_, i) => i + 1)); assert.equal(t.edited, true);
+  let t = (await call('/api/rankings')).body; assert.equal(t.men.t20i.teams[0].name, 'New Zealand'); assert.equal(t.men.t20i.teams[0].rating, 300); assert.equal(t.men.t20i.teams[0].rank, 1); assert.deepEqual(t.men.t20i.teams.map((x) => x.rank), t.men.t20i.teams.map((_, i) => i + 1)); assert.equal(t.edited, true);
   const who = TEAMS.find((x) => x.slug === 'india').players[1]; await adm('/rankings/men/batting', 'PUT', { name: who, rating: 990 });
-  assert.equal((await call('/api/rankings')).body.men.batting[0].name, who); assert.equal((await call(`/api/players/${encodeURIComponent(who)}`)).body.ranks.batting, 1);
+  assert.equal((await call('/api/rankings')).body.men.t20i.batting[0].name, who); assert.equal((await call(`/api/players/${encodeURIComponent(who)}`)).body.ranks.batting, 1);
   for (const [n, k] of [['New Zealand', 'teams'], [who, 'batting']]) await adm(`/rankings/men/${k}`, 'PUT', { name: n, rating: null });
-  t = (await call('/api/rankings')).body; assert.equal(t.edited, false); assert.ok((t.men.teams[0]?.rating ?? 0) !== 300);
+  t = (await call('/api/rankings')).body; assert.equal(t.edited, false); assert.ok((t.men.t20i.teams[0]?.rating ?? 0) !== 300);
   for (const bad of [{ name: 'India Women', rating: 5 }, { name: 'India', rating: 0 }, { name: 'India', rating: 1.5 }, { name: 'India', rating: '9' }, { rating: 5 }]) assert.equal((await adm('/rankings/men/teams', 'PUT', bad)).status, 400);
+  assert.equal((await adm('/rankings/women/teams?format=odi', 'PUT', { name: 'Nepal Women', rating: 400 })).status, 200); t = (await call('/api/rankings')).body; assert.equal(t.women.odi.teams[0].name, 'Nepal Women'); assert.notEqual(t.women.t20i.teams[0].name, 'Nepal Women'); await adm('/rankings/women/teams?format=odi', 'PUT', { name: 'Nepal Women', rating: null });
+  assert.equal((await adm('/rankings/women/teams?format=test')).status, 404); assert.equal((await adm('/rankings/men/teams?format=__proto__')).status, 404);
   assert.equal((await adm('/rankings/men/nope', 'PUT', { name: 'India', rating: 5 })).status, 404);
 });
 

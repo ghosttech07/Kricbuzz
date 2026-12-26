@@ -51,7 +51,7 @@ test('guessing one password from many addresses is stopped too, while the ownerâ
 });
 test('the fan app loads the look before it draws, and wickets and errors stay red in every theme', () => {
   const html = readFileSync('public/index.html', 'utf8'); assert.ok(html.indexOf('/look.css') > html.indexOf('/pages.css')); assert.match(readFileSync('public/sw.js', 'utf8'), /'\/look\.css'/);
-  const css = readFileSync('public/pages.css', 'utf8'); assert.match(css, /\.mo-card\.out\{background:#a80f26\}/); assert.match(css, /\.error\{color:#a3102a\}/);
+  const css = readFileSync('public/pages.css', 'utf8'); assert.match(css, /\.mo-card\.out\{background:#a80f26\}/); assert.match(css, /\.error\{color:var\(--m-red-t,#a3102a\)\}/);
 });
 test('what the open app does when the admin changes something only calls things that exist, and a paused match says so', async () => {
   const js = readFileSync('public/app.js', 'utf8'), line = js.split('\n').find((l) => l.includes("m.type === 'fixtures'"));

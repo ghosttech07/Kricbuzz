@@ -347,9 +347,15 @@ export class Store {
       const u = this.userById(id); if (!u || u.role === 'admin') return null;
       const chat = this.q('SELECT id FROM chat WHERE user_id=?').all(id).map((r) => Number(r.id));
       for (const t of ['chat', 'predictions', 'tickets', 'photos']) this.q(`DELETE FROM ${t} WHERE user_id=?`).run(id);
-      this.q('INSERT OR IGNORE INTO used_ids(hash) VALUES(?)').run(this._usedHash(u.username)); this.q('DELETE FROM users WHERE id=?').run(id); this.touch(); return chat;
+      this.q('INSERT OR IGNORE INTO used_ids(hash) VALUES(?)').run(this._usedHash(u.username)); this.q('DELETE FROM users WHERE id=?').run(id); this._saveProblems(this._problems().filter((p) => p.by !== id)); this.touch(); return chat;
     });
   }
+  /* problems people reported: one encrypted list, the newest 200, read only by the admin */
+  _problems() { const v = this.getMeta('problems'); return v ? JSON.parse(this.privacy.open(v)) : []; }
+  _saveProblems(list) { this.setMeta('problems', this.privacy.seal(JSON.stringify(list.slice(0, 200)))); }
+  addProblem({ id, by, text, page }) { this.tx(() => { this._saveProblems([{ id, by, text, page, ts: Date.now() }, ...this._problems()]); this.touch(); }); }
+  problems() { return this._problems().map(({ by, ...p }) => ({ ...p, name: by === null ? null : this.userById(by)?.name ?? null })); }
+  removeProblem(id) { return this.tx(() => { const all = this._problems(), left = all.filter((p) => p.id !== id); if (left.length === all.length) return false; this._saveProblems(left); this.touch(); return true; }); }
   /** Tells the backup that the admin changed something. */
   touch() { this.setMeta('admin_edits', Number(this.getMeta('admin_edits') ?? 0) + 1); }
   bookedFor(id, matchNo) { return Number(this.q('SELECT COALESCE(SUM(qty),0) n FROM tickets WHERE match_id=? AND match_no=?').get(id, matchNo).n); }

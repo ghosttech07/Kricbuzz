@@ -9,7 +9,7 @@ export const SECTIONS = {
   chat: { name: 'Fan chat', path: /^\/matches\/[^/]+\/chat/ },
   ask: { name: 'Ask AI', path: /^\/matches\/[^/]+\/ask/ },
   tickets: { name: 'Ticket booking', path: /^\/matches\/[^/]+\/events\/[^/]+\/tickets/ },
-  rankings: { name: 'ICC rankings', path: /^\/rankings/ },
+  rankings: { name: 'Rankings', path: /^\/rankings/ },
   tests: { name: 'Test matches', path: /^\/tests/ },
   real: { name: 'Real match', path: /^\/real-match/ },
   recap: { name: 'AI match recap', path: /^\/matches\/[^/]+\/events\/[^/]+\/recap/ },

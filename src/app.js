@@ -18,7 +18,8 @@ import { hashPassword, verifyPassword, isWeak, signToken, authMiddleware } from 
 import { venueRecords } from './venue.js';
 import { createPush, allowedEndpoint, goodKeys, goodList } from './push.js';
 import { buildNews } from './news.js';
-import { trending, rankings, tourScore, seriesAround, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
+import { allRankings, withOwn, topOf, rankKey, FORMATS } from './ranks.js';
+import { trending, tourScore, seriesAround, standings, leaders, playerProfile, teamProfile, records } from './stats.js';
 import { addMatch, cutMatch, swapMatch, refreshSeasons, syncSeasons } from './seasons.js';
 import { join } from 'node:path';
 import { createContent, SECTIONS, SPEEDS } from './content.js';
@@ -439,15 +440,8 @@ export async function createApp(o = {}) {
   app.get('/api/stats/leaders', (_req, res) => res.json(best()));
   app.get('/api/stats/table', (_req, res) => res.json({ tables: standings(allResults(), oversLimit), simulated: true }));
   app.get('/api/teams/:slug', (req, res) => { const p = teamProfile(req.params.slug, allResults()); return p ? res.json(p) : err(res, 404, 'not_found', 'Unknown team'); });
-  const ranks = memo(5000, () => {
-    const r = rows(), out = rankings(r.bat, r.bowl, allResults());
-    for (const [key, own] of Object.entries(content.load().ranks)) { // points the admin set take the place of the worked-out ones
-      const [g, k] = key.split('.'), have = new Set(out[g][k].map((x) => x.name)), extra = Object.keys(own).filter((n) => !have.has(n)).map((name) => { const t = TEAMS.find((x) => (k === 'teams' ? x.name === name : x.players.includes(name))); return { name, ...(k === 'teams' ? { slug: t.slug } : { team: t.name }), note: '' }; });
-      out[g][k] = [...out[g][k], ...extra].map((x) => (Object.hasOwn(own, x.name) ? { ...x, rating: own[x.name], set: true } : x)).sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name)).map((x, i) => ({ ...x, rank: i + 1 }));
-    }
-    return out;
-  });
-  const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g][k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
+  const ranks = memo(5000, () => { const r = rows(); return withOwn(allRankings(r.bat, r.bowl, allResults(), clock()), content.load().ranks); });
+  const ranksOf = (name) => { const of = (k) => ['men', 'women'].map((g) => ranks()[g].t20i[k].find((x) => x.name === name)?.rank).find(Boolean) ?? null; return { batting: of('batting'), bowling: of('bowling'), allRounder: of('allRounders') }; };
   /* most searched and trending. A visitor counts once an hour per name, so nobody can push a name up by tapping it */
   const seenSearch = new Map(), hot = memo(5000, () => { const r = rows(); return trending(r.bat, r.bowl, allResults()); });
   const known = { player: (id) => TEAMS.some((t) => squadOf(t).some((p) => p.name === id)), team: (id) => TEAMS.some((t) => t.slug === id) };
@@ -460,7 +454,7 @@ export async function createApp(o = {}) {
     if (now - (seenSearch.get(key) ?? 0) > 3600000 && seenSearch.size < 50000) { seenSearch.set(key, now); store.addSearch(kind, id); }
     res.sendStatus(204);
   });
-  app.get('/api/rankings', (_req, res) => { const top = (g) => Object.fromEntries(Object.entries(ranks()[g]).map(([k, list]) => [k, list.slice(0, 50)])); res.json({ men: top('men'), women: top('women'), edited: Object.keys(content.load().ranks).length > 0, simulated: true }); });
+  app.get('/api/rankings', (_req, res) => res.json({ ...topOf(ranks()), edited: Object.keys(content.load().ranks).length > 0, simulated: true }));
   app.get('/api/players', (req, res) => {
     const names = [...new Set(str(req.query.names).split(',').filter(Boolean))], n = str(req.query.names).split(',').length;
     if (n > 50) return err(res, 400, 'too_many', 'Ask for up to 50 players at a time');
@@ -489,6 +483,12 @@ export async function createApp(o = {}) {
     const t = store.bookTickets({ userId: req.user.id, id: req.params.id, matchNo: req.matchNo, stand: st.id, qty, price: st.price, seats: standSeats(ev.venue, st), ref });
     if (!t) return res.status(409).json({ error: 'not_enough_seats', message: 'Not enough seats left in that stand' });
     res.status(201).json({ ticket: { ...t, standName: st.name, venue: ev.venue, teams: ev.teams.map((x) => x.name), competition: ev.competition } });
+  });
+  const problemHits = new Map();
+  app.post('/api/problems', auth.optional, (req, res) => {
+    const text = str(req.body?.text).trim(), page = str(req.body?.page); if (text.length < 5 || text.length > 600) return err(res, 400, 'invalid_text', 'Write 5 to 600 characters');
+    if (window(problemHits, req.from, 5, 3600000)) return err(res, 429, 'rate_limited', 'You have sent several reports. Try again in an hour');
+    store.addProblem({ id: randomUUID(), by: req.user?.id ?? null, text, page: /^#\/[\w/%.-]{0,80}$/.test(page) ? page : null }); res.status(201).json({ sent: true });
   });
   app.get('/api/me/tickets', auth.required, (req, res) => res.json({ tickets: store.myTickets(req.user.id).map((t) => { const f = fixtureOf(t.matchNo); return { ...t, standName: STANDS.find((s) => s.id === t.stand)?.name ?? t.stand, venue: f.venue, teams: f.teams.map((x) => x.name), competition: f.competition }; }) }));
   app.get('/api/matches/:id', withMatch, (req, res) => res.json(view(req.params.id)));
@@ -626,6 +626,8 @@ export async function createApp(o = {}) {
   app.put('/api/admin/members/:userId/chat', (req, res) => (typeof req.body?.on === 'boolean' ? setChat(res, Number(req.params.userId), req.body.on) : err(res, 400, 'invalid', 'Send on as true or false')));
   app.get('/api/admin/tickets', (_req, res) => { const rows = store.bookings('demo', curNo('demo')); res.json({ seats: rows.reduce((n, x) => n + x.seats, 0), bookings: rows.reduce((n, x) => n + x.bookings, 0), matches: rows.map((x) => ({ ...brief(x.matchNo), seats: x.seats, bookings: x.bookings, total: x.total, live: x.matchNo === curNo('demo') })) }); }); // totals only: never who booked
   app.delete('/api/admin/tickets/:no', (req, res) => { const no = Number(req.params.no), n = Number.isInteger(no) && no >= curNo('demo') ? store.cancelTickets('demo', no) : 0; if (!n) return err(res, 404, 'not_found', 'No bookings for that match'); store.touch(); noted(`Cancelled the bookings for ${versus(no)}`); res.json({ cancelled: n }); });
+  app.get('/api/admin/problems', (_req, res) => res.json({ problems: store.problems() }));
+  app.delete('/api/admin/problems/:problemId', (req, res) => { if (!store.removeProblem(req.params.problemId)) return err(res, 404, 'not_found', 'That report is already gone'); noted('Removed a problem report'); res.json({ ok: true }); });
   app.get('/api/admin/members', (req, res) => res.json({ members: store.members({ q: str(req.query.q).slice(0, 50), before: Number(req.query.before) || null }).map((m) => ({ ...m, muted: content.isMuted(m.id) })) })); // names only: never an email or a phone number
   app.delete('/api/admin/members/:userId', (req, res) => {
     const id = Number(req.params.userId), u = Number.isInteger(id) ? store.userById(id) : null; if (!u) return err(res, 404, 'not_found', 'That member is already gone');
@@ -658,12 +660,12 @@ export async function createApp(o = {}) {
     const m = view('demo'), over = (innings, no) => ({ matchNo: Math.ceil(innings / 2), innings, over: no, team: battingTeam(innings).name, counts: { ...Object.fromEntries(BUCKETS.map((k) => [k, 0])), ...store.picks('demo', innings, no) } });
     res.json({ open: m.nextOver === null ? null : over(m.innings, m.nextOver), recent: store.scoredOvers('demo', 10).map((x) => ({ ...over(x.innings, x.over), runs: x.runs, actual: bucketOf(x.runs) })), top: store.leaderboard('demo', 10).map(({ name, points, predictions }) => ({ name, points, predictions })) });
   });
-  const LISTS = ['teams', 'batting', 'bowling', 'allRounders'], withList = (req) => { const { side: g, kind: k } = req.params; if (!['men', 'women'].includes(g) || !LISTS.includes(k)) none('Unknown ranking'); return [g, k]; };
-  app.get('/api/admin/rankings/:side/:kind', edit((req, res) => { const [g, k] = withList(req); res.json({ list: ranks()[g][k].slice(0, 50) }); }));
+  const LISTS = ['teams', 'batting', 'bowling', 'allRounders'], withList = (req) => { const { side: g, kind: k } = req.params, f = req.query.format ?? 't20i'; if (!Object.hasOwn(FORMATS, g) || !LISTS.includes(k) || !FORMATS[g].includes(f)) none('Unknown ranking'); return [g, k, f]; };
+  app.get('/api/admin/rankings/:side/:kind', edit((req, res) => { const [g, k, f] = withList(req); res.json({ list: ranks()[g][f][k].slice(0, 50) }); }));
   app.put('/api/admin/rankings/:side/:kind', edit((req, res, b) => {
-    const [g, k] = withList(req), women = g === 'women', ok = k === 'teams' ? [...COUNTRIES].some((t) => t.women === women && t.name === b.name) : TEAMS.some((t) => t.women === women && t.players.includes(b.name));
-    if (!ok) return err(res, 400, 'invalid_name', k === 'teams' ? 'Choose a team from the list' : 'Choose a player from the list');
-    content.setRank(`${g}.${k}`, b.name, b.rating); changed(); noted(`${b.rating === null ? 'Put back the ranking points of' : 'Set the ranking points of'} ${b.name}`); res.json({ list: ranks()[g][k].slice(0, 50) });
+    const [g, k, f] = withList(req);
+    if (!ranks()[g][f][k].some((x) => x.name === b.name)) return err(res, 400, 'invalid_name', k === 'teams' ? 'Choose a team from the list' : 'Choose a player from the list');
+    content.setRank(rankKey(g, k, f), b.name, b.rating); changed(); noted(`${b.rating === null ? 'Put back the ranking points of' : 'Set the ranking points of'} ${b.name}`); res.json({ list: ranks()[g][f][k].slice(0, 50) });
   }));
   const withReport = (req) => { const no = Number(req.params.no), kind = req.params.kind; if (!Number.isInteger(no) || no < 1 || no >= curNo('demo') || !resultNo('demo', no)) none('That match has no report'); if (kind !== 'recap' && !Object.hasOwn(LANGS, kind)) none('Unknown report'); return [no, kind]; };
   const report = async (no, kind, wait) => { const own = content.report(no, kind); if (own) return { text: own, by: 'you' }; const r = kind === 'recap' ? await stories('demo', no, wait) : await recaps.text('demo', no, kind); return { text: r.text, by: r.source === 'ai' ? 'ai' : 'built-in' }; };

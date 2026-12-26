@@ -4,11 +4,11 @@
 
 # Krikbuzz Live
 
-**A live cricket match centre with an AI that only says what the scorebook can prove.**
+**Follow a cricket match ball by ball, ask it anything, and get answers the scorebook can prove.**
 
-[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md) · [API](#api) · [Run it yourself](#quick-start)
+[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Try it in two minutes](#try-it-in-two-minutes) · [Why it stands out](#why-it-stands-out) · [Run it yourself](#quick-start) · [Requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
 
-![Node 24+](https://img.shields.io/badge/Node-24%2B-11713f) ![No build step](https://img.shields.io/badge/build_step-none-d3122e) ![WebSocket](https://img.shields.io/badge/realtime-WebSocket-151a2d) ![PWA](https://img.shields.io/badge/PWA-installable-151a2d)
+![Node 24+](https://img.shields.io/badge/Node-24%2B-11713f) ![No build step](https://img.shields.io/badge/build_step-none-d3122e) ![WebSocket](https://img.shields.io/badge/realtime-WebSocket-151a2d) ![PWA](https://img.shields.io/badge/PWA-installable-151a2d) ![417 tests](https://img.shields.io/badge/tests-417_passing-11713f)
 
 </div>
 
@@ -19,32 +19,66 @@
   <img src="docs/recap.webp" width="24%" alt="AI match recap with pictures from the match">
 </p>
 
-> Every team sheet, player, result and ticket is simulated, apart from one real match that is marked as real. It runs on a free host and keeps itself awake.
+## What is it?
 
-## See it in two minutes
+Krikbuzz Live is a website you can use like an app. It does four things:
 
-1. [Open the live app](https://krikbuzz-live-zwq7.onrender.com) and tap **Continue**, then the live match. The score moves every 2.5 seconds.
-2. In the match's **Summary**, open **Ask** and try "Who is the top scorer?", then "How many runs did Virat Kohli score?". The first is worked out from the recorded balls; the second is refused.
-3. Sign up with any email, then predict the next over and say something in the chat.
-4. Turn your network off and on. The page says how old the score is, then every missed ball arrives.
-5. To check every required endpoint: `npm run check -- https://krikbuzz-live-zwq7.onrender.com`
+1. **Shows a live match.** A new ball arrives every 2.5 seconds, and every open phone sees it at once.
+2. **Explains it with AI.** An AI writes a line for each ball, sums up each innings, and answers your questions about the match.
+3. **Lets fans join in.** Guess the runs in the next over, win points, climb the leaderboard, and talk in a live chat.
+4. **Gives you the rest of cricket.** Series, points tables, Test matches, rankings, player and team pages, news, graphs and tickets.
 
-## What it does
+> **Is it real cricket?** The matches, players, rankings, news and tickets are made up, so there is always something live to try. One match is real and marked as real: the 2024 T20 World Cup final, India v South Africa, which you can play back ball by ball.
+
+## Why it stands out
+
+| | What you get | How it is done |
+|---|---|---|
+| **An AI that does not make up scores** | Ask "Who is the top scorer?" and you get the real figure. Ask about someone who is not playing and it says it cannot answer. | The answer is calculated from the stored balls first. AI wording is shown only if every number and full name in it is in the match data. |
+| **You never miss a ball** | Lose your signal in a lift, come back, and every ball you missed arrives in order. | Each ball has a number. Your phone tells the server the last one it saw, and gets the rest. |
+| **An AI line for every ball, for free** | Commentary arrives together with the ball, not seconds later. | One AI request writes the lines for a whole match. If the AI is away, a ready-made line is used, so nothing goes blank. |
+| **Speaks five languages** | Match summaries are read aloud in English, Hindi, Telugu, Tamil and Kannada. The menus come in all five too. | You choose under Account, Languages. |
+| **Works like a phone app** | Add it to your home screen, read the scorecard with no internet, and get wicket alerts while it is closed. | It is a PWA: no app store needed. |
+| **Private by design** | Your email and phone number are never shown to anyone else, not even on the admin panel. | They are encrypted in the database. You can delete your account and everything in it. |
+
+## Try it in two minutes
+
+1. [Open the live app](https://krikbuzz-live-zwq7.onrender.com), tap **Continue**, then tap the live match and watch the score move.
+2. In the match's **Summary**, open **Ask** and try "Who is the top scorer?". Then try "How many runs did Virat Kohli score?". He is not in this match, so it refuses instead of guessing.
+3. Sign up with any email (no code is sent), then guess the next over and say something in the chat.
+4. Turn your internet off and on. The page tells you how old the score is, then every missed ball arrives.
+5. Open **Account** for rankings, dark mode and languages.
+
+To check every required endpoint of the brief: `npm run check -- https://krikbuzz-live-zwq7.onrender.com`
+
+## Everything inside
+
+<p align="center">
+  <img src="docs/rankings-teams.webp" width="24%" alt="Men's ODI team rankings with flags, matches, points and rating">
+  <img src="docs/rankings-players.webp" width="24%" alt="Women's T20I batter rankings with drawn portraits and arrows for places gained or lost">
+  <img src="docs/account.webp" width="24%" alt="Account menu with rankings, fixtures, series and app settings">
+  <img src="docs/dark.webp" width="24%" alt="The live match in the dark theme">
+</p>
 
 | | |
 |---|---|
-| **Live, ball by ball** | Score, commentary, scorecard, partnership and win chance move with every ball. If your connection drops, you get every ball you missed, in order. |
-| **One real match** | The 2024 T20 World Cup final, India v South Africa, played back ball by ball at your own pace. It is kept apart from the simulated matches. Data: [Cricsheet](https://cricsheet.org/), [Open Data Commons Attribution License 1.0](https://opendatacommons.org/licenses/by/1.0/). |
-| **Ask the match** | Type or speak a question. Answers are worked out from the recorded balls of the whole match: either innings, one over, one player, the toss or the ground. A question the data cannot answer is refused, not guessed. |
-| **AI match reports** | A written recap with pictures, and a spoken summary in English, Hindi, Telugu, Tamil and Kannada. |
-| **Predict and climb** | Call the runs in the next over, score points, and watch the leaderboard change live. |
-| **Fan chat** | Live chat with a filter that catches abuse in several languages before anyone sees it. |
-| **The full picture** | Graphs, wagon wheel, pitch map, points tables, head to head, Test matches, player and team pages, rankings. |
-| **On your phone** | Installs to the home screen, opens offline with both innings of the scorecard and the time they were saved, and can send wicket alerts while closed. |
+| **Live match** | Score, commentary, scorecard, partnership and win chance, all moving with every ball |
+| **Ask the match** | Type or speak. Either innings, one over, one player, the toss or the ground |
+| **AI match reports** | A written recap with pictures, and a spoken summary in five languages |
+| **Predict** | 10 points for the right range of runs, 3 for being one away. Guesses lock when the over starts |
+| **Fan chat** | Live, with a filter that catches abuse in several languages before anyone sees it |
+| **Rankings** | Teams, batters, bowlers and all-rounders, men and women, in ODI, T20I and Test (women: ODI and T20I). Made-up figures, not official ones |
+| **Graphs** | Runs per over, wagon wheel, pitch map and more |
+| **Fixtures and series** | The next 20 matches, series by month, points tables, Test matches |
+| **Following** | Pick teams and players. Alerts can be limited to them |
+| **Real match** | The 2024 T20 World Cup final at your own pace. Data: [Cricsheet](https://cricsheet.org/), [Open Data Commons Attribution License 1.0](https://opendatacommons.org/licenses/by/1.0/) |
+| **Your settings** | Light, dark or same as your phone; text size; sounds; which alerts you get; language |
+| **Report a problem** | Goes straight to the admin panel, encrypted in the database |
 
 <p align="center">
-  <img src="docs/graphs.webp" width="30%" alt="Runs per over as a bar graph">
-  <img src="docs/news.webp" width="30%" alt="News written from the matches">
+  <img src="docs/graphs.webp" width="24%" alt="Runs per over as a bar graph">
+  <img src="docs/news.webp" width="24%" alt="News written from the matches">
+  <img src="docs/hindi.webp" width="24%" alt="The Account menu in Hindi">
 </p>
 
 ## The admin panel
@@ -57,7 +91,7 @@ Home shows what is happening, what needs attention, and a map of every section w
 
 - **Cricket:** live match (pause, speed, bowl by hand), coming matches, series, players, rankings.
 - **Content:** news, match reports, a notice for every fan, the welcome screen.
-- **Fans:** members, fan chat, predictions, tickets. Remove a message, stop someone from chatting, delete an account, cancel the bookings of a match.
+- **Fans:** members, fan chat, predictions, tickets, problem reports. Remove a message, stop someone from chatting, delete an account, cancel the bookings of a match.
 - **App:** colours, show and hide, health, security. A part that is switched off closes for everyone at once, on the server too.
 
 It never shows an email, a phone number, a photo or a password. Members are listed by name and user ID.
@@ -97,6 +131,7 @@ Needs Node 24 or newer (it uses the built-in `node:sqlite`). It runs with no key
 | G1 | Two instances through Redis pub/sub | Done, tested on one computer with 2,000 fans. The live site runs one instance |
 | G2 | Innings summary with 3 highlights | Done |
 | Bonus | Wicket alerts, offline app, voice questions | Done |
+| Extra | Rankings by format, dark theme, menus in five languages, problem reports, a real match, admin panel | Done |
 | Extra | Sign in with Google, email code or phone code | Built, off on the live site until its keys are added |
 
 ## How it works
@@ -149,6 +184,7 @@ flowchart LR
 | Accounts | `POST /api/auth/signup` · `POST /api/auth/login` · `GET /api/auth/user-id/:id` (is it free?) |
 | Match | `GET /api/health` · `GET /api/matches` · `GET /api/matches/:id` · `GET /api/matches/:id/balls?since=` (or `?match=` for one whole match) · `WS /ws?matchId=&since=` |
 | Fans | `POST /api/matches/:id/predictions` · `GET .../predictions/me` · `GET .../leaderboard` · `GET, POST .../chat` · `POST .../ask` · `GET .../summary?innings=` |
+| More | `GET /api/rankings` · `POST /api/problems` (5 an hour) |
 | Admin | `POST /api/matches/:id/simulate` with the admin's normal login. Everything under `/api/admin` needs the session from `/admin` |
 
 Errors look like `{ "error": { "code", "message" } }`. Predictions answer 400 if invalid and 409 if locked or repeated. Chat answers 422 if blocked and 429 if too fast. A part that is switched off answers 403 `switched_off`.
@@ -188,13 +224,14 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 
 ## Checked
 
-- 405 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 417 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
 - The whole required contract on the live site, on 24 December 2026. The parts that need no account were checked there again on 25 December, after the audit.
 - A full audit on 25 December 2026: 29 screens on phone and computer sizes with no errors, no text from a name or chat message ever run as code, no known faults in the packages used, and a first screen in about 2 seconds on a slow phone. What it found is fixed and has tests.
-- A second audit the same day: two real servers handing over with no ball or account lost, 30 people signing in at the same second without one late ball, and a history of 58,000 balls trimmed in milliseconds.
+- A final audit on 26 December 2026, on a copy of the finished app: 477 of 477 attack checks refused what they should, 38 screens with no accessibility fault found by axe on phone and computer sizes in light and dark, 3,705 balls recounted with none wrong, 300 fans over two servers with none missed, and every line of the required contract.
+- A second audit on 25 December: two real servers handing over with no ball or account lost, 30 people signing in at the same second without one late ball, and a history of 58,000 balls trimmed in milliseconds.
 
 ## AI usage log
 
@@ -207,6 +244,7 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 | 23 Dec 2026 | Red and white design, account, rankings, player and team pages, wicket alerts, encrypted backup |
 | 24 Dec 2026 | Spoken summaries, graphs, Test matches, admin panel, live checks, commentary for every ball, these documents |
 | 25 Dec 2026 | Full audit of the front end, back end, security and database, and the fixes for what it found |
+| 26 Dec 2026 | Rankings by format, the new Account menu, dark theme, menu translations, problem reports, final audit, this README |
 
 **What AI got wrong, and how it was caught**
 
@@ -217,6 +255,10 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 - It let the innings summary ask the AI even when nobody was watching, which used up a day's allowance overnight. Found in the audit by counting requests.
 - Its sign-in with a code or Google trusted an email that a stranger could have registered first. Found in the audit, before those sign-ins were switched on.
 - Its history table grew for ever, and an update could lose the last minutes. Found in the second audit. The size is now limited, and servers hand over to each other.
+
+- Its new women's rankings table ran off the side of a phone, and a Tamil label covered the word LIVE. Found by looking at screenshots of every page in every language.
+
+The Hindi, Telugu, Tamil and Kannada menu words were written by AI and have not yet been checked by native speakers.
 
 **Inside the app**
 
@@ -237,6 +279,7 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 | `src/ai.js`, `src/llm.js`, `src/commentator.js`, `src/lines.js` | AI, its checks, and commentary for every ball |
 | `src/app.js`, `src/auth.js`, `src/content.js` | Routes, sign-in, and what the admin changed |
 | `src/realmatch.js`, `public/real.js`, `data/` | The real match: its record, the lines made from it, and the playback |
+| `src/ranks.js`, `public/flags.js`, `public/lang.js` | Rankings, their flags, and the menus in four more languages |
 | `src/recap.js`, `src/voice.js`, `src/story.js`, `src/news.js` | Spoken summaries, written recaps and news |
 | `public/` | The app, the service worker and the admin page |
 | `tests/`, `scripts/` | Tests, the contract check and the load test |

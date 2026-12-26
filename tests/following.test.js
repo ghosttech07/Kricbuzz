@@ -54,7 +54,7 @@ test('several players can be read at once, unknown names are skipped, and the li
   const r = await (await call(`/api/players?names=${encodeURIComponent([...names, 'Nobody Here'].join(','))}`)).json();
   assert.deepEqual(r.players.map((p) => p.name), names); assert.ok('ranks' in r.players[0]);
   assert.equal((await call(`/api/players?names=${Array(60).fill('x').join(',')}`)).status, 400);
-  const k = await (await call('/api/rankings')).json(); assert.deepEqual(Object.keys(k.men), ['teams', 'batting', 'bowling', 'allRounders']); assert.equal(k.simulated, true);
+  const k = await (await call('/api/rankings')).json(); assert.deepEqual(Object.keys(k.men.t20i), ['teams', 'batting', 'bowling', 'allRounders']); assert.equal(k.simulated, true);
 });
 
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
@@ -77,8 +77,8 @@ test('a photo must really be a picture, and must be sent already shrunk', async 
 });
 
 test('Account has followed teams, followed players, rankings, a notifications switch and a photo with a 20 MB limit', () => {
-  for (const x of ['#/teams', '#/players', '#/rankings', '#/tickets', '#/ask']) assert.ok(body('moreCard').includes(x), x);
-  assert.match(body('settingsCard'), /setAlerts\(/); assert.match(app, /const PHOTO_MAX = 20 \* 1024 \* 1024/); assert.match(body('pickPhoto'), /file\.size > PHOTO_MAX/);
+  for (const x of ['#/teams', '#/rankings', '#/tickets', '#/ask']) assert.ok(body('moreCard').includes(x), x);
+  assert.match(body('peopleView'), /'#\/players'/); assert.match(body('settingsView'), /setAlerts\(/); assert.match(app, /const PHOTO_MAX = 20 \* 1024 \* 1024/); assert.match(body('pickPhoto'), /file\.size > PHOTO_MAX/);
   for (const p of ['rankings']) assert.match(body('parseRoute'), new RegExp(`'${p}'`));
   assert.match(body('signOut'), /S\.photo = null/);
 });
@@ -99,8 +99,8 @@ test('a tour shows the series being played now: wins, matches played out of the 
   assert.match(body('seriesScore'), /played/); assert.match(body('seriesScore'), /\.short/);
 });
 
-test('Account says just Players and Teams, with nothing under them', () => {
-  assert.match(body('moreCard'), /row\('user', 'Players', null, '#\/players'\)/); assert.match(body('moreCard'), /row\('star', 'Teams', null, '#\/teams'\)/);
+test('Following in Account opens teams and players, one tap apart', () => {
+  assert.match(body('moreCard'), /'Following', null, '#\/teams'\)/); assert.match(body('peopleView'), /\['Teams', '#\/teams', !isP\], \['Players', '#\/players', isP\]/);
   assert.match(body('parseRoute'), /'players'/); assert.match(body('parseRoute'), /'teams'/);
 });
 
@@ -127,16 +127,8 @@ test('trending looks only at the latest matches', async () => {
   assert.deepEqual(t.teams[0], { id: 'india', note: 'Won 20 of last 20' });
 });
 
-test('Tickets, ICC rankings and Ask AI are plain rows with nothing under them', () => {
-  for (const [name, link] of [['Tickets', 'tickets'], ['ICC rankings', 'rankings'], ['Ask AI', 'ask']]) assert.ok(body('moreCard').includes(`'${name}', null, '#/${link}'`), name);
-  assert.match(app, /RANKS = \[\['teams', 'Teams'\]/); assert.match(body('rankingsView'), /not official ICC/); // the page still says where the numbers come from
-});
-
-test('team rankings cover the national sides only, men and women apart, best record first', () => {
-  const m = (a, b, x, y) => ({ matchNo: 1, teams: [{ name: a, runs: x }, { name: b, runs: y }] });
-  const r = rankings([], [], [m('India', 'Australia', 9, 1), m('India', 'England', 9, 1), m('England', 'Australia', 6, 5), m('India Women', 'England Women', 1, 9), m('Mumbai', 'Delhi', 9, 1), m('India U19', 'Japan U19', 9, 1)]);
-  assert.deepEqual(r.men.teams.map((x) => x.name), ['India', 'England', 'Australia']); assert.deepEqual(r.women.teams.map((x) => x.name), ['England Women', 'India Women']);
-  assert.equal(r.men.teams[0].note, 'Won 2 of 2'); assert.ok(r.men.teams[0].rating > r.men.teams[1].rating); assert.equal(r.men.teams[0].slug, 'india');
+test('Tickets, Rankings and Ask AI are plain rows with nothing under them', () => {
+  for (const [name, link] of [['Tickets', 'tickets'], ['Rankings', 'rankings'], ['Ask AI', 'ask']]) assert.ok(body('moreCard').includes(`'${name}', null, '#/${link}'`), name);
 });
 
 test('every month in the series list can be minimized, and stays that way next time', () => {

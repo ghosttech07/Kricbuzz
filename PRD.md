@@ -84,11 +84,11 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 | **P5** | **Points tables** for leagues and tournaments only, with earlier seasons |
 | **P6** | **Head to head** for a series between two sides |
 | **P7** | **Series and Test matches,** men's and women's, by year and month |
-| **P8** | **Players, teams and rankings,** with search and a list of those followed |
-| **P9** | **Account:** details hidden until the owner taps Show, photo, password, signing out other devices, deleting the account, alerts, demo tickets, terms and privacy |
+| **P8** | **Players, teams and rankings,** with search and a list of those followed. Rankings cover teams, batters, bowlers and all-rounders, men (ODI, T20I, Test) and women (ODI, T20I) |
+| **P9** | **Account:** details hidden until the owner taps Show, photo, password, signing out other devices, deleting the account, demo tickets. Its menu also opens fixtures, all series, following, match settings, app theme (light, dark or same as the phone), notification settings, menu languages (English, Hindi, Telugu, Tamil, Kannada), report a problem, terms and privacy |
 | **P10** | **Other ways to sign in:** Google, email code and phone code. Each appears only when its keys are set |
 | **P11** | **Admin panel** at `/admin` with its own sign-in: matches, series, players, rankings, news, match reports, a notice, the welcome screen, members, chat (remove a message or stop a fan from chatting), predictions, ticket totals, colours, health, security, switches for each part of the app, and the pace of the live match |
-| **P12** | **Design:** light, red and white, with four tabs: Matches, News, Play and Account |
+| **P12** | **Design:** light, red and white, with a dark theme for those who pick it, with four tabs: Matches, News, Play and Account |
 
 ## Rules that always hold
 
