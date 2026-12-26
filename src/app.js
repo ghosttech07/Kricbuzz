@@ -653,7 +653,7 @@ export async function createApp(o = {}) {
   app.use('/api/admin', auth.panel); // everything below needs the panel session
   app.post('/api/admin/logout', (req, res) => { noted('Signed out on every device'); store.setMeta('admin_gen', Number(store.getMeta('admin_gen') ?? 0) + 1); res.set('set-cookie', adminCookie(req, '', 0)).sendStatus(204); });
   twoFactor('/api/admin', (_req, res, _u, codes) => { noted('Turned two-factor sign-in on'); res.json({ codes }); });
-  app.get('/api/admin/health', (_req, res) => { const h = look(), m = process.memoryUsage(); res.json({ status: verdict(h.checks), ...h, memoryMb: Math.round(m.rss / 1048576), delayMs: Math.round(delay.percentile(99) / 1e6), fans: hub.size, pool: pool?.status() ?? null, cache: cache.status(), copy: process.env.KB_COPY ?? null, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null, limits }); });
+  app.get('/api/admin/health', (_req, res) => { const h = look(), m = process.memoryUsage(); res.json({ status: verdict(h.checks), ...h, memoryMb: Math.round(m.rss / 1048576), delayMs: Math.round(delay.percentile(99) / 1e6), fans: hub.size, alerts: push.status(), pool: pool?.status() ?? null, cache: cache.status(), copy: process.env.KB_COPY ?? null, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? null, limits }); });
   app.get('/api/admin/errors', (_req, res) => res.json({ errors: errors.list() }));
   app.delete('/api/admin/errors/:errorId', (req, res) => (errors.remove(req.params.errorId) ? res.json({ ok: true }) : err(res, 404, 'not_found', 'That one is already gone')));
   app.delete('/api/admin/errors', (_req, res) => { errors.clear(); noted('Cleared the error list'); res.json({ ok: true }); });
@@ -777,8 +777,15 @@ export async function createApp(o = {}) {
     const { endpoint, wk, start, keys, only } = req.body ?? {};
     if (typeof endpoint !== 'string' || !allowedEndpoint(endpoint)) return err(res, 400, 'invalid_endpoint', 'Not a browser push address');
     if ((keys != null && !goodKeys(keys)) || (only != null && !goodList(only))) return err(res, 400, 'invalid_subscription', 'That subscription is not complete');
+    if (push.ended(endpoint)) return err(res, 410, 'ended', 'That subscription has ended. Make a new one');
     return push.subscribe(endpoint, { wk, start, keys, only }) ? res.status(201).json({ subscribed: true }) : err(res, 503, 'full', 'Alerts are full right now');
   });
+  app.post('/api/push/test', later(async (req, res) => {
+    if (window(pushHits, `t:${req.from}`, 6, 60000)) return err(res, 429, 'rate_limited', 'Too many tests. Try again in a minute');
+    const status = await push.test(str(req.body?.endpoint)); if (status === null) return err(res, 404, 'not_found', 'Turn notifications on first');
+    if (status === 404 || status === 410) return err(res, 410, 'ended', 'That subscription has ended. Make a new one');
+    return status >= 200 && status < 300 ? res.json({ sent: true }) : err(res, 502, 'not_sent', 'The alert service did not take it. Try again soon');
+  }));
   app.post('/api/push/unsubscribe', (req, res) => { push.unsubscribe(str(req.body?.endpoint)); res.sendStatus(204); });
 
   app.use('/api', (_req, res) => err(res, 404, 'not_found', 'No such endpoint'));

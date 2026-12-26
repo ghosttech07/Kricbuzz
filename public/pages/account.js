@@ -1,5 +1,5 @@
 // Account, sign-in, settings, tickets and fixtures. Loaded when one of them is opened, or a moment after the start.
-import { S, applyPrefs, syncPush, h, plural, placeOf, etaEl, $, waiting, openAuth, off, footNote, subHead, liveNo, api, emptyCard, icon, signOut, followsMatch, upcomingCard, toast, tr, setTitle, face, paintNav, slimUser, paintAuth, photoRow, pickPhoto, skel, errBox, loadPreds, loadPhoto, route, alertsOn, setAlerts, WORDS, LANG } from '/app.js';
+import { S, applyPrefs, syncPush, h, plural, placeOf, etaEl, $, waiting, openAuth, off, footNote, subHead, liveNo, api, emptyCard, icon, signOut, followsMatch, upcomingCard, toast, tr, setTitle, face, paintNav, slimUser, paintAuth, photoRow, pickPhoto, skel, errBox, loadPreds, loadPhoto, route, alertsOn, setAlerts, testAlert, WORDS, LANG } from '/app.js';
 import { money, twoLogos, pageHead, listCard, chev, kvRows, tilesCard, num, segBar } from '/pages/shared.js';
 import { fixtureOf } from '/shared/game.js';
 function setPref(k, v) { S.prefs[k] = v; localStorage.setItem('kb_prefs', JSON.stringify(S.prefs)); applyPrefs(); if (['wk', 'start', 'mine'].includes(k)) syncPush(); }
@@ -24,7 +24,7 @@ async function ticketsView() {
 /* ---------- account ---------- */
 /* Tickets and Ask AI are not in the bottom bar, so Account links to them. */
 const menuRow = (ico, title, sub, on) => { const kids = [h('span', { class: 'more-ico' }, icon(ico)), h('span', { class: 'li-m' }, h('b', {}, title), sub ? h('small', {}, sub) : null), chev()]; return typeof on === 'string' ? h('a', { class: 'li', href: on }, kids) : h('button', { class: 'li', type: 'button', onclick: on }, kids); };
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const LANGUAGES = [['en', 'English'], ['hi', 'हिन्दी'], ['te', 'తెలుగు'], ['ta', 'தமிழ்'], ['kn', 'ಕನ್ನಡ']], THEMES = [['light', 'Light', 'The usual Krikbuzz look'], ['dark', 'Dark', 'Easier on the eyes at night'], ['auto', 'Same as my phone', 'Follows the light or dark setting of this device']];
 /** The top of the menu: what there is to open. */
 function moreCard() {
@@ -257,7 +257,7 @@ async function signInView() {
   const say = h('p', { class: 'error', role: 'alert', hidden: true });
   const fail = (m) => { say.textContent = m; say.hidden = false; };
   const draw = () => { clearInterval(timer); say.hidden = true; setTitle(step === 'second' ? 'Two-factor sign-in' : step !== 'code' ? 'Sign in' : ch === 'email' ? 'Check your email' : 'Check your phone'); box.replaceChildren(...(step === 'choose' ? choose() : [form({ password: passwordStep, target: targetStep, code: codeStep, second: secondStep }[step]())])); const f = box.querySelector('input'); if (f) f.focus(); };
-  const choice = (label, sub, ico, on, ok) => h('button', { class: 'signin-opt', type: 'button', disabled: !ok, onclick: on }, h('span', { class: 'signin-ico' }, ico), h('span', {}, h('b', {}, label), h('small', {}, ok ? sub : 'Not available yet')), ok ? h('span', { class: 'chev', 'aria-hidden': 'true' }, '›') : null);
+  const choice = (label, sub, ico, on, ok) => h('button', { class: 'signin-opt', type: 'button', disabled: !ok, onclick: on }, h('span', { class: 'signin-ico' }, ico), h('span', {}, h('b', {}, label), h('small', {}, ok ? sub : 'Coming soon')), ok ? h('span', { class: 'chev', 'aria-hidden': 'true' }, '›') : null);
   /* A fresh deploy has no email, SMS or Google keys yet. Without this, nobody could sign in until they are added. */
   function passwordStep() {
     let making = false;
@@ -273,7 +273,7 @@ async function signInView() {
       } }, nameRow, h('label', { for: 'pEmail' }, 'Email address'), email, h('label', { for: 'pPass' }, 'Password'), pw.box, say, go), swap, cfg.google || cfg.email || cfg.phone ? back('‹ Other ways to sign in', () => { step = 'choose'; draw(); }) : null].filter(Boolean);
   }
   function choose() {
-    if (!cfg.google && !cfg.email && !cfg.phone) return [form(passwordStep()), look()];
+    if (!cfg.google && !cfg.email && !cfg.phone) return [form(passwordStep()), h('section', { class: 'card soon-c', 'aria-label': 'More ways to sign in' }, [[h('b', { class: 'g-mark' }, 'G'), 'Google'], [icon('mail'), 'Email code'], [icon('phone'), 'Phone code']].map(([ico, t]) => h('div', { class: 'li soon' }, h('span', { class: 'more-ico' }, ico), h('span', { class: 'li-m' }, h('b', {}, t)), h('span', { class: 'soon-tag' }, 'Coming soon')))), look()];
     const g = h('div', { class: 'gslot' });
     const googleBtn = cfg.google ? g : choice('Continue with Google', 'Use your Google account', h('b', { class: 'g-mark' }, 'G'), () => {}, false);
     if (cfg.google) loadGoogle().then(() => {
@@ -336,6 +336,7 @@ function settingsView(which) {
     alerts: () => [pageHead('Notification Settings'),
       listCard(h('label', { class: 'li sw-row', for: 'pf-on' }, h('span', { class: 'li-m' }, h('b', {}, 'Turn on notifications'), h('small', {}, 'Off means nothing below is sent')), h('input', { id: 'pf-on', type: 'checkbox', role: 'switch', checked: alertsOn(), onchange: async (e) => { const el = e.target; el.checked = await setAlerts(el.checked); } })),
         sw('wk', 'Wickets'), sw('ms', 'Milestones', 'A batter reaching 25, 50 or 100'), sw('start', 'Match start'), sw('pl', 'Players I follow', 'When they start a match, reach a milestone, take a wicket or get out'), sw('mine', 'Only what I follow', S.follow.length || S.followP.length ? 'Skip matches without my teams or players' : 'Follow a team or player first')),
+      listCard(menuRow('bell', 'Send a test alert', 'Checks that alerts reach this device', async (e) => { const b = e.currentTarget, say = $('#testSay'); b.disabled = true; say.hidden = false; say.textContent = tr('Sending…'); say.textContent = tr(await testAlert()); b.disabled = false; const on = $('#pf-on'); if (on) on.checked = alertsOn(); })), h('p', { id: 'testSay', class: 'test-say', role: 'status', hidden: true }),
       footNote('Wickets and match starts can arrive even when Krikbuzz is closed. The rest arrive while it is open.')],
     language: () => [pageHead('Languages'), choice('Languages', LANGUAGES, WORDS ? LANG : 'en', (k) => { setPref('lang', k); location.reload(); }), footNote('Changes the menus, headings and buttons. Player names, commentary and news stay in English.')],
   };

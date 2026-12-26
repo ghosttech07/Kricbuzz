@@ -20,6 +20,7 @@ export function seal(text, { p256dh, auth }) {
   return Buffer.concat([salt, Buffer.from([0, 0, 16, 0, from.length]), from, c.update(Buffer.from(text)), c.update(Buffer.from([2])), c.final(), c.getAuthTag()]);
 }
 export function goodKeys(k) { try { return typeof k.p256dh === 'string' && typeof k.auth === 'string' && k.p256dh.length < 120 && k.auth.length < 40 && !!seal('', k); } catch { return false; } }
+const QUIET_MS = 3 * 3600_000; // the demo never stops, so a phone whose owner has not opened the app for three hours gets its alerts without a sound
 /** The teams and players a fan wants alerts about. */
 export const goodList = (l) => Array.isArray(l) && l.length <= 120 && l.every((x) => typeof x === 'string' && x.length <= 60);
 
@@ -35,23 +36,39 @@ export function createPush({ store, fetchImpl = globalThis.fetch, now = Date.now
     return `vapid t=${body}.${b64(sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }))}, k=${publicKey}`;
   };
 
+  const dead = new Set(), tally = { sent: 0, failed: 0, lastStatus: null, lastAt: null };
+  /** Sends one alert. Gives back what the push service answered, or 0 when it could not be reached. */
+  async function send({ endpoint, p256dh, auth }, alert) {
+    const kind = alert.test ? 'test' : alert.kind; let status = 0;
+    for (const pause of [0, 1000]) { // the push service gets a second try
+      if (pause) await new Promise((r) => { setTimeout(r, pause); });
+      try {
+        const body = p256dh ? seal(JSON.stringify({ title: alert.title, body: alert.body, tag: alert.tag, ...(alert.quiet ? { quiet: true } : {}), ...(alert.test ? { test: true } : {}) }), { p256dh, auth }) : undefined;
+        // kept for ten minutes for a phone without a signal; the topic makes a newer alert take the place of one still waiting
+        const r = await fetchImpl(endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000), body, headers: { ttl: '600', urgency: 'high', topic: `kb-${kind}`, authorization: header(endpoint), ...(body ? { 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream' } : {}) } });
+        status = r.status; if (status < 500) break;
+      } catch { status = 0; }
+    }
+    if (status === 404 || status === 410) { store.pushDelete(endpoint); if (dead.size > 5000) dead.clear(); dead.add(endpoint); }
+    tally.lastStatus = status; tally.lastAt = now(); tally[status >= 200 && status < 300 ? 'sent' : 'failed']++;
+    return status;
+  }
+
   return {
     publicKey,
     latest: () => last,
-    subscribe: (endpoint, { wk = true, start = false, keys = null, only = null } = {}) => store.pushSave(endpoint, !!wk, !!start, keys, only),
+    status: () => ({ browsers: store.pushCount(), ...tally }),
+    /** The push service said this address has ended. The browser must ask for a new one. */
+    ended: (endpoint) => dead.has(endpoint),
+    subscribe: (endpoint, { wk = true, start = false, keys = null, only = null } = {}) => store.pushSave(endpoint, !!wk, !!start, keys, only, now()),
     unsubscribe: (endpoint) => store.pushDelete(endpoint),
+    /** An alert to one browser, asked for from its own settings page. Null when that browser is not on the list. */
+    async test(endpoint) { const to = store.pushOne(endpoint); return to && send(to, { title: 'Test alert', body: 'Wicket alerts will look like this', tag: 'test', test: true }); },
     /** alert: { kind: 'wicket' | 'start', title, body, tag, about }. `about` names the teams and players in the match, for fans who want only those. Never throws and never blocks the feed. */
     async notify({ about = [], ...alert }) {
-      last = alert;
-      const t = now(), text = JSON.stringify({ title: alert.title, body: alert.body, tag: alert.tag }), due = store.pushDue(alert.kind, t - minGapMs).filter((x) => !x.only || JSON.parse(x.only).some((n) => about.includes(n)));
-      await Promise.all(due.map(async ({ endpoint, p256dh, auth }) => {
-        store.pushSent(endpoint, t);
-        try {
-          const body = p256dh ? seal(text, { p256dh, auth }) : undefined;
-          const r = await fetchImpl(endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000), body, headers: { ttl: '60', urgency: 'high', authorization: header(endpoint), ...(body ? { 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream' } : {}) } });
-          if (r.status === 404 || r.status === 410) store.pushDelete(endpoint);
-        } catch { /* a push service being down is not our problem to retry: the next wicket will do */ }
-      }));
+      last = alert; const t = now(), start = alert.kind === 'start'; // a start comes once a match, so it neither waits for the gap nor holds back the next wicket
+      const due = store.pushDue(alert.kind, start ? t : t - minGapMs).filter((x) => !x.only || JSON.parse(x.only).some((n) => about.includes(n)));
+      await Promise.all(due.map((x) => { if (!start) store.pushSent(x.endpoint, t); return send(x, { ...alert, quiet: t - x.seen_at > QUIET_MS }); }));
     },
   };
 }

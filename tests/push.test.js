@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPublicKey, verify } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { Store } from '../src/store.js';
 import { createPush, allowedEndpoint } from '../src/push.js';
 import { createApp } from '../src/app.js';
@@ -59,4 +60,35 @@ test('the push routes accept a browser subscription and refuse other addresses',
     assert.equal((await post('/unsubscribe', { endpoint: EP })).status, 204);
     assert.equal((await (await fetch(`${base}/latest`)).json()).alert.kind, 'start', 'the toss at startup is the latest alert');
   } finally { await ctx.close(); }
+});
+
+test('a match start never holds back the wicket after it, and an alert waits ten minutes for a phone without a signal', async () => {
+  const a = rig(); a.push.subscribe(EP, { wk: true, start: true });
+  await a.push.notify({ ...wicket, kind: 'start' }); a.tick(5000); await a.push.notify(wicket); assert.equal(a.calls.length, 2);
+  assert.equal(a.calls[1].init.headers.ttl, '600'); assert.equal(a.calls[1].init.headers.topic, 'kb-wicket'); assert.equal(a.push.status().sent, 2);
+});
+
+test('a push service that is down gets a second try', async () => {
+  const seen = [], push = createPush({ store: new Store(), fetchImpl: async () => { seen.push(1); if (seen.length === 1) throw new Error('down'); return { status: 201 }; } });
+  push.subscribe(EP, { wk: true }); await push.notify(wicket); assert.equal(seen.length, 2); assert.equal(push.status().sent, 1);
+});
+
+test('an ended subscription is reported, so the browser makes a new one', async () => {
+  let status = 201; const ctx = await createApp({ autosim: false, llm: null, pushFetch: async () => ({ status }) }); await ctx.listen(0, '127.0.0.1');
+  const post = async (path, body) => { const r = await fetch(`http://127.0.0.1:${ctx.server.address().port}/api/push${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return [r.status, (await r.json()).error?.code]; };
+  try {
+    assert.deepEqual(await post('/test', { endpoint: EP }), [404, 'not_found'], 'only a browser on the list gets a test');
+    await post('/subscribe', { endpoint: EP, wk: true }); assert.equal((await post('/test', { endpoint: EP }))[0], 200);
+    status = 410; assert.deepEqual(await post('/test', { endpoint: EP }), [410, 'ended']); assert.deepEqual(await post('/subscribe', { endpoint: EP, wk: true }), [410, 'ended']); assert.equal((await post('/subscribe', { endpoint: `${EP}2`, wk: true }))[0], 201);
+    for (let i = 0; i < 4; i++) await post('/test', { endpoint: EP }); assert.equal((await post('/test', { endpoint: EP }))[0], 429);
+  } finally { await ctx.close(); }
+});
+
+test('the phone sounds for an alert when the app is closed, stays quiet when it is on screen, and always shows it', async () => {
+  const on = {}, shown = [], told = []; let pages = [];
+  const self = { addEventListener: (k, f) => { on[k] = f; }, clients: { matchAll: async () => pages }, registration: { showNotification: async (t, o) => { shown.push(o.silent); } } };
+  new Function('self', 'caches', 'fetch', 'location', readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'))(self, {}, null, { origin: 'http://kb' });
+  const push = async (x) => { let p; on.push({ data: { json: () => x }, waitUntil: (y) => { p = y; } }); await p; };
+  await push(wicket); await push({ ...wicket, quiet: true }); pages = [{ visibilityState: 'visible', postMessage: (m) => told.push(m.type) }]; await push(wicket); await push({ ...wicket, test: true });
+  assert.deepEqual(shown, [false, true, true, false]); assert.deepEqual(told, ['test-alert']);
 });

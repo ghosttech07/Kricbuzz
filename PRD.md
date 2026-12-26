@@ -49,8 +49,8 @@ When a match is on, very many fans open the same screen at the same second. The 
 |---|---|---|---|
 | **G1** | Two instances of the live hub through Redis pub/sub | Fans on both instances get every ball in order, and still do if Redis stops | `hub`, `two-servers` |
 | **G2** | AI innings summary | Exactly 3 highlights when an innings ends, each checked against the data | `contract`, `ai`, `ai-share` |
-| **Bonus** | Alerts for wickets | They arrive with the app closed, silently, at most one every two minutes, and only for followed teams if the fan chose that | `push`, `bonus` |
-| **Bonus** | Works offline | The app opens without a connection and shows both innings of the scorecard as the fan last saw them, with the time | `layout`, `bonus` |
+| **Bonus** | Alerts for wickets | They arrive with the app closed, with a sound, at most one every two minutes, and only for followed teams if the fan chose that. A test alert in the settings shows whether they reach the phone | `push`, `bonus` |
+| **Bonus** | Works offline | The app opens without a connection and shows both innings of the scorecard as the fan last saw them, with the time. A page that needs the internet says so and opens by itself once it is back | `layout`, `bonus` |
 | **Bonus** | Ask by voice | A fan can speak a question where the browser supports it, sees the words as they are heard, and hears the answer | `bonus`, and on a phone by hand |
 
 Test names are files in `tests/`, without `.test.js`.
@@ -89,7 +89,7 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 | **P10** | **Other ways to sign in:** Google, email code and phone code. Each appears only when its keys are set |
 | **P11** | **Admin panel** at `/admin` with its own sign-in: matches, series, players, rankings, news, match reports, a notice, the welcome screen, members, chat (remove a message or stop a fan from chatting), predictions, ticket totals, colours, health, security, switches for each part of the app, and the pace of the live match |
 | **P12** | **Design:** light, red and white, with a dark theme for those who pick it, with four tabs: Matches, News, Play and Account |
-| **P13** | **Two-factor sign-in** with an authenticator app, optional for each fan and for the admin, with backup codes. Built, on hold: shown as "Coming soon" |
+| **P13** | **Two-factor sign-in** with an authenticator app, optional for each fan and for the admin, with backup codes. Built, on hold: shown as "Coming soon", like sign-in with Google, an email code or a phone code |
 | **P14** | **Quick and clear:** the start loads only what it needs, chat and predictions show at once, form mistakes are named under each box, pages show grey shapes while loading and slide in |
 | **P15** | **Running it:** health checks, an error list without personal details, features shown to some fans first, limits on every endpoint, several copies behind a load balancer |
 

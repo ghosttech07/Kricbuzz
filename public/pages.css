@@ -375,3 +375,9 @@ a.inns-b{display:grid;place-items:center;text-decoration:none}
 .key{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}.spare{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:0 0 16px;padding:14px 14px 14px 38px;border:1px solid var(--m-bd,#d9dce7);border-radius:12px;font:600 15px/24px ui-monospace,Consolas,monospace}
 :root:root body.mp .signin-form .code-in.long{font-size:20px;letter-spacing:.08em}
 .li.soon{cursor:default}.soon-tag{flex:none;margin-left:auto;color:var(--m-mute);font-size:13px;font-weight:600;white-space:nowrap}
+.cut{padding:32px 24px;text-align:center}.cut+.cut,.cut~.cut{display:none}.cut-ico{display:inline-grid;place-items:center;width:72px;height:72px;border-radius:50%;background:var(--brand-bg);color:var(--m-red)}.cut-ico .ic{width:36px;height:36px}
+.cut h2{margin:16px 0 4px;font-size:20px;color:var(--m-ink)}.cut p{max-width:34ch;margin:0 auto;color:var(--m-mute);font-size:15px;line-height:22px}.cut .btn{min-width:160px}
+.cut-bar{display:block;position:relative;overflow:hidden;width:160px;height:4px;margin:20px auto;border-radius:2px;background:var(--brand-bg)}.cut-bar::after{content:"";position:absolute;inset:0 60% 0 0;border-radius:2px;background:var(--m-red);animation:cut 1.4s ease-in-out infinite alternate}@keyframes cut{to{transform:translateX(150%)}}
+.sk-slow{margin:12px 0;text-align:center;color:var(--m-mute);font-size:14px;visibility:hidden;animation:slow 0s 6s forwards}.sk~.sk .sk-slow{display:none}@keyframes slow{to{visibility:visible}}
+.test-say{margin:0 4px 12px;color:var(--m-ink);font-size:14px;line-height:20px}.soon-c{padding:4px 0}
+@media (prefers-reduced-motion:reduce){.cut-bar::after{animation:none;inset:0}}

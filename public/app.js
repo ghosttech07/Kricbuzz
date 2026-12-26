@@ -94,8 +94,8 @@ const moved = (async () => {
 })();
 async function api(path, { method = 'GET', body } = {}) {
   await moved; const who = S.user?.id;
-  const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...OWN }, body: body ? JSON.stringify(body) : undefined }).catch(() => { throw Object.assign(new Error('No connection. Check your internet'), { known: true }); });
-  const data = await res.json().catch(() => ({}));
+  const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json', ...OWN }, body: body ? JSON.stringify(body) : undefined }).catch(() => { S.cut = true; throw Object.assign(new Error('No connection. Check your internet'), { known: true }); });
+  S.cut = [502, 503, 504].includes(res.status); const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.error?.code === 'unauthorized' && who && S.user?.id === who) signOut('You were signed out. Sign in again'); // the session ended on the server
   if (!res.ok) throw Object.assign(new Error(data.error?.message || `Request failed (${res.status})`), { status: res.status, code: data.error?.code, retry: res.headers.get('retry-after'), known: true });
   return data;
@@ -268,9 +268,14 @@ const skel = (kind = 'cards') => {
     rows: () => h('div', { class: 'sk-c' }, many(6, (k) => h('div', { class: 'sk-r' }, dot(), h('span', {}, bar([55, 40, 62, 48, 58, 44][k], 14), bar(30, 10))))),
     table: () => h('div', { class: 'sk-c' }, many(7, (k) => h('div', { class: 'sk-t' }, bar(k ? 42 : 25), bar(8), bar(8), bar(8)))),
     text: () => h('div', { class: 'sk-c' }, bar(70, 20), bar(100), bar(96), bar(98), bar(60)) }[kind]();
-  return h('div', { class: 'sk', role: 'status', 'aria-busy': 'true', 'aria-label': 'Loading' }, shape);
+  return h('div', { class: 'sk', role: 'status', 'aria-busy': 'true', 'aria-label': 'Loading' }, shape, h('p', { class: 'sk-slow' }, 'Still loading. Your connection looks slow.'));
 };
-const errBox = (msg, retry) => h('div', { class: 'error', role: 'alert' }, msg, ' ', h('button', { class: 'btn', style: 'margin-left:8px', onclick: retry }, 'Try again'));
+/** No internet, or the server cannot be reached: a page of its own that opens what was asked for as soon as the connection is back. */
+const cutBox = (retry) => { const off_ = navigator.onLine === false; return h('section', { class: 'card cut', role: 'alert' }, h('span', { class: 'cut-ico' }, icon('nonet')), h('h2', {}, off_ ? 'No internet' : 'Can’t reach Krikbuzz'), h('p', {}, off_ ? 'Check your Wi-Fi or mobile data. This page opens by itself when you are back online.' : 'The connection is slow or was cut. This page opens by itself as soon as it works again.'), h('span', { class: 'cut-bar', 'aria-hidden': 'true' }), h('button', { class: 'btn primary cut-go', type: 'button', onclick: retry }, 'Try again')); };
+let trying = false;
+async function tryAgain() { const all = [...document.querySelectorAll('.cut-go')]; if (!all.length || trying || document.hidden || navigator.onLine === false) return; trying = true; try { if ((await fetch('/api/health', { cache: 'no-store' })).ok) { S.cut = false; all.forEach((b) => b.isConnected && b.click()); } } catch { /* still cut off */ } trying = false; }
+setInterval(tryAgain, 4000); addEventListener('online', () => setTimeout(tryAgain, 300));
+const errBox = (msg, retry) => (navigator.onLine === false || S.cut) ? cutBox(retry) : h('div', { class: 'error', role: 'alert' }, msg, ' ', h('button', { class: 'btn', style: 'margin-left:8px', onclick: retry }, 'Try again'));
 
 const upcomingNos = () => { const nos = [1, 2, 3, 4, 5, 6].map((k) => liveNo() + k), fav = nos.filter(followsMatch); return [...fav, ...nos.filter((n) => !followsMatch(n))].slice(0, Math.max(3, fav.length)); };
 function homeView() {
@@ -285,6 +290,7 @@ const waiting = (what = 'the match') => (S.loadErr && !S.m ? errBox(`Couldn't lo
 function renderHomeLive() { const s = $('#liveSlot'); if (s) s.replaceChildren(S.m ? liveCard({ small: true }) : waiting('the live match')); }
 function renderHomeBody() {
   const body = $('#homeBody'); if (!body) return;
+  if (S.loadErr && !S.m && !S.results?.length && (S.cut || navigator.onLine === false)) return body.replaceChildren(cutBox(() => { load(); fetchResults(); })); // one message, not one for every section
   const f = S.filter, parts = [noticeCard()];
   if (f === 'all') parts.push(subHead('Series', h('a', { class: 'link', href: '#/series' }, 'See all')), h('div', { class: 'series-row' }, currentSeries(Date.now(), S.m ? seriesOf(liveNo()).slug : null).map((x) => h('a', { class: 'series-chip', href: `#/series/${x.slug}` }, x.on ? null : h('small', {}, `From ${dayMonth(x.start)}`), x.name)), testsOn(Date.now()).map((x) => h('a', { class: 'series-chip', href: `#/tests/${x.slug}/${x.year}` }, x.name))));
   if (f === 'all' || f === 'live') parts.push(subHead('Live'), h('div', { id: 'liveSlot' }));
@@ -557,10 +563,23 @@ async function syncPush() {
     const { key } = await api('/push/key'), mine = sub?.options?.applicationServerKey;
     if (mine && btoa(String.fromCharCode(...new Uint8Array(mine))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') !== key) { await sub.unsubscribe(); sub = null; } // made for a server that has since been set up again
     sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    await api('/push/subscribe', { method: 'POST', body: { endpoint: sub.endpoint, keys: sub.toJSON().keys, wk: S.prefs.wk, start: S.prefs.start, only: S.prefs.mine ? [...S.follow, ...S.followP].slice(0, 120) : null } }); return true;
+    const save = () => api('/push/subscribe', { method: 'POST', body: { endpoint: sub.endpoint, keys: sub.toJSON().keys, wk: S.prefs.wk, start: S.prefs.start, only: S.prefs.mine ? [...S.follow, ...S.followP].slice(0, 120) : null } });
+    try { await save(); } catch (e) { if (e.code !== 'ended') throw e; await sub.unsubscribe(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); await save(); } // the push service had ended it: a new one takes its place
+    return true;
   };
   for (const pause of [0, 3000, 8000]) { if (pause) await new Promise((r) => setTimeout(r, pause)); try { return await once(); } catch { /* the push service can be slow the first time */ } }
   return false; // no push service here: alerts still work while the app is open
+}
+/** Sends one real alert through the push service to this very device, and gives back in words how far it got. */
+async function testAlert() {
+  if (!alertsOn() && !(await setAlerts(true))) return canNotify ? 'Notifications are blocked. Allow them for this site in your browser settings' : noAlerts();
+  if (!(await syncPush())) return 'This browser could not set up alerts for when the app is closed. Chrome on Android works, or an iPhone with Krikbuzz on the Home Screen';
+  let heard_, late; const came = new Promise((done) => { heard_ = (e) => { if (e.data?.type === 'test-alert') done(true); }; navigator.serviceWorker.addEventListener('message', heard_); late = setTimeout(() => done(false), 20000); }); navigator.serviceWorker.startMessages?.();
+  try {
+    const send = async () => api('/push/test', { method: 'POST', body: { endpoint: (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.endpoint } });
+    try { await send(); } catch (e) { if (e.code !== 'ended') throw e; await syncPush(); await send(); }
+    return (await came) ? 'It arrived on this device. If you did not see or hear it, allow notifications and sound for your browser in the phone’s own settings, and check Do Not Disturb' : 'It was sent, but has not reached this device. Turn off battery saver for your browser, check the connection and try again';
+  } catch (e) { return e.message; } finally { clearTimeout(late); navigator.serviceWorker.removeEventListener('message', heard_); }
 }
 /** Where alerts cannot be shown: on an iPhone they need the app on the Home Screen first. */
 const noAlerts = () => (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? 'On an iPhone, first add Krikbuzz to your Home Screen, then open it from there' : 'This browser cannot show notifications');
@@ -578,7 +597,7 @@ const recent = (b) => !b.ts || Date.now() - b.ts < 60000; // balls replayed afte
 async function alertUser(title, body, tag) {
   // no on-screen pop-up: match events show in the feed. Only a system notification, if the bell is on
   if (!S.alerts || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const o = { body, tag, silent: true };
+  const o = { body, tag, silent: !document.hidden }; // a sound only when the app is not on the screen
   try { (await navigator.serviceWorker?.ready)?.showNotification(title, o); } catch { new Notification(title, o); }
 }
 let actx;
@@ -704,4 +723,4 @@ paintAuth();
  loadPhoto();
 Promise.all([load(), fetchResults()]).then(connect); // not awaited: the pages that load later need this file to be finished
 (window.requestIdleCallback ?? ((f) => setTimeout(f, 1500)))(() => { if (!navigator.connection?.saveData) rest(); }, { timeout: 4000 });
-export { h, avatar, teamBy, S, plural, card, subHead, emptyCard, repaint, openAuth, api, MATCH, toast, loadPreds, footNote, skel, go, icon, off, setTitle, applyPrefs, syncPush, placeOf, etaEl, $, waiting, liveNo, signOut, followsMatch, upcomingCard, tr, face, paintNav, slimUser, paintAuth, photoRow, pickPhoto, errBox, loadPhoto, route, alertsOn, setAlerts, WORDS, LANG, following, followingP, nowText, yearOf, dayMonth, miniScore, testsOn, resultCard, testCard, testDates, testBadge, testRows, testLine, realSides, teamBox, badgeEl, liveCard, RANKS, formatsOf, loadBoard, renderTabs, tabList, setBadge, renderMatch, selectTab, matchLabel, setBar, setTeams, fetchResults, fitTabs, resultSides, unknownTeam, load, panelKey, MORE, TAB_NAME, loadPrev, sc, gone, recapPlayer, initial, bubble, appendChat, sent, matchNoNow };
+export { h, avatar, teamBy, S, plural, card, subHead, emptyCard, repaint, openAuth, api, MATCH, toast, loadPreds, footNote, skel, go, icon, off, setTitle, applyPrefs, syncPush, placeOf, etaEl, $, waiting, liveNo, signOut, followsMatch, upcomingCard, tr, face, paintNav, slimUser, paintAuth, photoRow, pickPhoto, errBox, loadPhoto, route, alertsOn, setAlerts, testAlert, WORDS, LANG, following, followingP, nowText, yearOf, dayMonth, miniScore, testsOn, resultCard, testCard, testDates, testBadge, testRows, testLine, realSides, teamBox, badgeEl, liveCard, RANKS, formatsOf, loadBoard, renderTabs, tabList, setBadge, renderMatch, selectTab, matchLabel, setBar, setTeams, fetchResults, fitTabs, resultSides, unknownTeam, load, panelKey, MORE, TAB_NAME, loadPrev, sc, gone, recapPlayer, initial, bubble, appendChat, sent, matchNoNow };

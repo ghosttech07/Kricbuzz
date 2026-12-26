@@ -6,9 +6,9 @@
 
 **Follow a cricket match ball by ball, ask it anything, and get answers the scorebook can prove.**
 
-[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Try it in two minutes](#try-it-in-two-minutes) · [Why it stands out](#why-it-stands-out) · [Run it yourself](#quick-start) · [Requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
+[Open the live app](https://krikbuzz-live-zwq7.onrender.com) · [Try it in two minutes](#try-it-in-two-minutes) · [Why it stands out](#why-it-stands-out) · [Run it yourself](#quick-start) · [What comes next](#limits-and-what-comes-next) · [Requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
 
-![Node 24+](https://img.shields.io/badge/Node-24%2B-11713f) ![No build step](https://img.shields.io/badge/build_step-none-d3122e) ![WebSocket](https://img.shields.io/badge/realtime-WebSocket-151a2d) ![PWA](https://img.shields.io/badge/PWA-installable-151a2d) ![417 tests](https://img.shields.io/badge/tests-417_passing-11713f)
+![Node 24+](https://img.shields.io/badge/Node-24%2B-11713f) ![No build step](https://img.shields.io/badge/build_step-none-d3122e) ![WebSocket](https://img.shields.io/badge/realtime-WebSocket-151a2d) ![PWA](https://img.shields.io/badge/PWA-installable-151a2d) ![448 tests](https://img.shields.io/badge/tests-448_passing-11713f)
 
 </div>
 
@@ -46,8 +46,8 @@ Krikbuzz Live is a website you can use like an app. It does four things:
 1. [Open the live app](https://krikbuzz-live-zwq7.onrender.com), tap **Continue**, then tap the live match and watch the score move.
 2. In the match's **Summary**, open **Ask** and try "Who is the top scorer?". Then try "How many runs did Virat Kohli score?". He is not in this match, so it refuses instead of guessing.
 3. Sign up with any email (no code is sent), then guess the next over and say something in the chat.
-4. Turn your internet off and on. The page tells you how old the score is, then every missed ball arrives.
-5. Open **Account** for rankings, dark mode and languages.
+4. Turn your internet off. The scorecard stays, with the time of the last score, and pages that need the internet say so. Turn it on again: they open by themselves and every missed ball arrives.
+5. Open **Account** for rankings, dark mode and languages. Under **Notification Settings**, **Send a test alert** shows whether wicket alerts reach your phone.
 
 To check every required endpoint of the brief: `npm run check -- https://krikbuzz-live-zwq7.onrender.com`
 
@@ -130,9 +130,9 @@ Needs Node 24 or newer (it uses the built-in `node:sqlite`). It runs with no key
 | M7 | Phone layout, loading, empty and error states, keyboard and screen-reader basics | Done |
 | G1 | Two instances through Redis pub/sub | Done, tested on one computer with 2,000 fans. The live site runs one instance |
 | G2 | Innings summary with 3 highlights | Done |
-| Bonus | Wicket alerts, offline app, voice questions | Done |
+| Bonus | Wicket alerts, offline app with a no-internet screen, voice questions | Done |
 | Extra | Rankings by format, dark theme, menus in five languages, problem reports, a real match, admin panel | Done |
-| Extra | Sign in with Google, email code or phone code | Built, off on the live site until its keys are added |
+| Extra | Sign in with Google, an email code or a phone code; two-factor sign-in | Built and tested, on hold. The app shows them as "Coming soon" |
 
 ## How it works
 
@@ -178,7 +178,7 @@ flowchart LR
 | **Load balancer** | `npm run balance` starts several copies with one in front. A fan stays on one copy, and moves when it stops. The free Render plan runs one copy, so there it is not in use |
 | **Health checks** | `/api/health` says the server is up. `/api/health/ready` checks the database, live match, Redis, AI and backup |
 | **Error tracking** | Faults in the app or on the server are grouped in the admin panel, with emails, phones and tokens removed first |
-| **In the app** | A chat message or prediction shows at once and is taken back if refused. Mistakes in a form are named under each box. Grey shapes show what is coming, and pages slide in (not for people who asked for less motion) |
+| **In the app** | A chat message or prediction shows at once and is taken back if refused. Mistakes in a form are named under each box. Grey shapes show what is coming, a slow connection is named after six seconds, and with no internet a page says so and opens by itself later. Pages slide in (not for people who asked for less motion) |
 
 ## Security and privacy
 
@@ -245,15 +245,18 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 
 ## Checked
 
-- 444 automatic tests: unit, contract, security and live connections. `npm test` runs them.
-- 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
-- 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
-- Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.
-- The whole required contract on the live site, on 24 December 2026. The parts that need no account were checked there again on 25 December, after the audit.
-- A full audit on 25 December 2026: 29 screens on phone and computer sizes with no errors, no text from a name or chat message ever run as code, no known faults in the packages used, and a first screen in about 2 seconds on a slow phone. What it found is fixed and has tests.
-- A final audit on 26 December 2026, on a copy of the finished app: 477 of 477 attack checks refused what they should, 38 screens with no accessibility fault found by axe on phone and computer sizes in light and dark, 3,705 balls recounted with none wrong, 300 fans over two servers with none missed, and every line of the required contract.
-- After the speed and security additions of 26 December: 517 of 517 attack checks, 40 screens with no accessibility fault found by axe in five sizes, the required contract through the load balancer (16 of 16), and 60 fans moved without a missing ball when their copy was stopped.
-- A second audit on 25 December: two real servers handing over with no ball or account lost, 30 people signing in at the same second without one late ball, and a history of 58,000 balls trimmed in milliseconds.
+| | Result |
+|---|---|
+| **Automatic tests** | 448, all passing: unit, contract, security and live connections (`npm test`) |
+| **Required contract** | Every line, on the live site on 24 December 2026. The parts that need no account are checked there again after each update |
+| **Missed balls** | None. 2,000 connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: 95% of balls arrived within 30 ms, the slowest in 68 ms |
+| **The free live site** | 50 connections for 40 seconds: no missed balls, everyone within 0.1 seconds of each other |
+| **Updates** | Two servers hand over without losing a ball or an account. On the live site the longest pause during an update was 14 seconds |
+| **Attack checks** | 517 of 517 refused what they should, on a copy of the app |
+| **Accessibility** | 40 screens in phone and computer sizes, light and dark, in five languages: axe found no fault |
+| **Score arithmetic** | 3,705 balls recounted, none wrong |
+| **By people** | Voice questions and the home-screen app on a real phone; the spoken summaries and menu words by people who read the languages |
+| **Wicket alerts** | Sent through Google's push service to a real Chrome browser with the app closed: shown, with sound |
 
 ## AI usage log
 
@@ -266,7 +269,7 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 | 23 Dec 2026 | Red and white design, account, rankings, player and team pages, wicket alerts, encrypted backup |
 | 24 Dec 2026 | Spoken summaries, graphs, Test matches, admin panel, live checks, commentary for every ball, these documents |
 | 25 Dec 2026 | Full audit of the front end, back end, security and database, and the fixes for what it found |
-| 26 Dec 2026 | Rankings by format, the new Account menu, dark theme, menu translations, problem reports, final audit, this README |
+| 26 Dec 2026 | Rankings by format, the new Account menu, dark theme, menu translations, problem reports, final audit, speed and security additions, wicket alert repairs, no-internet screen, this README |
 
 **What AI got wrong, and how it was caught**
 
@@ -277,10 +280,10 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 - It let the innings summary ask the AI even when nobody was watching, which used up a day's allowance overnight. Found in the audit by counting requests.
 - Its sign-in with a code or Google trusted an email that a stranger could have registered first. Found in the audit, before those sign-ins were switched on.
 - Its history table grew for ever, and an update could lose the last minutes. Found in the second audit. The size is now limited, and servers hand over to each other.
-
+- Its wicket alerts were silent, expired after a minute and could be held back by a "match starting" alert, so a phone could seem to get none. Found by the project owner on a real phone, then traced one step at a time.
 - Its new women's rankings table ran off the side of a phone, and a Tamil label covered the word LIVE. Found by looking at screenshots of every page in every language.
 
-The Hindi, Telugu, Tamil and Kannada menu words were written by AI and have not yet been checked by native speakers.
+The Hindi, Telugu, Tamil and Kannada menu words were written by AI and looked over by a reader of the languages. The few lines about test alerts and lost internet came after that.
 
 **Inside the app**
 
@@ -309,4 +312,22 @@ The Hindi, Telugu, Tamil and Kannada menu words were written by AI and have not 
 
 ## Alerts while the app is closed
 
-The bell on a match subscribes the browser to web push. Wickets (and match starts, if switched on in settings) arrive with Krikbuzz closed, silently, at most once every two minutes per browser. The words are encrypted for that one browser, and "Only what I follow" is respected. No key setup is needed: the signing key is created on first run and kept in the database, and browsers re-subscribe on their next visit if the database is reset. Only the addresses of the four browser push services are accepted. On iPhone, the app has to be added to the home screen first.
+Tap the bell on a match, or turn notifications on under Account, Notification Settings.
+
+- **When:** wickets arrive with Krikbuzz closed, at most one every two minutes. Match starts can be switched on too. "Only what I follow" is respected.
+- **Sound:** an alert sounds when the app is closed and is silent while it is on the screen. The demo never stops, so after three hours without opening the app the alerts go on without a sound.
+- **Weak signal:** an alert waits up to ten minutes for the phone, and a newer one takes its place.
+- **Check it:** **Send a test alert** goes the whole way through the push service and says whether it arrived.
+- **iPhone:** add the app to the home screen first and open it from there.
+
+The words are encrypted for that one browser. No key setup is needed: the signing key is made on the first run and kept in the database. If the database is reset, or the push service ends a subscription, the browser makes a new one at its next visit. Only the addresses of the four browser push services are accepted.
+
+## Limits and what comes next
+
+| Today | Next |
+|---|---|
+| The live match is simulated | Connect a licensed live score feed. The simulator is one file, and everything after it only needs balls with a `seq` |
+| One server and SQLite on a free plan | Postgres and several copies behind the load balancer that is already here |
+| Free AI models with a daily limit; stand-in lines fill the gaps | A paid model, once there are enough fans to need it |
+| Google, email code, phone code and two-factor sign-in are on hold | Add their keys and switch them on |
+| Free hosting may restart the app; it comes back with its data in seconds | A paid plan with its own disk |

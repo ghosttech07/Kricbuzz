@@ -78,6 +78,7 @@ export class Store {
     this.db.exec(SCHEMA);
     const push = new Set(this.db.prepare('PRAGMA table_info(push_subs)').all().map((c) => c.name));
     for (const c of ['p256dh', 'auth', 'only']) if (!push.has(c)) this.db.exec(`ALTER TABLE push_subs ADD COLUMN ${c} TEXT`);
+    if (!push.has('seen_at')) this.db.exec('ALTER TABLE push_subs ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0'); // when the fan last opened the app
     const have = new Set(this.db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
     for (const c of ['phone', 'email_enc', 'phone_enc', 'phone_hash']) if (!have.has(c)) this.db.exec(`ALTER TABLE users ADD COLUMN ${c} TEXT`);
     if (!have.has('token_v')) this.db.exec('ALTER TABLE users ADD COLUMN token_v INTEGER NOT NULL DEFAULT 0');
@@ -113,12 +114,14 @@ export class Store {
   photoMark() { const r = this.q('SELECT COUNT(*) n, COALESCE(MAX(updated_at),0) at FROM photos').get(); return `${r.n}.${r.at}`; }
 
   /* meta */
-  pushSave(endpoint, wk, start, keys = null, only = null) { // capped, so nobody can fill the table with invented addresses
+  pushSave(endpoint, wk, start, keys = null, only = null, at = Date.now()) { // capped, so nobody can fill the table with invented addresses
     if (this.q('SELECT COUNT(*) n FROM push_subs').get().n >= 5000 && !this.q('SELECT 1 FROM push_subs WHERE endpoint=?').get(endpoint)) return false;
-    this.q('INSERT INTO push_subs(endpoint,wk,start,p256dh,auth,only) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET wk=excluded.wk, start=excluded.start, p256dh=excluded.p256dh, auth=excluded.auth, only=excluded.only').run(endpoint, wk ? 1 : 0, start ? 1 : 0, keys?.p256dh ?? null, keys?.auth ?? null, only?.length ? JSON.stringify(only) : null); return true;
+    this.q('INSERT INTO push_subs(endpoint,wk,start,p256dh,auth,only,seen_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET wk=excluded.wk, start=excluded.start, p256dh=excluded.p256dh, auth=excluded.auth, only=excluded.only, seen_at=excluded.seen_at').run(endpoint, wk ? 1 : 0, start ? 1 : 0, keys?.p256dh ?? null, keys?.auth ?? null, only?.length ? JSON.stringify(only) : null, at); return true;
   }
   pushDelete(endpoint) { this.q('DELETE FROM push_subs WHERE endpoint=?').run(endpoint); }
-  pushDue(kind, before) { return this.q(`SELECT endpoint,p256dh,auth,only FROM push_subs WHERE ${kind === 'start' ? 'start' : 'wk'}=1 AND sent_at<=?`).all(before); }
+  pushDue(kind, before) { return this.q(`SELECT endpoint,p256dh,auth,only,seen_at FROM push_subs WHERE ${kind === 'start' ? 'start' : 'wk'}=1 AND sent_at<=?`).all(before); }
+  pushOne(endpoint) { return this.q('SELECT endpoint,p256dh,auth,only,seen_at FROM push_subs WHERE endpoint=?').get(endpoint) ?? null; }
+  pushCount() { return this.q('SELECT COUNT(*) n FROM push_subs').get().n; }
   pushSent(endpoint, at) { this.q('UPDATE push_subs SET sent_at=? WHERE endpoint=?').run(at, endpoint); }
   getMeta(k) { return this.q('SELECT value FROM meta WHERE key=?').get(k)?.value ?? null; }
   setMeta(k, v) { this.q('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v)); }
