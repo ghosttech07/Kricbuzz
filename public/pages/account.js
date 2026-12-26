@@ -24,7 +24,7 @@ async function ticketsView() {
 /* ---------- account ---------- */
 /* Tickets and Ask AI are not in the bottom bar, so Account links to them. */
 const menuRow = (ico, title, sub, on) => { const kids = [h('span', { class: 'more-ico' }, icon(ico)), h('span', { class: 'li-m' }, h('b', {}, title), sub ? h('small', {}, sub) : null), chev()]; return typeof on === 'string' ? h('a', { class: 'li', href: on }, kids) : h('button', { class: 'li', type: 'button', onclick: on }, kids); };
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const LANGUAGES = [['en', 'English'], ['hi', 'हिन्दी'], ['te', 'తెలుగు'], ['ta', 'தமிழ்'], ['kn', 'ಕನ್ನಡ']], THEMES = [['light', 'Light', 'The usual Krikbuzz look'], ['dark', 'Dark', 'Easier on the eyes at night'], ['auto', 'Same as my phone', 'Follows the light or dark setting of this device']];
 /** The top of the menu: what there is to open. */
 function moreCard() {
@@ -50,7 +50,7 @@ function appSettings() {
     S.user ? row('logout', 'Logout', null, signOut) : null), h('p', { class: 'app-v' }, `v ${APP_VERSION}`));
 }
 function safetyCard() {
-  return h('div', {}, subHead('Account safety'), listCard(menuRow('lock', 'Change password', null, '#/password'), S.user.role === 'admin' || (off('twofa') && !S.acct?.user.twoFactor) ? null : menuRow('shield', 'Two-factor sign-in', !S.acct ? null : S.acct.user.twoFactor ? 'On' : 'Off', '#/twofactor'), menuRow('logout', 'Sign out other devices', 'Keeps you signed in here only', signOutOthers), S.user.role === 'admin' ? null : menuRow('trash', 'Delete my account', null, '#/delete')));
+  return h('div', {}, subHead('Account safety'), listCard(menuRow('lock', 'Change password', null, '#/password'), S.user.role === 'admin' ? null : !S.acct?.user.twoFactor && !S.acct?.twoFactorOpen ? h('div', { class: 'li soon' }, h('span', { class: 'more-ico' }, icon('shield')), h('span', { class: 'li-m' }, h('b', {}, 'Two-factor sign-in')), h('span', { class: 'soon-tag' }, 'Coming soon')) : off('twofa') && !S.acct?.user.twoFactor ? null : menuRow('shield', 'Two-factor sign-in', !S.acct ? null : S.acct.user.twoFactor ? 'On' : 'Off', '#/twofactor'), menuRow('logout', 'Sign out other devices', 'Keeps you signed in here only', signOutOthers), S.user.role === 'admin' ? null : menuRow('trash', 'Delete my account', null, '#/delete')));
 }
 /** The next matches, and the Tests coming up. */
 function fixturesView() {
@@ -176,6 +176,7 @@ async function twoFactorView() {
   const form = (go, rules, run, ...kids) => h('form', { class: 'signin-form', novalidate: true, onsubmit: async (e) => { e.preventDefault(); say.hidden = true; if (!allGood(rules())) return; go.disabled = true; pass?.hide(); try { await run(); } catch (x) { refused(x, [[code.isConnected ? code : pass?.input ?? code, /code/i], [pass?.input ?? code, /password/i]], say); } go.disabled = false; } }, kids, say, go);
   if (on) return wrap(h('h1', {}, 'It is on'), h('p', { class: 'p-lead' }, 'Signing in asks for a code from your authenticator app. To turn it off, type a code from the app or one of your backup codes.'),
     form(button('Turn it off', 'danger'), () => [...needPass(), [code, !code.value.trim() && 'Type a code']], async () => { await api('/me/2fa/disable', { method: 'POST', body: { password: pass?.input.value, code: code.value } }); toast('Two-factor sign-in is off'); if (tok === S.nav) twoFactorView(); }, askPass(), h('label', { for: 'tCode' }, 'Code'), code));
+  if (!S.acct.twoFactorOpen) return wrap(h('h1', {}, 'Coming soon'), h('p', { class: 'p-lead' }, 'Two-factor sign-in is not open yet.'), h('a', { class: 'btn block', href: '#/profile' }, 'Back to your details'));
   if (off('twofa')) return wrap(h('p', { class: 'p-lead' }, 'This part of Krikbuzz is switched off right now.'));
   wrap(h('h1', {}, 'A second lock for your account'), h('p', { class: 'p-lead' }, 'After your password, Krikbuzz asks for a 6-digit code that only your phone can make. Someone who learns your password still can’t get in. You need a free authenticator app, such as Google Authenticator or Microsoft Authenticator.'),
     form(button('Set it up'), needPass, async () => scan(await api('/me/2fa/start', { method: 'POST', body: { password: pass?.input.value } })), askPass()));
@@ -217,7 +218,7 @@ const LEGAL = {
   ]],
   privacy: ['Privacy Policy', [
     ['What we keep', 'Your name, your user ID, and the email or phone number you sign in with. We also keep your predictions, chat messages and demo ticket bookings, and a profile photo if you add one.'],
-    ['How it is protected', 'Your email, phone number and photo are encrypted in our database. A photo is made smaller on your device first, which also removes the location saved in it. Your password is stored only as a scrambled hash that cannot be turned back into the password. If you turn on two-factor sign-in, its key is encrypted and your backup codes are scrambled the same way.'],
+    ['How it is protected', 'Your email, phone number and photo are encrypted in our database. A photo is made smaller on your device first, which also removes the location saved in it. Your password is stored only as a scrambled hash that cannot be turned back into the password.'],
     ['Who can see it', 'Other fans can see your name, chat messages and leaderboard points. They never see your user ID, email, phone number or photo.'],
     ['What the admin can see', 'The person who runs Krikbuzz can see your name, your user ID, the day you joined and your chat messages, plus totals such as how many people are watching or how many seats are booked. The admin panel never shows an email, phone number, photo or password. The admin can remove a chat message, stop someone from chatting, or remove an account together with its predictions, messages, tickets and photo.'],
     ['Problem reports', 'If you use Report a Problem, we keep what you wrote, the page you came from and, if you are signed in, your name, so the person who runs Krikbuzz can fix it. It is encrypted, and it goes when your account is deleted.'],

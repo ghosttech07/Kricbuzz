@@ -109,7 +109,7 @@ function askPanel(p) {
     const item = h('div', { class: 'qa' }, h('p', { class: 'q' }, q), h('div', { class: 'skeleton' })); out.append(item);
     while (out.children.length > 8) out.firstChild.remove();
     try { const r = await api(`/matches/${MATCH}/ask`, { method: 'POST', body: { question: q } });
-      item.lastChild.replaceWith(h('div', { class: `answer${r.grounded ? '' : ' refused'}` }, r.answer, h('small', {}, r.grounded ? `Answered from the recorded match data${r.source === 'llm' ? ' (AI, checked against the data)' : ''}` : 'The match data cannot answer this')));
+      item.lastChild.replaceWith(h('div', { class: `answer${r.grounded ? '' : ' refused'}` }, r.answer));
       if (spoken && 'speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(r.answer); u.lang = 'en-IN'; speechSynthesis.cancel(); speechSynthesis.speak(u); } }
     catch (e) { item.lastChild.replaceWith(h('div', { class: 'error', role: 'alert' }, e.message)); }
     form.scrollIntoView({ block: 'nearest' });

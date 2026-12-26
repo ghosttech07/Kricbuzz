@@ -170,7 +170,7 @@ Problem reports are one encrypted list (the newest 200) in the `meta` table. A f
 
 ## Security in short
 
-Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of sign-ins cannot slow the match. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. In the app the fan's token sits in an HttpOnly, SameSite=Strict cookie, which counts only together with a header that other websites cannot send. Two-factor sign-in is optional for each account. The admin panel has a separate session in a cookie that scripts cannot read, and no other website is allowed to call its API. More in the [README](README.md#security-and-privacy).
+Passwords are hashed with scrypt (N 16384, r 8, p 5), two at a time so a rush of sign-ins cannot slow the match. Tokens are signed, last 7 days, and the role is read from the database on each request, so a token cannot claim to be an admin. Emails and phone numbers are encrypted. In the app the fan's token sits in an HttpOnly, SameSite=Strict cookie, which counts only together with a header that other websites cannot send. Two-factor sign-in is built but on hold (`TWO_FACTOR`). The admin panel has a separate session in a cookie that scripts cannot read, and no other website is allowed to call its API. More in the [README](README.md#security-and-privacy).
 
 ## How it is tested
 

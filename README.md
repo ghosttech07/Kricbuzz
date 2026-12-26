@@ -182,7 +182,7 @@ flowchart LR
 
 ## Security and privacy
 
-- Two-factor sign-in with any authenticator app, for fans (Account, Your details) and for the admin panel (Security). It is off until someone turns it on. The key is encrypted, a code works once, and ten backup codes help if the phone is lost.
+- Two-factor sign-in with an authenticator app is built and tested but on hold: the app shows it as "Coming soon" and nobody can set it up until `TWO_FACTOR=on`. The key is encrypted, a code works once, and ten backup codes help if the phone is lost.
 - In the app, a fan's session is a cookie that no script can read and no other site can use. The API also still takes the `Authorization: Bearer` token from sign-up and login, as the assignment asks.
 - Every endpoint has a limit per address, with stricter ones for signing in, chatting, predicting, asking and reporting.
 
@@ -225,6 +225,7 @@ Errors look like `{ "error": { "code", "message" } }`. Predictions answer 400 if
 | `TRUST_PROXY` | `0` (`1` in production) | how many reverse proxies sit in front; client IPs for rate limits come from `X-Forwarded-For` only if this is above 0 |
 | `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | none | turns on the AI: commentary, chat check, open questions and summaries. They are tried in that order, each company with a spare model; one that answers 429 is rested, and the app's own wording is the last resort. OpenRouter uses its free models. `GEMINI_MODEL`, `GROQ_MODEL` and `OPENROUTER_MODEL` choose others |
 | `AI_COMMENTARY_PER_DAY` | 600 | most AI calls a day for commentary, so Ask, the chat check and the recaps keep some of the free allowance |
+| `TWO_FACTOR` | off | `on` opens two-factor sign-in, for fans and the admin |
 | `CDN` | on at Render | `off` serves pictures and fonts from this server |
 | `REDIS_URL` | none | enables Redis pub/sub fan-out across instances. Optional at runtime: if Redis is down the app still starts and instances catch up from the shared DB (250 ms poll) |
 | `BACKUP_REDIS_URL` | off | keeps accounts, predictions and chat when the host wipes its disk: an encrypted copy of the database goes to this Redis every three hours and on shutdown, and what people did in between goes within about 15 seconds. It is restored when the disk is empty. During a deploy the old server hands over its last copy and stands still, so the new one goes on from the same ball. Use a store that keeps its data, such as Upstash: Render's free Key Value loses everything when it restarts. The copy holds every account and the newest 60,000 balls, which keeps it under Upstash's 10 MB limit. Needs `DATA_KEY`. Keep it separate from `REDIS_URL` |
@@ -244,7 +245,7 @@ On the free plan a service sleeps after 15 minutes without visitors. This one vi
 
 ## Checked
 
-- 443 automatic tests: unit, contract, security and live connections. `npm test` runs them.
+- 444 automatic tests: unit, contract, security and live connections. `npm test` runs them.
 - 2,000 live connections over two servers with Redis on one computer, every fan dropped for four seconds and moved to the other server: no missed or repeated balls, 95% arrived within 30 ms, the slowest in 68 ms. With Redis stopped (100 fans): no missed balls, slowest 304 ms.
 - 50 live connections to the free Render site for 40 seconds: no missed balls, and everyone had each ball within 0.1 seconds of each other.
 - Alerts, voice and adding the app to the home screen, on a real phone. The spoken summaries, by people who speak the languages.

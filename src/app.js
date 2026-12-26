@@ -50,6 +50,7 @@ const addressKey = (ip) => {
 const later = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
 export async function createApp(o = {}) {
+  const twoFactorOpen = o.twoFactor ?? process.env.TWO_FACTOR === 'on'; // on hold: shown as "Coming soon", and nobody can set it up until TWO_FACTOR=on
   const oversLimit = o.oversPerInnings ?? Number(process.env.OVERS_PER_INNINGS || 5);
   const store = new Store(o.dbPath ?? ':memory:', { oversLimit });
   store.ensureMatch('demo', 'Krikbuzz Live demo match');
@@ -326,7 +327,7 @@ export async function createApp(o = {}) {
 
   /** Code and Google accounts have no password; an admin password set in the environment would be put back on the next start. */
   const canChange = (u) => !(u.role === 'admin' && adminPass) && store.passHash(u.id) !== NO_PASSWORD;
-  app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id), hasPassword: canChange(req.user), early: content.isEarly(req.user.id) }));
+  app.get('/api/me', auth.required, (req, res) => res.json({ user: publicUser(req.user), stats: store.userStats(req.user.id), hasPassword: canChange(req.user), early: content.isEarly(req.user.id), twoFactorOpen }));
   app.patch('/api/me', auth.required, (req, res) => {
     if (window(editHits, req.user.id, 60, HOUR)) return err(res, 429, 'rate_limited', 'Too many changes. Try again later');
     const name = req.body?.name === undefined ? req.user.name : str(req.body.name).trim();
@@ -370,6 +371,7 @@ export async function createApp(o = {}) {
   app.post('/api/me/signout-others', auth.required, (req, res) => giveSession(req, res, store.endSessions(req.user.id)));
   /* Two-factor sign-in, for whoever wants it. The same three steps serve a fan and the admin. */
   const twoFactor = (base, done) => {
+    app.use([`${base}/2fa/start`, `${base}/2fa/enable`], (_req, res, next) => (twoFactorOpen ? next() : err(res, 403, 'coming_soon', 'Two-factor sign-in is coming soon')));
     app.post(`${base}/2fa/start`, later(async (req, res) => {
       const u = req.user; if (u.twoFactor) return err(res, 409, 'already_on', 'Two-factor sign-in is already on'); if (store.passHash(u.id) !== NO_PASSWORD && !(await isOwner(u, str(req.body?.password), res))) return;
       const key = newKey(), uri = uriOf(key, u.username); store.totpStart(u.id, key); const { size, path } = qrPath(uri); res.json({ secret: base32(key), uri, qr: path, size });
@@ -659,7 +661,7 @@ export async function createApp(o = {}) {
   const AHEAD = 20, brief = (no) => { const f = fixtureOf(no); return { matchNo: no, competition: f.competition, venue: `${f.venue.name}, ${f.venue.city}`, teams: f.teams.map(({ name, short, logo }) => ({ name, short, logo })), added: !!f.added, booked: store.bookedFor('demo', no) }; };
   app.get('/api/admin/overview', (_req, res) => {
     const cur = curNo('demo'), st = store.getState('demo'), sb = scoreboard(store.ballsOfInnings('demo', st.innings)), day = new Date().setHours(0, 0, 0, 0);
-    res.json({ content: content.open(), seasons: season, twoFactor: store.userById(_req.user.id).twoFactor, faults: errors.list().length, uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, wrongTries: wrongToday(),
+    res.json({ content: content.open(), seasons: season, twoFactor: store.userById(_req.user.id).twoFactor, twoFactorOpen, faults: errors.list().length, uptimeSec: Math.round(process.uptime()), lastSeq: store.lastSeq('demo'), fansOnline: hub.rooms.get('demo')?.size ?? 0, wrongTries: wrongToday(),
       counts: { ...store.adminCounts(), joinedToday: store.joinedSince(day), joinedWeek: store.joinedSince(Date.now() - 7 * 86400000) },
       ai: llm?.status?.() ?? [], voice: !!process.env.SARVAM_API_KEY, backup: !!(process.env.BACKUP_REDIS_URL && process.env.DATA_KEY),
       log: noteList().slice(0, 30), live: { ...brief(cur), run: content.run(), score: `${battingTeam(st.innings).name} ${sb.runs}/${sb.wickets} (${sb.overs})` }, upcoming: Array.from({ length: AHEAD }, (_, i) => brief(cur + 1 + i)), chat: store.recentChat('demo', 30).reverse().map(({ id, name, text, ts }) => ({ id, name, text, ts })) });

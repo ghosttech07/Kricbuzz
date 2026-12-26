@@ -89,7 +89,7 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 | **P10** | **Other ways to sign in:** Google, email code and phone code. Each appears only when its keys are set |
 | **P11** | **Admin panel** at `/admin` with its own sign-in: matches, series, players, rankings, news, match reports, a notice, the welcome screen, members, chat (remove a message or stop a fan from chatting), predictions, ticket totals, colours, health, security, switches for each part of the app, and the pace of the live match |
 | **P12** | **Design:** light, red and white, with a dark theme for those who pick it, with four tabs: Matches, News, Play and Account |
-| **P13** | **Two-factor sign-in** with an authenticator app, optional for each fan and for the admin, with backup codes |
+| **P13** | **Two-factor sign-in** with an authenticator app, optional for each fan and for the admin, with backup codes. Built, on hold: shown as "Coming soon" |
 | **P14** | **Quick and clear:** the start loads only what it needs, chat and predictions show at once, form mistakes are named under each box, pages show grey shapes while loading and slide in |
 | **P15** | **Running it:** health checks, an error list without personal details, features shown to some fans first, limits on every endpoint, several copies behind a load balancer |
 
@@ -110,7 +110,7 @@ The match `demo` is always live, with a ball every 2.5 seconds (the rule is at l
 | What if the free AI limits run out? | Commentary uses stand-in lines written ahead of time, Ask keeps answering from the data, and summaries use the app's own wording |
 | Should Ask forecast a winner? | No. It answers from recorded balls only. The match page shows a win chance worked out from the score |
 | Can the published admin password open the live site? | No. The app refuses to start in production with it |
-| Is two-factor sign-in required? | No. It is off until someone turns it on, so sign-up and login keep working exactly as the contract says |
+| Is two-factor sign-in required? | No. It is on hold, and once open it stays off until someone turns it on, so sign-up and login keep working exactly as the contract says |
 | How long is an innings? | 5 overs, so a visitor can see a whole match in about three minutes (`OVERS_PER_INNINGS`) |
 
 ## Not in this version

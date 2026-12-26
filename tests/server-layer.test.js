@@ -17,7 +17,7 @@ let ctx, L, panel;
 const call = async (path, { method, b, t, h = {}, at = L } = {}) => { const r = await fetch(at + path, { method: method ?? (b ? 'POST' : 'GET'), headers: { ...(b ? { 'content-type': 'application/json' } : {}), ...(t ? { authorization: `Bearer ${t}` } : {}), ...h }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, head: r.headers, body: await r.json().catch(() => null) }; };
 const APP = { 'x-krikbuzz': '1' }, join_ = (n) => call('/api/auth/signup', { b: { email: `${n}@x.dev`, password: PW, name: n } }), cookieOf = (r) => r.head.get('set-cookie')?.split(';')[0];
 const boss = (path, o = {}) => call(path, { ...o, h: { cookie: panel, 'x-admin-panel': '1' } });
-before(async () => { ctx = await createApp({ dbPath: ':memory:', autosim: false, seed: 4, secret: 's', llm: null, adminEmail: BOSS.email, adminPassword: BOSS.password }); await ctx.listen(0, '127.0.0.1'); L = `http://127.0.0.1:${ctx.server.address().port}`; panel = cookieOf(await call('/api/admin/login', { b: BOSS })); });
+before(async () => { ctx = await createApp({ dbPath: ':memory:', autosim: false, seed: 4, secret: 's', llm: null, adminEmail: BOSS.email, adminPassword: BOSS.password, twoFactor: true }); await ctx.listen(0, '127.0.0.1'); L = `http://127.0.0.1:${ctx.server.address().port}`; panel = cookieOf(await call('/api/admin/login', { b: BOSS })); });
 after(() => ctx.close());
 
 /* ---- caching ---- */
@@ -98,7 +98,7 @@ test('two-factor: guessing stops after five tries, and a made-up ticket is refus
   assert.equal((await call('/api/auth/2fa', { b: { ticket: a.token, code: e.body.codes[0] } })).status, 401); assert.equal((await call('/api/auth/2fa', { b: { ticket: 'x.y', code: '123456' } })).status, 401);
 });
 test('two-factor for the admin panel, and a new ADMIN_PASSWORD is the way back in', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'kb-2fa-')), dbPath = join(dir, 'a.db'), o = { dbPath, autosim: false, secret: 's', llm: null, adminEmail: BOSS.email };
+  const dir = mkdtempSync(join(tmpdir(), 'kb-2fa-')), dbPath = join(dir, 'a.db'), o = { dbPath, twoFactor: true, autosim: false, secret: 's', llm: null, adminEmail: BOSS.email };
   let x = await createApp({ ...o, adminPassword: BOSS.password }); await x.listen(0, '127.0.0.1'); let at = `http://127.0.0.1:${x.server.address().port}`;
   const c = cookieOf(await call('/api/admin/login', { at, b: BOSS })), { e, key } = await turnOn({ at, pw: BOSS.password, h: { cookie: c, 'x-admin-panel': '1' } }, '/api/admin'); assert.equal(e.status, 200);
   const no = await call('/api/admin/login', { at, b: BOSS }); assert.equal(no.status, 401); assert.equal(no.body.error.code, 'code_needed'); assert.equal(no.head.get('set-cookie'), null);
@@ -162,4 +162,12 @@ test('CDN: pictures and fonts are named there, scripts and styles never, and our
 test('code splitting: the first page gets less than half of the code, and every later file is saved for offline use', async () => {
   const { readFileSync, readdirSync } = await import('node:fs'), size = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url)).length, pages = readdirSync(new URL('../public/pages', import.meta.url)).map((f) => `pages/${f}`), first = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   assert.ok(size('app.js') < 0.4 * (size('app.js') + pages.reduce((n, f) => n + size(f), 0))); assert.doesNotMatch(first, /^import .*\/pages\//m, 'the start waits for none of them'); for (const f of pages) { assert.ok(sw.includes(`'/${f}'`), f); assert.equal((await fetch(`${L}/${f}`)).status, 200); }
+});
+
+test('two-factor is on hold: shown as coming soon, and neither a fan nor the admin can set it up', async () => {
+  const x = await createApp({ dbPath: ':memory:', autosim: false, secret: 's', llm: null, adminEmail: BOSS.email, adminPassword: BOSS.password }); await x.listen(0, '127.0.0.1'); const at = `http://127.0.0.1:${x.server.address().port}`;
+  const a = (await call('/api/auth/signup', { at, b: { email: 'soon@x.dev', password: PW, name: 'Soon' } })).body, h = { cookie: cookieOf(await call('/api/admin/login', { at, b: BOSS })), 'x-admin-panel': '1' };
+  assert.equal((await call('/api/me', { at, t: a.token })).body.twoFactorOpen, false); assert.equal((await call('/api/admin/overview', { at, h })).body.twoFactorOpen, false);
+  for (const [path, o] of [['/api/me/2fa/start', { t: a.token }], ['/api/me/2fa/enable', { t: a.token }], ['/api/admin/2fa/start', { h }], ['/api/admin/2fa/enable', { h }]]) { const r = await call(path, { at, ...o, b: { password: PW, code: '123456' } }); assert.equal(r.status, 403, path); assert.equal(r.body.error.code, 'coming_soon', path); }
+  assert.ok((await call('/api/auth/login', { at, b: { email: 'soon@x.dev', password: PW } })).body.token); await x.close();
 });
